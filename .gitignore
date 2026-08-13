@@ -137,6 +137,9 @@ Thumbs.db
 backend/dist
 frontend/build
 
+# Isolated agent worktrees
+.worktrees/
+
 # Temporary files
 *.tmp
 *.temp
