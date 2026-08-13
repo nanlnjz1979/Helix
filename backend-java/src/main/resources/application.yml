@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: helix-api
+  datasource:
+    url: ${HELIX_DB_URL:jdbc:postgresql://localhost:5432/helix}
+    username: ${HELIX_DB_USERNAME:helix}
+    password: ${HELIX_DB_PASSWORD:helix}
+    hikari:
+      connection-timeout: 2000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+
+server:
+  port: ${HELIX_API_PORT:8080}
+
+helix:
+  application:
+    version: ${HELIX_API_VERSION:0.1.0}

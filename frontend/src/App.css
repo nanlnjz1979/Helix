@@ -67,3 +67,24 @@
 .admin-table {
   margin-top: 16px;
 }
+.helix-api-status {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  max-width: 260px;
+  padding: 8px 12px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #595959;
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.helix-api-status small {
+  display: block;
+  margin-top: 2px;
+  color: #8c8c8c;
+}

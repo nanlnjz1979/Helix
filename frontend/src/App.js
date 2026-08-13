@@ -39,6 +39,7 @@ import AdminLayout from './components/layouts/AdminLayout';
 // 导入路由守卫组件
 import AuthPrivateRoute from './components/AuthPrivateRoute';
 import AuthAdminPrivateRoute from './components/AuthAdminPrivateRoute';
+import ApiStatus from './components/system/ApiStatus';
 
 function App() {
   const authToken = useSelector(state => state?.auth?.token);
@@ -49,6 +50,9 @@ function App() {
 
   return (
     <div className="App">
+      <div className="helix-api-status" aria-label="服务连接状态">
+        <ApiStatus />
+      </div>
       <Routes>
         {/* 管理员路由 */}
         <Route path="/admin" element={

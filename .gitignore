@@ -143,3 +143,5 @@ frontend/build
 # Temporary files
 *.tmp
 *.temp
+
+backend-java/target/
