@@ -8,6 +8,7 @@ module.exports = function(app) {
     createProxyMiddleware({
       target: javaTarget,
       changeOrigin: true,
+      pathRewrite: (path, request) => `${request.baseUrl}${path}`,
     })
   );
 
