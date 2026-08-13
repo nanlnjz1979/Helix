@@ -40,6 +40,9 @@ import AdminLayout from './components/layouts/AdminLayout';
 import AuthPrivateRoute from './components/AuthPrivateRoute';
 import AuthAdminPrivateRoute from './components/AuthAdminPrivateRoute';
 import ApiStatus from './components/system/ApiStatus';
+import PublicLanding from './pages/public/PublicLanding';
+import PublicAuth from './pages/public/PublicAuth';
+import HelixWorkspaceLayout from './components/layouts/HelixWorkspaceLayout';
 
 function App() {
   const authToken = useSelector(state => state?.auth?.token);
@@ -50,10 +53,10 @@ function App() {
 
   return (
     <div className="App">
-      <div className="helix-api-status" aria-label="服务连接状态">
-        <ApiStatus />
-      </div>
       <Routes>
+        <Route path="/" element={<PublicLanding />} />
+        <Route path="/login" element={<PublicAuth mode="login" />} />
+        <Route path="/register" element={<PublicAuth mode="register" />} />
         {/* 管理员路由 */}
         <Route path="/admin" element={
           <AuthAdminPrivateRoute>
@@ -152,95 +155,91 @@ function App() {
         } />
 
         {/* 用户路由 */}
-        <Route path="/" element={
-          <AuthPrivateRoute requireAuth={false}>
-            <MainLayout>
-              <Dashboard />
-            </MainLayout>
-          </AuthPrivateRoute>
-        } />
         <Route path="/dashboard" element={
           <AuthPrivateRoute>
-            <MainLayout>
-              <Dashboard />
-            </MainLayout>
+            <HelixWorkspaceLayout>
+              <>
+                <div className="helix-api-status inline-api-status" aria-label="服务连接状态"><ApiStatus /></div>
+                <Dashboard />
+              </>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/market" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <Market />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/my-strategies" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <MyStrategies />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/strategy" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <Strategy />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/strategy/create" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <StrategyCreate />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/strategy/edit/:id" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <StrategyEdit />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/strategy/clone" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <StrategyClone />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/strategy/backtest/:strategyId" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <BacktestResult />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/backtest" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <Backtest />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/trading" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <Trading />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/profile" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <Profile />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/faq" element={
           <AuthPrivateRoute>
-            <MainLayout>
+            <HelixWorkspaceLayout>
               <FAQ />
-            </MainLayout>
+            </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         
