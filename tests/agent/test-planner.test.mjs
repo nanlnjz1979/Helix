@@ -93,7 +93,7 @@ test('only filters the selected profile suites', () => {
   assert.deepEqual(plan.selectedSuiteIds, ['backend-unit', 'frontend-build']);
 });
 
-test('records unknown changes while keeping static checks', () => {
+test('falls back to the profile when every change is unknown', () => {
   const plan = planSuites({
     snapshot: { changes: [{ path: 'notes/random.txt', kind: 'modified' }] },
     profile: 'quick',
@@ -101,6 +101,39 @@ test('records unknown changes while keeping static checks', () => {
     config: fixtureConfig
   });
 
-  assert.deepEqual(plan.selectedSuiteIds, ['static']);
+  assert.equal(plan.mode, 'profile-fallback');
+  assert.deepEqual(plan.selectedSuiteIds, [
+    'static',
+    'backend-unit',
+    'frontend-unit',
+    'frontend-typecheck',
+    'frontend-build',
+    'contract',
+    'runner-unit',
+    'worker-security'
+  ]);
+  assert.deepEqual(plan.unknownChanges, ['notes/random.txt']);
+});
+
+test('recognizable changes remain selective when mixed with unknown changes', () => {
+  const plan = planSuites({
+    snapshot: {
+      changes: [
+        { path: 'frontend/src/App.js', kind: 'modified' },
+        { path: 'notes/random.txt', kind: 'modified' }
+      ]
+    },
+    profile: 'quick',
+    only: null,
+    config: fixtureConfig
+  });
+
+  assert.equal(plan.mode, 'changed-only');
+  assert.deepEqual(plan.selectedSuiteIds, [
+    'static',
+    'frontend-unit',
+    'frontend-typecheck',
+    'frontend-build'
+  ]);
   assert.deepEqual(plan.unknownChanges, ['notes/random.txt']);
 });

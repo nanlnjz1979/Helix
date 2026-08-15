@@ -23,19 +23,21 @@ function changeKind(status) {
 
 function collectChanges(root, git) {
   const output = runCommand(root, git, ['status', '--porcelain=v1', '-z']);
-  return output
-    .split('\0')
-    .filter(Boolean)
-    .map((record) => {
-      const status = record.slice(0, 2);
-      const value = record.slice(3);
-      return {
-        path: value,
-        kind: changeKind(status),
-        indexStatus: status[0],
-        worktreeStatus: status[1]
-      };
+  const records = output.split('\0').filter(Boolean);
+  const changes = [];
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+    const status = record.slice(0, 2);
+    const value = record.slice(3);
+    if (status.includes('R') || status.includes('C')) index += 1;
+    changes.push({
+      path: value,
+      kind: changeKind(status),
+      indexStatus: status[0],
+      worktreeStatus: status[1]
     });
+  }
+  return changes;
 }
 
 function listFiles(root, git) {

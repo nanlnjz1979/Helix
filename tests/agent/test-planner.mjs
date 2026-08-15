@@ -96,6 +96,19 @@ export function planSuites({ snapshot, profile, only = null, config }) {
     addSuite(selected, reasons, 'static', '变更感知模式始终执行静态检查');
   }
 
+  if (selected.size === (candidateIds.has('static') ? 1 : 0) && unknownChanges.length > 0) {
+    return {
+      mode: 'profile-fallback',
+      selectedSuiteIds: candidates.map((suite) => suite.id),
+      suites: candidates,
+      reasons: Object.fromEntries(candidates.map((suite) => [
+        suite.id,
+        ['存在无法识别的变更，回退到完整 profile']
+      ])),
+      unknownChanges
+    };
+  }
+
   const selectedSuiteIds = candidates
     .filter((suite) => selected.has(suite.id))
     .map((suite) => suite.id);

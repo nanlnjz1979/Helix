@@ -85,3 +85,32 @@ test('returns zero for help without reading project files', async () => {
   assert.equal(await main(['--help'], dependencies), 0);
   assert.equal(scanned, false);
 });
+
+test('reports profile fallback mode for unknown-only changed runs', async () => {
+  const dependencies = makeFixtureDependencies(() => [{
+    id: 'static',
+    label: 'Static',
+    status: 'PASSED',
+    critical: true,
+    exitCode: 0,
+    durationMs: 2
+  }, {
+    id: 'runner-unit',
+    label: 'Runner',
+    status: 'PASSED',
+    critical: true,
+    exitCode: 0,
+    durationMs: 2
+  }]);
+  dependencies.scanProject = async () => ({
+    commit: 'fixture-commit',
+    changes: [{ path: 'notes/random.txt', kind: 'modified' }],
+    hasChanges: true
+  });
+
+  const exitCode = await main(['quick', '--changed-only'], dependencies);
+
+  assert.equal(exitCode, 0);
+  const summary = JSON.parse(fs.readFileSync(path.join(dependencies.reportRoot, 'summary.json'), 'utf8'));
+  assert.equal(summary.mode, 'profile-fallback');
+});

@@ -57,3 +57,25 @@ test('returns an empty change list for a clean fixture', async () => {
   assert.deepEqual(snapshot.changes, []);
   assert.equal(snapshot.hasChanges, false);
 });
+
+test('parses a Git rename as one change using the new path', async () => {
+  const fixtureRoot = createGitFixture();
+  fs.rmSync(path.join(fixtureRoot, 'frontend', 'src', 'NewPage.js'));
+  runGit(fixtureRoot, ['checkout', '--', 'frontend/src/App.js']);
+  fs.renameSync(
+    path.join(fixtureRoot, 'frontend', 'src', 'App.js'),
+    path.join(fixtureRoot, 'frontend', 'src', 'RenamedApp.js')
+  );
+  runGit(fixtureRoot, ['add', '-A']);
+
+  const snapshot = await scanProject({ root: fixtureRoot });
+
+  assert.deepEqual(snapshot.changes, [
+    {
+      path: 'frontend/src/RenamedApp.js',
+      kind: 'renamed',
+      indexStatus: 'R',
+      worktreeStatus: ' '
+    }
+  ]);
+});

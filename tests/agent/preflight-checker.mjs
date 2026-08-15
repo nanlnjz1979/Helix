@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 function pushCheck(checks, missing, invalid, item) {
   checks.push(item);
@@ -19,6 +20,16 @@ function fileCheck(root, relativePath) {
     name: relativePath,
     status: exists ? 'AVAILABLE' : 'MISSING',
     message: exists ? `${relativePath} 存在` : `${relativePath} 不存在`
+  };
+}
+
+function directoryCheck(root, relativePath) {
+  const directory = path.join(root, relativePath);
+  const exists = fs.existsSync(directory) && fs.statSync(directory).isDirectory();
+  return {
+    name: relativePath,
+    status: exists ? 'AVAILABLE' : 'MISSING',
+    message: exists ? `${relativePath} 可用` : `${relativePath} 不存在`
   };
 }
 
@@ -43,6 +54,10 @@ function qweSdkCheck(root, env) {
   };
 }
 
+function defaultCommandExists(command) {
+  return spawnSync('which', [command], { encoding: 'utf8' }).status === 0;
+}
+
 function requiredCommands(suite) {
   if (suite.kind === 'backend-unit') return ['mvn'];
   if (suite.kind === 'worker-security') return ['python3'];
@@ -58,7 +73,7 @@ export function checkEnvironment({
   profile,
   suites,
   env = process.env,
-  commandExists = (command) => Boolean(command)
+  commandExists = defaultCommandExists
 }) {
   const checks = [];
   const missing = [];
@@ -74,6 +89,22 @@ export function checkEnvironment({
     if (suite.id === 'backend-unit') {
       pushCheck(checks, missing, invalid, fileCheck(root, 'scripts/helix-java21.sh'));
     }
+    if (
+      suite.id === 'frontend-unit'
+      || suite.id === 'frontend-typecheck'
+      || suite.id === 'frontend-build'
+      || suite.id === 'browser-e2e'
+    ) {
+      pushCheck(checks, missing, invalid, directoryCheck(root, 'frontend/node_modules'));
+    }
+    if (suite.id === 'contract') {
+      pushCheck(checks, missing, invalid, fileCheck(root, 'tests/contract/validate-schemas.mjs'));
+      pushCheck(checks, missing, invalid, fileCheck(root, 'docs/current/api/openapi.yaml'));
+      pushCheck(checks, missing, invalid, fileCheck(root, 'frontend/src/generated/helix-api.d.ts'));
+    }
+    if (suite.id === 'runner-unit') {
+      pushCheck(checks, missing, invalid, fileCheck(root, 'tests/runner/run-release-gate.test.mjs'));
+    }
     if (suite.id === 'worker-security' || suite.id === 'container-security') {
       pushCheck(checks, missing, invalid, qweSdkCheck(root, env));
     }
@@ -87,7 +118,7 @@ export function checkEnvironment({
   }
 
   let status = 'READY';
-  if (invalid.length > 0 || (profile !== 'quick' && criticalMissing.length > 0)) {
+  if (invalid.length > 0 || criticalMissing.length > 0) {
     status = 'BLOCKED';
   } else if (missing.length > 0) {
     status = 'READY_WITH_SKIPS';

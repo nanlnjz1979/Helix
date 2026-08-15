@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkEnvironment } from './preflight-checker.mjs';
 import { diagnoseResults } from './failure-analyzer.mjs';
+import { buildChildEnv } from './process-env.mjs';
 import { scanProject } from './project-scanner.mjs';
 import { writeAgentReport } from './report-generator.mjs';
 import { planSuites } from './test-planner.mjs';
@@ -125,10 +126,9 @@ export function runReleaseGate({ root, profile, suiteIds, reportRoot }) {
   if (suiteIds.length > 0) args.push(`--only=${suiteIds.join(',')}`);
   const child = spawnSync(process.execPath, args, {
     cwd: root,
-    env: {
-      ...process.env,
+    env: buildChildEnv(process.env, {
       HELIX_RELEASE_GATE_REPORT_ROOT: gateRoot
-    },
+    }),
     encoding: 'utf8',
     timeout: 15 * 60 * 1000,
     maxBuffer: 20 * 1024 * 1024
@@ -176,6 +176,8 @@ function blockedResults(plan, environment) {
     cwd: null,
     stdout: null,
     stderr: null,
+    signal: null,
+    timedOut: null,
     error: environment.criticalMissing.join('; ') || environment.invalid.join('; ')
   }));
 }
@@ -254,7 +256,7 @@ export async function main(argv = process.argv.slice(2), injected = {}) {
     const metadata = {
       runId,
       profile: options.profile,
-      mode: options.changedOnly ? 'changed-only' : plan.mode,
+      mode: plan.mode,
       commit: snapshot.commit,
       startedAt: new Date(startedAt).toISOString(),
       finishedAt: new Date().toISOString(),

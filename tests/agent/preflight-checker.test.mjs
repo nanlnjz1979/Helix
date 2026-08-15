@@ -50,6 +50,24 @@ test('allows a missing optional dependency to be skipped in quick mode', () => {
   assert.deepEqual(result.missing, ['python3 未安装']);
 });
 
+test('blocks a missing critical dependency even in quick mode', () => {
+  const result = checkEnvironment({
+    root: createProjectFixture(),
+    profile: 'quick',
+    suites: [{
+      id: 'worker-security',
+      kind: 'worker-security',
+      profiles: ['quick'],
+      critical: true
+    }],
+    env: { QWESDK_DIR: createProjectFixture() },
+    commandExists: () => false
+  });
+
+  assert.equal(result.status, 'BLOCKED');
+  assert.match(result.criticalMissing.join('\n'), /python3/);
+});
+
 test('blocks a missing critical command in release mode', () => {
   const result = checkEnvironment({
     root: createProjectFixture(),

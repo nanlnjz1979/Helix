@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { redactText } from '../agent/redaction.mjs';
+import { buildChildEnv } from '../agent/process-env.mjs';
+import { missingSuiteStatus } from './gate-policy.mjs';
+import { summarizeProcessResult } from './process-result.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CONFIG_PATH = path.join(ROOT, 'tests/config/suites.json');
@@ -52,10 +56,7 @@ const reportDir = path.join(reportRoot, runId);
 fs.mkdirSync(reportDir, { recursive: true });
 
 function commandExists(command) {
-  const result = spawnSync('sh', ['-lc', `command -v ${JSON.stringify(command)}`], {
-    cwd: ROOT,
-    encoding: 'utf8'
-  });
+  const result = spawnSync('which', [command], { cwd: ROOT, encoding: 'utf8' });
   return result.status === 0;
 }
 
@@ -134,30 +135,34 @@ function resolveSuite(spec) {
 function runProcess(resolved, suite, index) {
   const stdoutPath = path.join(reportDir, `${String(index + 1).padStart(2, '0')}-${suite.id}.stdout.log`);
   const stderrPath = path.join(reportDir, `${String(index + 1).padStart(2, '0')}-${suite.id}.stderr.log`);
-  const env = { ...process.env, ...(resolved.env || {}) };
   const startedAt = Date.now();
   const result = spawnSync(resolved.command[0], resolved.command.slice(1), {
     cwd: resolved.cwd || ROOT,
-    env,
+    env: buildChildEnv(process.env, resolved.env || {}),
     encoding: 'utf8',
-    maxBuffer: 20 * 1024 * 1024
+    maxBuffer: 20 * 1024 * 1024,
+    timeout: suite.timeoutMs || 15 * 60 * 1000,
+    killSignal: 'SIGTERM'
   });
-  const stdout = result.stdout || '';
-  const stderr = result.stderr || '';
+  const stdout = redactText(result.stdout || '');
+  const stderr = redactText(result.stderr || '');
   fs.writeFileSync(stdoutPath, stdout);
   fs.writeFileSync(stderrPath, stderr);
+  const processSummary = summarizeProcessResult(result);
   return {
     id: suite.id,
     label: suite.label,
     critical: Boolean(suite.critical),
-    status: result.error ? 'FAILED' : result.status === 0 ? 'PASSED' : 'FAILED',
-    exitCode: result.error ? null : result.status,
+    status: processSummary.status,
+    exitCode: processSummary.exitCode,
+    signal: processSummary.signal,
+    timedOut: processSummary.timedOut,
     durationMs: Date.now() - startedAt,
     command: resolved.command.join(' '),
     cwd: resolved.cwd || ROOT,
     stdout: path.relative(ROOT, stdoutPath),
     stderr: path.relative(ROOT, stderrPath),
-    error: result.error ? result.error.message : null
+    error: processSummary.error
   };
 }
 
@@ -186,7 +191,7 @@ const selectedSuites = config.suites.filter((suite) =>
 for (const suite of selectedSuites) {
   const resolved = resolveSuite(suite);
   if (resolved.missing) {
-    const strict = profile !== 'quick' && suite.critical;
+    const strict = missingSuiteStatus({ profile, critical: suite.critical }) === 'FAILED';
     results.push({
       id: suite.id,
       label: suite.label,
@@ -198,6 +203,8 @@ for (const suite of selectedSuites) {
       cwd: null,
       stdout: null,
       stderr: null,
+      signal: null,
+      timedOut: null,
       error: resolved.missing
     });
     continue;

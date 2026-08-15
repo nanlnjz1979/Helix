@@ -20,8 +20,8 @@
 ./tests/run-test-agent.sh quick --only=contract,runner-unit --diagnose
 ```
 
-Agent 不自动启动后端、前端、PostgreSQL、Redis 或 QWeSDK。`release`/`full` 模式
-中的关键依赖缺失会使 Agent 返回失败；`quick` 模式会明确记录可跳过的依赖。
+Agent 不自动启动后端、前端、PostgreSQL、Redis 或 QWeSDK。关键套件的依赖缺失会使 Agent
+在所有 profile 中返回失败；非关键套件会明确记录为可跳过。
 
 ## 套件注册
 
