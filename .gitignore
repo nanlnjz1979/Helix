@@ -117,6 +117,8 @@ dist
 # IDE directories and files
 .vscode/*
 !.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
 .idea
 *.suo
 *.ntvs*
@@ -134,7 +136,6 @@ ehthumbs.db
 Thumbs.db
 
 # Build directories
-backend/dist
 frontend/build
 
 # Isolated agent worktrees
@@ -144,4 +145,12 @@ frontend/build
 *.tmp
 *.temp
 
-backend-java/target/
+backend/target/
+
+# Playwright output
+frontend/test-results/
+frontend/playwright-report/
+
+# Release gate output
+test-results/release-gate/
+test-results/test-agent/
