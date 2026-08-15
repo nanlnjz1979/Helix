@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Helix Research Canvas</title>
+    <link rel="stylesheet" href="./dashboard-prototypes.css" />
+  </head>
+  <body>
+    <div class="prototype-shell" data-theme="canvas" data-testid="prototype-shell">
+      <div class="prototype-app">
+        <aside class="prototype-sidebar">
+          <div class="prototype-brand"><span class="brand-mark">HX</span><span class="brand-copy"><strong>Helix</strong><small>Research Canvas</small></span></div>
+          <nav class="prototype-nav" aria-label="主导航">
+            <div class="nav-label">研究</div>
+            <button class="nav-link active" data-nav="工作台"><span class="nav-key">01</span><span>研究工作台</span></button>
+            <button class="nav-link" data-nav="策略"><span class="nav-key">02</span><span>我的策略</span></button>
+            <button class="nav-link" data-nav="回测"><span class="nav-key">03</span><span>回测中心</span></button>
+            <button class="nav-link" data-nav="模板库"><span class="nav-key">04</span><span>模板库</span></button>
+            <div class="nav-label">数据</div>
+            <button class="nav-link" data-nav="数据中心"><span class="nav-key">05</span><span>数据中心</span></button>
+            <button class="nav-link" data-nav="组合研究"><span class="nav-key">06</span><span>组合研究</span></button>
+            <div class="nav-label">账户</div>
+            <button class="nav-link" data-nav="积分与权益"><span class="nav-key">07</span><span>积分与权益</span></button>
+          </nav>
+          <div class="sidebar-foot"><span class="demo-badge"><span class="demo-dot"></span>视觉原型 · 模拟数据</span></div>
+        </aside>
+        <main class="prototype-main">
+          <header class="prototype-topbar"><div class="topbar-context"><small>研究 / 工作台</small><strong>欢迎回来，研究员</strong></div><div class="topbar-actions"><div class="search-field">搜索策略、模板或数据集</div><button class="topbar-button" data-action="通知">通知</button><button class="topbar-button help" data-action="帮助">帮助</button><div class="user-chip"><span class="user-avatar">研</span><span>研究员工作区</span></div></div></header>
+          <div class="prototype-content">
+            <section class="welcome-strip"><div><h1>把今天的研究继续下去</h1><p>上次编辑了「多因子选股 Alpha」，还有一个参数组合等待回测。</p></div><div class="heading-actions"><button class="button" data-action="浏览模板">浏览模板</button><button class="button primary" data-action="新建策略">新建策略</button></div></section>
+            <div class="health-note"><span></span>数据服务正常 · 最近同步于 09:42</div>
+            <div class="canvas-heading"><div><h2>研究概览</h2><p>你的研究资产和执行配额</p></div><button class="panel-link" data-action="查看权益">查看权益</button></div>
+            <section class="metric-grid"><article class="metric-card overview-card" data-testid="metric-card"><div class="metric-label"><span>策略数量</span><span>全部</span></div><div class="metric-value">12</div><div class="metric-foot">+2 个本月新增</div></article><article class="metric-card overview-card" data-testid="metric-card"><div class="metric-label"><span>近期回测</span><span>30 天</span></div><div class="metric-value">38</div><div class="metric-foot">+15.4% 较上月</div></article><article class="metric-card overview-card" data-testid="metric-card"><div class="metric-label"><span>回测成功率</span><span>30 天</span></div><div class="metric-value">94.7%</div><div class="metric-foot">高于工作区平均</div></article><article class="metric-card overview-card" data-testid="metric-card"><div class="metric-label"><span>可用积分</span><span>账户</span></div><div class="metric-value">8,420</div><div class="metric-foot">本月已使用 1,580</div></article></section>
+            <div class="canvas-heading"><div><h2>最近研究</h2><p>点击策略查看版本和回测摘要</p></div><button class="panel-link" data-action="管理策略">管理策略</button></div>
+            <div class="grid-two equal"><section class="panel"><div class="panel-heading"><div><h2>我的策略</h2><p>最近更新</p></div><button class="panel-link" data-action="新建策略">新建</button></div><div class="panel-body"><div class="strategy-list" data-canvas-strategies></div></div></section><section class="panel"><div class="panel-heading"><div><h2>回测进度</h2><p>正在执行的研究任务</p></div><button class="panel-link" data-action="查看全部回测">全部任务</button></div><div class="panel-body"><div class="run-list" data-runs></div></div></section></div>
+            <div class="canvas-heading"><div><h2>收益与风险</h2><p>策略组合和基准的历史表现</p></div><div class="range-switch"><button class="range-button" data-testid="range-button" aria-pressed="false">1M</button><button class="range-button" data-testid="range-button" aria-pressed="true">YTD</button><button class="range-button" data-testid="range-button" aria-pressed="false">全部</button></div></div>
+            <section class="panel canvas-chart"><div class="chart-frame" data-chart="canvas"></div><div class="chart-legend"><span class="legend-key"><i class="legend-line"></i>策略净值</span><span class="legend-key"><i class="legend-line dashed"></i>沪深300</span></div></section>
+            <div class="canvas-heading"><div><h2>研究资源</h2><p>可直接用于下一次回测的模板和数据集</p></div><button class="panel-link" data-action="查看数据中心">进入数据中心</button></div>
+            <div class="grid-two equal"><section class="panel"><div class="panel-heading"><div><h2>推荐模板</h2><p>从成熟策略开始</p></div></div><div class="panel-body"><div class="resource-list" data-templates></div></div></section><section class="panel"><div class="panel-heading"><div><h2>可用数据集</h2><p>版本已固定</p></div></div><div class="panel-body"><div class="resource-list" data-datasets></div></div></section></div>
+          </div>
+        </main>
+      </div>
+      <div class="drawer-backdrop" data-testid="template-drawer" aria-hidden="true"><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="resource-drawer-title"><div class="drawer-head"><div><h2 id="resource-drawer-title">研究资源详情</h2><p data-resource-subtitle>模板或数据集</p></div><button class="drawer-close" data-close-drawer aria-label="关闭详情">关闭</button></div><div class="drawer-body"><dl class="detail-list" data-resource-content></dl></div><div class="drawer-foot"><button class="button" data-close-drawer>返回工作台</button><button class="button primary" data-action="使用资源">使用此资源</button></div></aside></div>
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+    <script src="./prototype-data.js"></script><script src="./dashboard-prototypes.js"></script>
+  </body>
+</html>
