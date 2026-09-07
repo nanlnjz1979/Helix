@@ -1,0 +1,138 @@
+package com.helix.quant.admin;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+class AdminDatasetServiceTest {
+    @Test
+    void registrationRejectsUnsupportedStorageMode() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
+                "dataset", "v1", "sha256:abc", "none",
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-02"), "ready",
+                "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                "available", null, null, true, "v1", Map.of(), Map.of(),
+                LocalDate.parse("2026-01-02"), LocalDate.parse("2026-01-02"), Map.of(), "unsupported"), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("数据集存储类型");
+    }
+
+    @Test
+    void registrationRequiresStockdataManifestMetadata() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
+                "dataset", "v1", "", "前复权", LocalDate.parse("2026-01-01"),
+                LocalDate.parse("2026-01-02"), "ready", "stockdata", "internal",
+                "CN_A_SHARE", "1d", "Asia/Shanghai", "available", null, null, true), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("manifest hash");
+    }
+
+    @Test
+    void registrationRejectsMissingClickHouseManifest() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
+                "cn-stock-daily", "2026-08-11", "sha256:manifest", "none",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2026-08-11"), "ready",
+                "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                "available", null, null, true, null, null, Map.of(),
+                LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"), Map.of(),
+                "immutable_table"), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("ClickHouse Manifest");
+    }
+
+    @Test
+    void registrationAcceptsClickHouseTableMappingWithoutColumns() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = clickHouseManifest(Map.of(
+                "none", "stock_daily_v1",
+                "qfq", "stock_daily_qfq_v1",
+                "hfq", "stock_daily_hfq_v1"));
+
+        assertThatCode(() -> service.register(new DatasetAdminRequest(
+                "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new com.fasterxml.jackson.databind.ObjectMapper()), "none",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2026-08-11"), "ready",
+                "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                "available", null, null, true, "v1", manifest, Map.of(),
+                LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"), Map.of(),
+                "immutable_table"), "admin")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void registrationRejectsClickHouseManifestMissingAnyDailyTable() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        for (String missingTable : new String[]{"none", "qfq", "hfq"}) {
+            Map<String, Object> tables = new java.util.LinkedHashMap<>(Map.of(
+                    "none", "stock_daily_v1",
+                    "qfq", "stock_daily_qfq_v1",
+                    "hfq", "stock_daily_hfq_v1"));
+            tables.remove(missingTable);
+            Map<String, Object> manifest = clickHouseManifest(tables);
+
+            assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
+                    "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new com.fasterxml.jackson.databind.ObjectMapper()), "none",
+                    LocalDate.parse("2024-01-01"), LocalDate.parse("2026-08-11"), "ready",
+                    "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                    "available", null, null, true, "v1", manifest, Map.of(),
+                    LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"), Map.of(),
+                    "immutable_table"), "admin"))
+                    .isInstanceOf(AdminDatasetValidationException.class)
+                    .hasMessageContaining("ClickHouse");
+        }
+    }
+
+    @Test
+    void lifecycleMutationRequiresAReason() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.publish("dataset", "v1", " ", "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("操作原因");
+    }
+
+    @Test
+    void registrationRejectsManifestHashThatDoesNotMatchCanonicalManifest() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "20260831",
+                "sourceType", "clickhouse");
+
+        assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
+                "cn-stock-daily", "20260831", "sha256:wrong", "none",
+                LocalDate.parse("2020-01-01"), LocalDate.parse("2026-08-06"), "ready",
+                "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                "available", null, null, true, "v1", manifest, Map.of(),
+                LocalDate.parse("2026-08-06"), LocalDate.parse("2026-08-06"), Map.of()), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("manifest hash");
+    }
+
+    private static Map<String, Object> clickHouseManifest(Map<String, Object> tables) {
+        return Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "2026-08-11",
+                "sourceType", "clickhouse",
+                "storageMode", "immutable_table",
+                "components", Map.of("daily", Map.of("tables", tables)));
+    }
+}

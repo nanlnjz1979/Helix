@@ -1,0 +1,287 @@
+package com.helix.quant.backtest;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.entitlement.DatasetAuthorizationChecker;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.Optional;
+import java.util.HexFormat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class BacktestCatalogValidationTest {
+    private BacktestCatalogRepository catalog;
+    private BacktestRunRepository runs;
+    private BacktestRunService service;
+    private DatasetAuthorizationChecker authorizations;
+
+    @BeforeEach
+    void setUp() {
+        catalog = mock(BacktestCatalogRepository.class);
+        runs = mock(BacktestRunRepository.class);
+        authorizations = mock(DatasetAuthorizationChecker.class);
+        service = new BacktestRunService(runs, catalog, null, null, authorizations, new ObjectMapper());
+    }
+
+    @Test
+    void rejectsUnknownStrategyVersionBeforeWritingRun() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("strategyVersionId");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void allowsOwnerDraftStrategyVersion() {
+        String code = runnableCode();
+        when(catalog.findStrategyVersion("sv-draft")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-draft", "strategy-1", "user-1", 3, sha256(code), "draft",
+                strategyVersion().parameterSchema(), null, code)));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(readyDataset()));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.create("user-1", "idem-123", requestFor("sv-draft"))).isNotNull();
+        verify(runs).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsAnotherUsersDraftStrategyVersion() {
+        String code = runnableCode();
+        when(catalog.findStrategyVersion("sv-draft")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-draft", "strategy-1", "user-2", 3, sha256(code), "draft",
+                strategyVersion().parameterSchema(), null, code)));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", requestFor("sv-draft")))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("策略版本");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsArchivedStrategyVersionEvenForItsOwner() {
+        when(catalog.findStrategyVersion("sv-archived")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-archived", "strategy-1", "user-1", 3, "sha256:code", "archived",
+                strategyVersion().parameterSchema(), null, null)));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", requestFor("sv-archived")))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("策略版本");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsDatasetManifestOrCoverageMismatchBeforeWritingRun() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:actual", "前复权",
+                        LocalDate.parse("2024-02-01"), LocalDate.parse("2024-12-31"), "ready")));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("manifestHash");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsDatasetVersionsThatAreNotReadyForNewBacktests() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "blocked")));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("生命周期");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void freezesCatalogRecordsAndValidatesParameterSchema() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", request());
+
+        assertThat(response.requestSnapshot())
+                .containsEntry("strategyCodeHash", "sha256:code")
+                .containsEntry("strategyVersionNo", 3);
+        assertThat(response.requestSnapshot()).extractingByKey("datasetManifestHash")
+                .isEqualTo("sha256:manifest");
+        verify(runs).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void freezesPublishedStrategySourceAndEntryPointIntoRunSpec() {
+        String code = "def initialize(context):\\n    pass\\n\\ndef handle_data(context, data):\\n    pass\\n";
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-1", "strategy-1", 3, sha256(code), "published", strategyVersion().parameterSchema(), null, code)));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", request());
+
+        assertThat(response.requestSnapshot()).containsEntry("strategyCode", code)
+                .containsEntry("strategyCodeHash", sha256(code))
+                .containsEntry("strategyEntryPoint", "qwesdk_callback_v1");
+    }
+
+    @Test
+    void freezesClickHouseDatasetContractIntoRunSpec() {
+        Map<String, Object> manifest = Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "2026-08-11",
+                "sourceType", "clickhouse",
+                "components", Map.of("daily", Map.of("tables", Map.of(
+                        "none", "stock_daily_v1",
+                        "qfq", "stock_daily_qfq_v1",
+                        "hfq", "stock_daily_hfq_v1"))));
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", request());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>) response.requestSnapshot().get("dataset");
+
+        assertThat(dataset).containsEntry("sourceType", "clickhouse")
+                .containsEntry("storageMode", "immutable_table")
+                .containsEntry("manifest", manifest);
+        assertThat((Map<String, Object>) dataset.get("manifest")).containsKey("components");
+    }
+
+    @Test
+    void rejectsUnauthorizedDatasetBeforeWritingRun() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+        doThrow(new com.helix.quant.entitlement.DatasetAuthorizationDeniedException(
+                "cn-stock-daily", "2026-08-11"))
+                .when(authorizations).requireAccess("user-1", "cn-stock-daily", "2026-08-11");
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
+                .isInstanceOf(com.helix.quant.entitlement.DatasetAuthorizationDeniedException.class);
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsMissingRequiredParameter() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        CreateBacktestRequest invalid = new CreateBacktestRequest("sv-1", Map.of(), request().dataset(),
+                request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("shortWindow");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void freezesPublishedTemplateSourceIntoRunSnapshot() {
+        when(catalog.findStrategyVersion("sv-template")).thenReturn(Optional.of(
+                new StrategyVersionRecord("sv-template", "strategy-1", 4, "sha256:code-4", "published",
+                        Map.of("type", "object"), "tplv-7")));
+        when(catalog.findTemplateVersion("tplv-7")).thenReturn(Optional.of(new TemplateVersionRecord(
+                "tplv-7", "tpl-1", 7, "published", "python", "qwesdk", "2.1.0",
+                "medium", "sha256:template", Map.of("type", "object"))));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11")).thenReturn(Optional.of(
+                new DatasetVersionRecord("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create("user-1", "idem-123",
+                new CreateBacktestRequest("sv-template", Map.of(), request().dataset(), request().dateRange(),
+                        request().initialCapital(), request().benchmark(), null, null));
+
+        assertThat(response.requestSnapshot()).containsEntry("templateVersionId", "tplv-7")
+                .containsEntry("templateVersionNo", 7)
+                .containsEntry("templateCodeHash", "sha256:template")
+                .containsEntry("templateMinimumSdkVersion", "2.1.0");
+    }
+
+    @Test
+    void rejectsUnpublishedTemplateSource() {
+        when(catalog.findStrategyVersion("sv-template")).thenReturn(Optional.of(
+                new StrategyVersionRecord("sv-template", "strategy-1", 4, "sha256:code-4", "published",
+                        Map.of("type", "object"), "tplv-7")));
+        when(catalog.findTemplateVersion("tplv-7")).thenReturn(Optional.of(new TemplateVersionRecord(
+                "tplv-7", "tpl-1", 7, "draft", "python", "qwesdk", "2.1.0",
+                "medium", "sha256:template", Map.of("type", "object"))));
+
+        CreateBacktestRequest unpublishedTemplateRequest = new CreateBacktestRequest("sv-template", request().parameters(),
+                request().dataset(), request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", unpublishedTemplateRequest))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("模板版本");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    private static StrategyVersionRecord strategyVersion() {
+        return new StrategyVersionRecord("sv-1", "strategy-1", 3, "sha256:code", "published",
+                Map.of("type", "object", "required", new Object[]{"shortWindow"},
+                        "properties", Map.of("shortWindow", Map.of("type", "integer", "minimum", 2))));
+    }
+
+    private static DatasetVersionRecord readyDataset() {
+        return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready");
+    }
+
+    private static String runnableCode() {
+        return "def initialize(context):\\n    pass\\n\\ndef handle_data(context, data):\\n    pass\\n";
+    }
+
+    private static CreateBacktestRequest requestFor(String strategyVersionId) {
+        CreateBacktestRequest original = request();
+        return new CreateBacktestRequest(strategyVersionId, original.parameters(), original.dataset(),
+                original.dateRange(), original.initialCapital(), original.benchmark(), null, null);
+    }
+
+    private static CreateBacktestRequest request() {
+        return new CreateBacktestRequest("sv-1", Map.of("shortWindow", 5),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权"),
+                new CreateBacktestRequest.DateRange(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31")),
+                new BigDecimal("100000"), "000300.SH", null, null);
+    }
+
+    private static String sha256(String value) {
+        try {
+            return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+}
