@@ -114,7 +114,7 @@ Files:
 - [ ] Step 1: Add an empty-root test that submits a complete inline Manifest and accepts it without a local dataset file.
 - [ ] Step 2: Add a missing-inline-Manifest rejection test.
 - [ ] Step 3: Retain the payload Manifest in BrowserBacktestService._build_run_spec and validate identity, hash, canonical hash, source type, table mapping, and coverage directly. Do not call list_datasets for validation.
-- [ ] Step 4: Remove filesystem enumeration from the production /api/datasets route. The Java Helix catalog is authoritative; return a controlled empty response or a configured external catalog response.
+- [ ] Step 4: Remove filesystem enumeration from the production /api/datasets route. The Java Helix catalog is authoritative; the QWeSDK route returns a controlled empty array and explanation, and never reads local files or calls an alternative catalog.
 - [ ] Step 5: Change local browser execution tests to use a deterministic ClickHouse HTTP fixture or patched loader. Do not create AAA.csv or set a dataset data-root environment variable.
 - [ ] Step 6: Run cd /Users/nan/git/QWeSDK && .venv/bin/pytest gateway/tests/test_backtest_api.py gateway/tests/test_app_api.py gateway/tests/test_end_to_end_backtest.py -q.
 - [ ] Step 7: Commit with git commit -m "feat: remove gateway dataset filesystem catalog".
