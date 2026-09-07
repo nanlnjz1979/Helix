@@ -109,7 +109,7 @@ public class AdminDatasetService {
         // 服务端固定可访问的 ClickHouse 对象，避免浏览器提交任意数据库、表名或本地路径。
         Map<String, Object> manifest = request.manifestJson();
         require(manifest != null, "ClickHouse Manifest 不能为空");
-        require("clickhouse".equalsIgnoreCase(textValue(manifest.get("sourceType"))),
+        require("clickhouse".equals(textValue(manifest.get("sourceType"))),
                 "Manifest sourceType 必须为 clickhouse");
         requireMatches(manifest, "datasetId", request.id(), "Manifest datasetId 与数据集 ID 不一致");
         requireMatches(manifest, "releaseVersion", request.version(), "Manifest releaseVersion 与数据集版本不一致");

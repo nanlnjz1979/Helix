@@ -39,7 +39,7 @@ public class JdbcDatasetCatalogService implements DatasetCatalogService {
                 "SELECT id, version, manifest_hash, adjustment_mode, coverage_start, coverage_end, quality_status, "
                         + "schema_version, component_coverage_json, latest_complete_trading_date, common_backtest_end, "
                         + "point_in_time_json, storage_mode "
-                        + "FROM dataset_versions WHERE lifecycle_status = 'ready' AND quality_status IN ('ready', 'warning') "
+                        + "FROM dataset_versions WHERE lifecycle_status = 'ready' AND quality_status = 'ready' "
                         + "AND manifest_json IS NOT NULL AND manifest_json->>'sourceType' = 'clickhouse' "
                         + "AND COALESCE(manifest_json #>> '{components,daily,database}', 'default') = 'default' "
                         + "AND jsonb_typeof(manifest_json #> '{components,daily,tables}') = 'object' "

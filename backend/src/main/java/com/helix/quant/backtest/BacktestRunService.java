@@ -1,6 +1,7 @@
 package com.helix.quant.backtest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -429,8 +430,16 @@ public class BacktestRunService {
         if (manifest == null) {
             throw new BacktestValidationException("dataset 缺少 ClickHouse Manifest");
         }
-        if (!"clickhouse".equalsIgnoreCase(String.valueOf(manifest.get("sourceType")))) {
+        if (!"clickhouse".equals(String.valueOf(manifest.get("sourceType")))) {
             throw new BacktestValidationException("dataset Manifest sourceType 必须为 clickhouse");
+        }
+        try {
+            if (!ManifestHashing.sha256(manifest, objectMapper).equals(datasetVersion.manifestHash())) {
+                throw new BacktestValidationException("dataset manifestHash 与 Manifest JSON 不一致");
+            }
+        } catch (RuntimeException exception) {
+            if (exception instanceof BacktestValidationException validationException) throw validationException;
+            throw new BacktestValidationException("dataset Manifest 无法规范化");
         }
         Object datasetId = manifest.get("datasetId");
         if (datasetId != null && !datasetVersion.id().equals(String.valueOf(datasetId))) {

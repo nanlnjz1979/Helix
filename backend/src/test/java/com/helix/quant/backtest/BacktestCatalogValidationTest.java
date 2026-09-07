@@ -1,6 +1,7 @@
 package com.helix.quant.backtest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import com.helix.quant.entitlement.DatasetAuthorizationChecker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -101,7 +102,7 @@ class BacktestCatalogValidationTest {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        "cn-stock-daily", "2026-08-11", manifestHash(), "前复权",
                         LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "blocked")));
 
         assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
@@ -124,7 +125,7 @@ class BacktestCatalogValidationTest {
                 .containsEntry("strategyCodeHash", "sha256:code")
                 .containsEntry("strategyVersionNo", 3);
         assertThat(response.requestSnapshot()).extractingByKey("datasetManifestHash")
-                .isEqualTo("sha256:manifest");
+                .isEqualTo(manifestHash());
         verify(runs).insert(any(BacktestRunSnapshot.class));
     }
 
@@ -158,7 +159,7 @@ class BacktestCatalogValidationTest {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+                        "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new ObjectMapper()), "前复权",
                         LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                         "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
                         LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
@@ -173,6 +174,27 @@ class BacktestCatalogValidationTest {
                 .containsEntry("storageMode", "immutable_table")
                 .containsEntry("manifest", manifest);
         assertThat((Map<String, Object>) dataset.get("manifest")).containsKey("components");
+    }
+
+    @Test
+    void rejectsCatalogManifestHashMismatchBeforeWritingRun() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        Map<String, Object> manifest = clickHouseManifest();
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", "sha256:wrong", "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
+        CreateBacktestRequest invalid = new CreateBacktestRequest(
+                "sv-1", request().parameters(),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:wrong", "前复权"),
+                request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("manifestHash");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
     }
 
     @Test
@@ -248,7 +270,7 @@ class BacktestCatalogValidationTest {
     }
 
     private static DatasetVersionRecord readyDataset() {
-        return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
+        return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", manifestHash(), "前复权",
                 LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                 "v1", clickHouseManifest(), Map.of(), LocalDate.parse("2024-12-31"),
                 LocalDate.parse("2024-12-31"), Map.of(), "immutable_table");
@@ -262,7 +284,11 @@ class BacktestCatalogValidationTest {
                 "components", Map.of("daily", Map.of("tables", Map.of(
                         "none", "stock_daily_v1",
                         "qfq", "stock_daily_qfq_v1",
-                        "hfq", "stock_daily_hfq_v1"))));
+                "hfq", "stock_daily_hfq_v1"))));
+    }
+
+    private static String manifestHash() {
+        return ManifestHashing.sha256(clickHouseManifest(), new ObjectMapper());
     }
 
     private static String runnableCode() {
@@ -277,7 +303,7 @@ class BacktestCatalogValidationTest {
 
     private static CreateBacktestRequest request() {
         return new CreateBacktestRequest("sv-1", Map.of("shortWindow", 5),
-                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权"),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", manifestHash(), "前复权"),
                 new CreateBacktestRequest.DateRange(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31")),
                 new BigDecimal("100000"), "000300.SH", null, null);
     }
