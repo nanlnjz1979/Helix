@@ -1,0 +1,541 @@
+package com.helix.quant.backtest;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import com.helix.quant.entitlement.EntitlementLimitChecker;
+import com.helix.quant.entitlement.DatasetAuthorizationChecker;
+import com.helix.quant.entitlement.PointsHold;
+import com.helix.quant.entitlement.PointsInsufficientException;
+import com.helix.quant.entitlement.PointsLedgerRepository;
+import com.helix.quant.entitlement.BacktestQuotaService;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.HexFormat;
+import java.util.regex.Pattern;
+
+@Service
+public class BacktestRunService {
+    private static final int DEFAULT_PAGE_SIZE = 50;
+    private static final int MAX_PAGE_SIZE = 200;
+    private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    private static final Set<String> REQUIRED_ADJUSTMENT_TABLES = Set.of("none", "qfq", "hfq");
+
+    private final BacktestRunRepository repository;
+    private final BacktestCatalogRepository catalog;
+    private final OutboxEventRepository outbox;
+    private final EntitlementLimitChecker limitChecker;
+    private final DatasetAuthorizationChecker datasetAuthorizations;
+    private final BacktestQuoteService quoteService;
+    private final PointsLedgerRepository pointsLedger;
+    private final BacktestQuotaService quotaService;
+    private final ObjectMapper objectMapper;
+
+    public BacktestRunService(BacktestRunRepository repository, ObjectMapper objectMapper) {
+        this(repository, null, null, null, null, null, null, null, objectMapper);
+    }
+
+    public BacktestRunService(BacktestRunRepository repository,
+                              BacktestCatalogRepository catalog,
+                              ObjectMapper objectMapper) {
+        this(repository, catalog, null, null, null, null, null, null, objectMapper);
+    }
+
+    public BacktestRunService(BacktestRunRepository repository,
+                              BacktestCatalogRepository catalog,
+                              OutboxEventRepository outbox,
+                              ObjectMapper objectMapper) {
+        this(repository, catalog, outbox, null, null, null, null, null, objectMapper);
+    }
+
+    @Autowired
+    public BacktestRunService(BacktestRunRepository repository,
+                              BacktestCatalogRepository catalog,
+                              OutboxEventRepository outbox,
+                              EntitlementLimitChecker limitChecker,
+                              DatasetAuthorizationChecker datasetAuthorizations,
+                              BacktestQuoteService quoteService,
+                              PointsLedgerRepository pointsLedger,
+                              BacktestQuotaService quotaService,
+                              ObjectMapper objectMapper) {
+        this.repository = repository;
+        this.catalog = catalog;
+        this.outbox = outbox;
+        this.limitChecker = limitChecker;
+        this.datasetAuthorizations = datasetAuthorizations;
+        this.quoteService = quoteService;
+        this.pointsLedger = pointsLedger;
+        this.quotaService = quotaService;
+        this.objectMapper = objectMapper;
+    }
+
+    public BacktestRunService(BacktestRunRepository repository,
+                              BacktestCatalogRepository catalog,
+                              OutboxEventRepository outbox,
+                              EntitlementLimitChecker limitChecker,
+                              DatasetAuthorizationChecker datasetAuthorizations,
+                              BacktestQuoteService quoteService,
+                              PointsLedgerRepository pointsLedger,
+                              ObjectMapper objectMapper) {
+        this(repository, catalog, outbox, limitChecker, datasetAuthorizations, quoteService,
+                pointsLedger, null, objectMapper);
+    }
+
+    public BacktestRunService(BacktestRunRepository repository,
+                              BacktestCatalogRepository catalog,
+                              OutboxEventRepository outbox,
+                              EntitlementLimitChecker limitChecker,
+                              DatasetAuthorizationChecker datasetAuthorizations,
+                              ObjectMapper objectMapper) {
+        this(repository, catalog, outbox, limitChecker, datasetAuthorizations, null, null, objectMapper);
+    }
+
+    @Transactional
+    public BacktestRunResponse create(String ownerId, String idempotencyKey, CreateBacktestRequest request) {
+        return createInternal(ownerId, idempotencyKey, request, null, 0);
+    }
+
+    @Transactional
+    public BacktestRunResponse retry(String ownerId, String runId, String idempotencyKey) {
+        validateIdentity(ownerId, idempotencyKey);
+        var existing = repository.findByIdempotencyKey(ownerId, idempotencyKey);
+        if (existing.isPresent()) {
+            return BacktestRunResponse.from(existing.get());
+        }
+        BacktestRunSnapshot parent = repository.findByIdForOwner(runId, ownerId)
+                .orElseThrow(() -> new BacktestNotFoundException(runId));
+        if (!isRetryable(parent.status())) {
+            throw new BacktestRetryConflictException(runId, parent.status());
+        }
+        CreateBacktestRequest request = requestFromSnapshot(parent.requestSnapshot());
+        return createInternal(ownerId, idempotencyKey, request, parent.runId(), parent.retryNo() + 1);
+    }
+
+    @Transactional
+    private BacktestRunResponse createInternal(String ownerId, String idempotencyKey,
+                                               CreateBacktestRequest request,
+                                               String parentRunId, int retryNo) {
+        validate(ownerId, idempotencyKey, request);
+        var existing = repository.findByIdempotencyKey(ownerId, idempotencyKey);
+        if (existing.isPresent()) {
+            return BacktestRunResponse.from(existing.get());
+        }
+        if (limitChecker != null) {
+            limitChecker.check(ownerId, request);
+        }
+
+        StrategyVersionRecord strategyVersion = null;
+        DatasetVersionRecord datasetVersion = null;
+        TemplateVersionRecord templateVersion = null;
+        if (catalog != null) {
+            strategyVersion = catalog.findStrategyVersion(request.strategyVersionId())
+                    .orElseThrow(() -> new BacktestValidationException("strategyVersionId 不存在或不可用"));
+            validateStrategyVersionAccess(ownerId, strategyVersion);
+            if (strategyVersion.templateVersionId() != null) {
+                templateVersion = catalog.findTemplateVersion(strategyVersion.templateVersionId())
+                        .orElseThrow(() -> new BacktestValidationException("模板版本不存在"));
+                if (!"published".equals(templateVersion.status())) {
+                    throw new BacktestValidationException("模板版本必须已发布");
+                }
+                if (!"python".equalsIgnoreCase(templateVersion.language())
+                        || !"qwesdk".equalsIgnoreCase(templateVersion.sdkType())) {
+                    throw new BacktestValidationException("模板版本必须使用 Python QWeSDK");
+                }
+            }
+            String strategyEntryPoint = normalizeStrategyEntryPoint(request.strategyEntryPoint());
+            validateStrategySource(strategyVersion, strategyEntryPoint);
+            ParameterSchemaValidator.validate(request.parameters(), strategyVersion.parameterSchema());
+            datasetVersion = catalog.findDatasetVersion(request.dataset().id(), request.dataset().version())
+                    .orElseThrow(() -> new BacktestValidationException("dataset 版本不存在"));
+            if (datasetAuthorizations != null) {
+                datasetAuthorizations.requireAccess(ownerId, datasetVersion.id(), datasetVersion.version());
+            }
+            if (!datasetVersion.manifestHash().equals(request.dataset().manifestHash())) {
+                throw new BacktestValidationException("dataset manifestHash 与目录不一致");
+            }
+            if (!normalizeAdjustmentMode(datasetVersion.adjustmentMode())
+                    .equals(normalizeAdjustmentMode(request.dataset().adjustmentMode()))) {
+                throw new BacktestValidationException("dataset adjustmentMode 与目录不一致");
+            }
+            if (!"ready".equals(datasetVersion.lifecycleStatus())) {
+                throw new BacktestValidationException("dataset 生命周期状态不允许回测");
+            }
+            if (!"ready".equals(datasetVersion.qualityStatus())) {
+                throw new BacktestValidationException("dataset 质量状态不允许回测");
+            }
+            validateClickHouseManifest(datasetVersion);
+            if (request.dateRange().start().isBefore(datasetVersion.coverageStart())
+                    || request.dateRange().end().isAfter(effectiveBacktestEnd(datasetVersion))) {
+                throw new BacktestValidationException("dateRange 超出 dataset 覆盖范围");
+            }
+        }
+
+        BacktestQuote quote = quoteService == null ? zeroQuote() : quoteService.quote(ownerId, request);
+        if (quote.quotedPoints().compareTo(quote.availablePoints()) > 0) {
+            throw new PointsInsufficientException(quote.quotedPoints(), quote.availablePoints());
+        }
+
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("strategyVersionId", request.strategyVersionId());
+        snapshot.put("parameters", copyParameters(request.parameters()));
+        Map<String, Object> dataset = new LinkedHashMap<>();
+        dataset.put("id", request.dataset().id());
+        dataset.put("version", request.dataset().version());
+        dataset.put("manifestHash", request.dataset().manifestHash());
+        String adjustmentMode = datasetVersion == null
+                ? request.dataset().adjustmentMode()
+                : normalizeAdjustmentMode(request.dataset().adjustmentMode());
+        dataset.put("adjustmentMode", adjustmentMode);
+        snapshot.put("dataset", dataset);
+        Map<String, Object> dateRange = new LinkedHashMap<>();
+        dateRange.put("start", request.dateRange().start());
+        dateRange.put("end", request.dateRange().end());
+        snapshot.put("dateRange", dateRange);
+        snapshot.put("initialCapital", request.initialCapital());
+        snapshot.put("benchmark", request.benchmark());
+        snapshot.put("costModelVersionId", request.costModelVersionId());
+        snapshot.put("riskRuleSetVersionId", request.riskRuleSetVersionId());
+        if (strategyVersion != null) {
+            snapshot.put("strategyVersionNo", strategyVersion.versionNo());
+            snapshot.put("strategyCodeHash", strategyVersion.codeHash());
+            snapshot.put("strategyEntryPoint", normalizeStrategyEntryPoint(request.strategyEntryPoint()));
+            if (strategyVersion.code() != null && !strategyVersion.code().isBlank()) {
+                snapshot.put("strategyCode", strategyVersion.code());
+            }
+            snapshot.put("parameterSchema", copyParameters(strategyVersion.parameterSchema()));
+        }
+        if (templateVersion != null) {
+            snapshot.put("templateId", templateVersion.templateId());
+            snapshot.put("templateVersionId", templateVersion.id());
+            snapshot.put("templateVersionNo", templateVersion.versionNo());
+            snapshot.put("templateLanguage", templateVersion.language());
+            snapshot.put("templateSdkType", templateVersion.sdkType());
+            snapshot.put("templateMinimumSdkVersion", templateVersion.minimumSdkVersion());
+            snapshot.put("templateRiskLevel", templateVersion.riskLevel());
+            snapshot.put("templateCodeHash", templateVersion.codeHash());
+        }
+        Map<String, Object> costModel = new LinkedHashMap<>();
+        costModel.put("versionId", request.costModelVersionId());
+        costModel.put("snapshot", Map.of());
+        snapshot.put("costModel", costModel);
+        Map<String, Object> riskRuleSet = new LinkedHashMap<>();
+        riskRuleSet.put("versionId", request.riskRuleSetVersionId());
+        riskRuleSet.put("snapshot", Map.of());
+        snapshot.put("riskRuleSet", riskRuleSet);
+        snapshot.put("limits", defaultExecutionLimits());
+        snapshot.put("runtime", Map.of("qwesdkVersion", "1.0.4"));
+        if (datasetVersion != null) {
+            dataset.put("frequency", "daily");
+            dataset.put("sourceRef", "dataset://" + datasetVersion.id() + "/" + datasetVersion.version());
+            if (datasetVersion.storageMode() != null) dataset.put("storageMode", datasetVersion.storageMode());
+            if (datasetVersion.schemaVersion() != null) dataset.put("schemaVersion", datasetVersion.schemaVersion());
+            if (datasetVersion.manifestJson() != null) {
+                dataset.put("manifest", copyParameters(datasetVersion.manifestJson()));
+                dataset.put("sourceType", "clickhouse");
+            }
+            if (datasetVersion.componentCoverage() != null) {
+                dataset.put("componentCoverage", copyParameters(datasetVersion.componentCoverage()));
+            }
+            snapshot.put("datasetManifestHash", datasetVersion.manifestHash());
+            snapshot.put("datasetCoverageStart", datasetVersion.coverageStart().toString());
+            snapshot.put("datasetCoverageEnd", datasetVersion.coverageEnd().toString());
+            snapshot.put("datasetQualityStatus", datasetVersion.qualityStatus());
+            snapshot.put("datasetLifecycleStatus", datasetVersion.lifecycleStatus());
+        }
+        snapshot.put("quotedPoints", quote.quotedPoints());
+        snapshot.put("pricingPolicyVersion", quote.policyVersion());
+        snapshot.put("quoteExpiresAt", quote.expiresAt());
+        snapshot.put("pricingSnapshot", quote.pricingSnapshot());
+        snapshot.put("pointsBalance", Map.of(
+                "availablePoints", quote.availablePoints().subtract(quote.quotedPoints()).max(java.math.BigDecimal.ZERO),
+                "heldPoints", quote.heldPoints().add(quote.quotedPoints())));
+
+        BacktestRunSnapshot created = new BacktestRunSnapshot(
+                "bt_" + UUID.randomUUID().toString().replace("-", ""), ownerId,
+                request.strategyVersionId(), BacktestRunStatus.CREATED, 0, null, idempotencyKey,
+                snapshot, OffsetDateTime.now(ZoneOffset.UTC), quote.quotedPoints(), quote.quotedPoints(),
+                quote.policyVersion(), quote.expiresAt(), parentRunId, retryNo);
+        try {
+            BacktestRunSnapshot inserted = repository.insert(created);
+            BacktestRunResponse response = BacktestRunResponse.from(inserted);
+            if (quotaService != null) {
+                quotaService.reserve(ownerId, inserted.runId());
+            }
+            if (pointsLedger != null) {
+                PointsHold hold = pointsLedger.hold(ownerId, inserted.runId(), quote.quotedPoints());
+                if (hold.amount().compareTo(quote.quotedPoints()) != 0) {
+                    throw new IllegalStateException("积分冻结金额与报价不一致");
+                }
+                response = response.withPointsBalance(Map.of(
+                        "availablePoints", hold.availableBalance(), "heldPoints", hold.heldBalance()));
+            }
+            if (outbox != null) {
+                outbox.insert(new OutboxEvent(
+                        "obx_" + inserted.runId() + "_created",
+                        "backtest_run", inserted.runId(), "BACKTEST_SUBMIT_REQUESTED",
+                        inserted.requestSnapshot(), inserted.createdAt()));
+            }
+            return response;
+        } catch (DuplicateKeyException race) {
+            return repository.findByIdempotencyKey(ownerId, idempotencyKey)
+                    .map(BacktestRunResponse::from)
+                    .orElseThrow(() -> race);
+        }
+    }
+
+    private void validateIdentity(String ownerId, String idempotencyKey) {
+        if (ownerId == null || ownerId.isBlank()) {
+            throw new BacktestValidationException("ownerId 不能为空");
+        }
+        if (idempotencyKey == null || idempotencyKey.length() < 8 || idempotencyKey.length() > 200) {
+            throw new BacktestValidationException("Idempotency-Key 长度必须为 8-200");
+        }
+    }
+
+    private boolean isRetryable(BacktestRunStatus status) {
+        return status == BacktestRunStatus.FAILED || status == BacktestRunStatus.TIMED_OUT
+                || status == BacktestRunStatus.CANCELLED;
+    }
+
+    @SuppressWarnings("unchecked")
+    private CreateBacktestRequest requestFromSnapshot(Map<String, Object> snapshot) {
+        if (snapshot == null) throw new BacktestValidationException("原回测快照不存在");
+        try {
+            Map<String, Object> dataset = (Map<String, Object>) snapshot.get("dataset");
+            Map<String, Object> dateRange = (Map<String, Object>) snapshot.get("dateRange");
+            if (dataset == null || dateRange == null) {
+                throw new BacktestValidationException("原回测快照缺少 dataset/dateRange");
+            }
+            return new CreateBacktestRequest(
+                    String.valueOf(snapshot.get("strategyVersionId")),
+                    snapshot.get("parameters") instanceof Map<?, ?> parameters
+                            ? parameters.entrySet().stream()
+                            .filter(entry -> entry.getKey() instanceof String)
+                            .collect(java.util.stream.Collectors.toMap(entry -> (String) entry.getKey(),
+                                    Map.Entry::getValue))
+                            : Map.of(),
+                    new CreateBacktestRequest.Dataset(
+                            String.valueOf(dataset.get("id")),
+                            String.valueOf(dataset.get("version")),
+                            String.valueOf(dataset.get("manifestHash")),
+                            String.valueOf(dataset.get("adjustmentMode"))),
+                    new CreateBacktestRequest.DateRange(
+                            java.time.LocalDate.parse(String.valueOf(dateRange.get("start"))),
+                            java.time.LocalDate.parse(String.valueOf(dateRange.get("end")))),
+                    new java.math.BigDecimal(String.valueOf(snapshot.get("initialCapital"))),
+                    String.valueOf(snapshot.get("benchmark")),
+                    nullableString(snapshot.get("costModelVersionId")),
+                    nullableString(snapshot.get("riskRuleSetVersionId")),
+                    nullableString(snapshot.get("strategyEntryPoint")));
+        } catch (BacktestValidationException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw new BacktestValidationException("原回测快照无法重建请求");
+        }
+    }
+
+    private String nullableString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private BacktestQuote zeroQuote() {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return new BacktestQuote(java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                0, now, now.plusMinutes(5), Map.of(), Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public BacktestRunPage list(String ownerId, String status, String cursor, Integer pageSize) {
+        if (ownerId == null || ownerId.isBlank()) {
+            throw new BacktestValidationException("认证主体缺失");
+        }
+        int resolvedPageSize = pageSize == null ? DEFAULT_PAGE_SIZE : pageSize;
+        if (resolvedPageSize < 1 || resolvedPageSize > MAX_PAGE_SIZE) {
+            throw new BacktestValidationException("pageSize 必须在 1 到 200 之间");
+        }
+        String normalizedStatus = normalizeStatus(status);
+        return repository.findPage(ownerId, normalizedStatus, blankToNull(cursor), resolvedPageSize);
+    }
+
+    @Transactional(readOnly = true)
+    public BacktestRunResponse get(String runId, String ownerId) {
+        return repository.findByIdForOwner(runId, ownerId)
+                .map(BacktestRunResponse::from)
+                .orElseThrow(() -> new BacktestNotFoundException(runId));
+    }
+
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) return null;
+        String normalized = status.trim().toLowerCase(Locale.ROOT);
+        try {
+            BacktestRunStatus.valueOf(normalized.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new BacktestValidationException("status 不是有效的回测状态");
+        }
+        return normalized;
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    private void validate(String ownerId, String idempotencyKey, CreateBacktestRequest request) {
+        validateIdentity(ownerId, idempotencyKey);
+        if (request == null || request.strategyVersionId() == null || request.strategyVersionId().isBlank()) {
+            throw new BacktestValidationException("strategyVersionId 不能为空");
+        }
+        if (request.dataset() == null || request.dataset().id() == null || request.dataset().id().isBlank()
+                || request.dataset().version() == null || request.dataset().version().isBlank()
+                || request.dataset().manifestHash() == null || request.dataset().manifestHash().isBlank()
+                || request.dataset().adjustmentMode() == null || request.dataset().adjustmentMode().isBlank()) {
+            throw new BacktestValidationException("dataset 的 id、version、manifestHash、adjustmentMode 均不能为空");
+        }
+        if (request.dateRange() == null || request.dateRange().start() == null || request.dateRange().end() == null
+                || request.dateRange().start().isAfter(request.dateRange().end())) {
+            throw new BacktestValidationException("dateRange 不合法");
+        }
+        if (request.initialCapital() == null || request.initialCapital().signum() <= 0) {
+            throw new BacktestValidationException("initialCapital 必须大于 0");
+        }
+        if (request.benchmark() == null || request.benchmark().isBlank()) {
+            throw new BacktestValidationException("benchmark 不能为空");
+        }
+        normalizeAdjustmentMode(request.dataset().adjustmentMode());
+        normalizeStrategyEntryPoint(request.strategyEntryPoint());
+    }
+
+    private Map<String, Object> copyParameters(Map<String, Object> parameters) {
+        if (parameters == null || parameters.isEmpty()) {
+            return Map.of();
+        }
+        return objectMapper.convertValue(parameters,
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { });
+    }
+
+    @SuppressWarnings("unchecked")
+    private void validateClickHouseManifest(DatasetVersionRecord datasetVersion) {
+        // 在报价、积分冻结和 Outbox 写入前验证快照，避免无效数据集产生不可撤销的业务副作用。
+        Map<String, Object> manifest = datasetVersion.manifestJson();
+        if (manifest == null) {
+            throw new BacktestValidationException("dataset 缺少 ClickHouse Manifest");
+        }
+        if (!"clickhouse".equalsIgnoreCase(String.valueOf(manifest.get("sourceType")))) {
+            throw new BacktestValidationException("dataset Manifest sourceType 必须为 clickhouse");
+        }
+        Object datasetId = manifest.get("datasetId");
+        if (datasetId != null && !datasetVersion.id().equals(String.valueOf(datasetId))) {
+            throw new BacktestValidationException("dataset Manifest datasetId 与目录不一致");
+        }
+        Object releaseVersion = manifest.get("releaseVersion");
+        if (releaseVersion != null && !datasetVersion.version().equals(String.valueOf(releaseVersion))) {
+            throw new BacktestValidationException("dataset Manifest releaseVersion 与目录不一致");
+        }
+        Object componentsValue = manifest.get("components");
+        if (!(componentsValue instanceof Map<?, ?> components)) {
+            throw new BacktestValidationException("dataset Manifest 缺少 components");
+        }
+        Object dailyValue = components.get("daily");
+        if (!(dailyValue instanceof Map<?, ?> daily)) {
+            throw new BacktestValidationException("dataset Manifest 缺少 daily 组件");
+        }
+        Object database = daily.get("database");
+        if (database != null && !"default".equals(String.valueOf(database))) {
+            throw new BacktestValidationException("dataset Manifest database 必须为 default");
+        }
+        Object tablesValue = daily.get("tables");
+        if (!(tablesValue instanceof Map<?, ?> tables)) {
+            throw new BacktestValidationException("dataset Manifest 缺少 daily.tables");
+        }
+        for (String adjustmentMode : REQUIRED_ADJUSTMENT_TABLES) {
+            Object table = tables.get(adjustmentMode);
+            if (!(table instanceof String tableName) || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(tableName).matches()) {
+                throw new BacktestValidationException("dataset Manifest 缺少合法的 " + adjustmentMode + " 表映射");
+            }
+        }
+    }
+
+    private void validateStrategySource(StrategyVersionRecord strategyVersion, String entryPoint) {
+        String code = strategyVersion.code();
+        if (code == null || code.isBlank()) {
+            if (outbox != null) {
+                throw new BacktestValidationException("策略版本缺少源码，无法提交真实回测");
+            }
+            return;
+        }
+        if (strategyVersion.codeHash() == null || !strategyVersion.codeHash().equals(sha256(code))) {
+            throw new BacktestValidationException("策略源码 codeHash 与目录不一致");
+        }
+        if ("qwesdk_script_v1".equals(entryPoint)
+                && (!code.contains("main(") || !code.contains("runtime"))) {
+            throw new BacktestValidationException("脚本策略源码必须提供 main(runtime)");
+        }
+        if ("qwesdk_callback_v1".equals(entryPoint)
+                && (!code.contains("initialize(") || !code.contains("handle_data("))) {
+            throw new BacktestValidationException("策略源码必须提供 initialize 和 handle_data");
+        }
+    }
+
+    private String normalizeStrategyEntryPoint(String value) {
+        String normalized = value == null || value.isBlank() ? "qwesdk_callback_v1" : value.trim();
+        if (!normalized.equals("qwesdk_callback_v1") && !normalized.equals("qwesdk_script_v1")) {
+            throw new BacktestValidationException("strategyEntryPoint 不受支持");
+        }
+        return normalized;
+    }
+
+    private String normalizeAdjustmentMode(String value) {
+        if (value == null) throw new BacktestValidationException("复权方式不能为空");
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "none", "不复权" -> "none";
+            case "qfq", "前复权" -> "qfq";
+            case "hfq", "后复权" -> "hfq";
+            default -> throw new BacktestValidationException("复权方式不受支持");
+        };
+    }
+
+    private java.time.LocalDate effectiveBacktestEnd(DatasetVersionRecord datasetVersion) {
+        java.time.LocalDate end = datasetVersion.commonBacktestEnd();
+        if (end == null || end.isAfter(datasetVersion.coverageEnd())) return datasetVersion.coverageEnd();
+        return end;
+    }
+
+    private void validateStrategyVersionAccess(String ownerId, StrategyVersionRecord strategyVersion) {
+        if ("archived".equals(strategyVersion.status())) {
+            throw new BacktestValidationException("策略版本已归档，不能发起回测");
+        }
+        if ("draft".equals(strategyVersion.status()) && !ownerId.equals(strategyVersion.ownerId())) {
+            throw new BacktestValidationException("策略版本只能回测自己创建的草稿");
+        }
+        if (!"draft".equals(strategyVersion.status()) && !"published".equals(strategyVersion.status())) {
+            throw new BacktestValidationException("策略版本状态不可用于回测");
+        }
+    }
+
+    private Map<String, Object> defaultExecutionLimits() {
+        return Map.of(
+                "wallSeconds", 300,
+                "cpuSeconds", 300,
+                "memoryBytes", 1073741824,
+                "maxOutputBytes", 1048576,
+                "maxProcesses", 32);
+    }
+
+    private String sha256(String value) {
+        try {
+            return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException("策略源码摘要计算失败", exception);
+        }
+    }
+}

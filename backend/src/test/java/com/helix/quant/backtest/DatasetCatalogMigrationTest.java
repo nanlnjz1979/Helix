@@ -56,12 +56,19 @@ class DatasetCatalogMigrationTest {
 
     @Test
     void addsClickHouseOnlyDatasetContract() throws Exception {
-        String sql = new String(getClass().getResourceAsStream(
-                "/db/migration/V048__clickhouse_only_dataset_contract.sql").readAllBytes(), StandardCharsets.UTF_8);
+        var resource = getClass().getResourceAsStream(
+                "/db/migration/V048__clickhouse_only_dataset_contract.sql");
+        assertThat(resource).as("V048 ClickHouse-only migration resource").isNotNull();
+        String sql = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
 
         assertThat(sql).contains("manifest_json")
                 .contains("sourceType")
                 .contains("components")
-                .contains("lifecycle_status");
+                .contains("lifecycle_status")
+                .contains("UPDATE dataset_versions")
+                .contains("lifecycle_status = 'blocked'")
+                .contains("dataset_versions_clickhouse_manifest_check")
+                .contains("CHECK")
+                .contains("CREATE INDEX");
     }
 }

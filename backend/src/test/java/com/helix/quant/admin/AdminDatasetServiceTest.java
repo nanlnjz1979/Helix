@@ -64,6 +64,7 @@ class AdminDatasetServiceTest {
                 "qfq", "stock_daily_qfq_v1",
                 "hfq", "stock_daily_hfq_v1"));
 
+        // 验收意图：固定协议字段由 Worker 负责，登记 Manifest 不需要浏览器提交 columns 白名单。
         assertThatCode(() -> service.register(new DatasetAdminRequest(
                 "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new com.fasterxml.jackson.databind.ObjectMapper()), "none",
                 LocalDate.parse("2024-01-01"), LocalDate.parse("2026-08-11"), "ready",
@@ -112,13 +113,13 @@ class AdminDatasetServiceTest {
     void registrationRejectsManifestHashThatDoesNotMatchCanonicalManifest() {
         AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
         AdminDatasetService service = new AdminDatasetService(repository);
-        Map<String, Object> manifest = Map.of(
-                "datasetId", "cn-stock-daily",
-                "releaseVersion", "20260831",
-                "sourceType", "clickhouse");
+        Map<String, Object> manifest = clickHouseManifest(Map.of(
+                "none", "stock_daily_v1",
+                "qfq", "stock_daily_qfq_v1",
+                "hfq", "stock_daily_hfq_v1"));
 
         assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
-                "cn-stock-daily", "20260831", "sha256:wrong", "none",
+                "cn-stock-daily", "2026-08-11", "sha256:wrong", "none",
                 LocalDate.parse("2020-01-01"), LocalDate.parse("2026-08-06"), "ready",
                 "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
                 "available", null, null, true, "v1", manifest, Map.of(),

@@ -114,9 +114,7 @@ class BacktestCatalogValidationTest {
     void freezesCatalogRecordsAndValidatesParameterSchema() {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
-                .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
-                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+                .thenReturn(Optional.of(readyDataset()));
         when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
         when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -136,9 +134,7 @@ class BacktestCatalogValidationTest {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(new StrategyVersionRecord(
                 "sv-1", "strategy-1", 3, sha256(code), "published", strategyVersion().parameterSchema(), null, code)));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
-                .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
-                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+                .thenReturn(Optional.of(readyDataset()));
         when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
         when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -183,9 +179,7 @@ class BacktestCatalogValidationTest {
     void rejectsUnauthorizedDatasetBeforeWritingRun() {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
-                .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
-                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+                .thenReturn(Optional.of(readyDataset()));
         doThrow(new com.helix.quant.entitlement.DatasetAuthorizationDeniedException(
                 "cn-stock-daily", "2026-08-11"))
                 .when(authorizations).requireAccess("user-1", "cn-stock-daily", "2026-08-11");
@@ -216,8 +210,7 @@ class BacktestCatalogValidationTest {
                 "tplv-7", "tpl-1", 7, "published", "python", "qwesdk", "2.1.0",
                 "medium", "sha256:template", Map.of("type", "object"))));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11")).thenReturn(Optional.of(
-                new DatasetVersionRecord("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
-                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready")));
+                readyDataset()));
         when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
         when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -256,7 +249,20 @@ class BacktestCatalogValidationTest {
 
     private static DatasetVersionRecord readyDataset() {
         return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权",
-                LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready");
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                "v1", clickHouseManifest(), Map.of(), LocalDate.parse("2024-12-31"),
+                LocalDate.parse("2024-12-31"), Map.of(), "immutable_table");
+    }
+
+    private static Map<String, Object> clickHouseManifest() {
+        return Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "2026-08-11",
+                "sourceType", "clickhouse",
+                "components", Map.of("daily", Map.of("tables", Map.of(
+                        "none", "stock_daily_v1",
+                        "qfq", "stock_daily_qfq_v1",
+                        "hfq", "stock_daily_hfq_v1"))));
     }
 
     private static String runnableCode() {

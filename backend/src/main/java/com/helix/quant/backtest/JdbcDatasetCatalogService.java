@@ -1,0 +1,95 @@
+package com.helix.quant.backtest;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.entitlement.DatasetAuthorizationChecker;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class JdbcDatasetCatalogService implements DatasetCatalogService {
+    private final JdbcOperations jdbc;
+    private final DatasetAuthorizationChecker authorizations;
+    private final ObjectMapper objectMapper;
+
+    @Autowired
+    public JdbcDatasetCatalogService(JdbcOperations jdbc, DatasetAuthorizationChecker authorizations) {
+        this(jdbc, authorizations, new ObjectMapper());
+    }
+
+    public JdbcDatasetCatalogService(JdbcOperations jdbc, DatasetAuthorizationChecker authorizations,
+                                     ObjectMapper objectMapper) {
+        this.jdbc = jdbc;
+        this.authorizations = authorizations;
+        this.objectMapper = objectMapper;
+    }
+
+    public JdbcDatasetCatalogService(JdbcOperations jdbc) {
+        this(jdbc, null);
+    }
+
+    @Override
+    public DatasetVersionPage listReady(String userId) {
+        List<DatasetVersionSummary> items = jdbc.query(
+                "SELECT id, version, manifest_hash, adjustment_mode, coverage_start, coverage_end, quality_status, "
+                        + "schema_version, component_coverage_json, latest_complete_trading_date, common_backtest_end, "
+                        + "point_in_time_json, storage_mode "
+                        + "FROM dataset_versions WHERE lifecycle_status = 'ready' AND quality_status IN ('ready', 'warning') "
+                        + "AND manifest_json IS NOT NULL AND manifest_json->>'sourceType' = 'clickhouse' "
+                        + "AND COALESCE(manifest_json #>> '{components,daily,database}', 'default') = 'default' "
+                        + "AND jsonb_typeof(manifest_json #> '{components,daily,tables}') = 'object' "
+                        + "AND COALESCE(manifest_json #>> '{components,daily,tables,none}', '') ~ '^[A-Za-z_][A-Za-z0-9_]{0,127}$' "
+                        + "AND COALESCE(manifest_json #>> '{components,daily,tables,qfq}', '') ~ '^[A-Za-z_][A-Za-z0-9_]{0,127}$' "
+                        + "AND COALESCE(manifest_json #>> '{components,daily,tables,hfq}', '') ~ '^[A-Za-z_][A-Za-z0-9_]{0,127}$' "
+                        + "ORDER BY created_at DESC, id, version",
+                (rs, rowNum) -> new DatasetVersionSummary(
+                        rs.getString("id"), rs.getString("version"), rs.getString("manifest_hash"),
+                        rs.getString("adjustment_mode"), rs.getObject("coverage_start", java.time.LocalDate.class),
+                        rs.getObject("coverage_end", java.time.LocalDate.class), rs.getString("quality_status"),
+                        rs.getString("schema_version"), readJson(rs.getString("component_coverage_json")),
+                        rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
+                        rs.getObject("common_backtest_end", java.time.LocalDate.class),
+                        readJson(rs.getString("point_in_time_json")), rs.getString("storage_mode")))
+                .stream()
+                .filter(item -> authorizations == null
+                        || authorizations.hasAccess(userId, item.id(), item.version()))
+                .toList();
+        return new DatasetVersionPage(items);
+    }
+
+    @Override
+    public DatasetQualitySummary getQuality(String userId, String datasetId, String version) {
+        List<DatasetQualitySummary> items = jdbc.query(
+                "SELECT id, version, quality_status, manifest_hash, coverage_start, coverage_end, adjustment_mode, "
+                        + "schema_version, component_coverage_json, latest_complete_trading_date, common_backtest_end, point_in_time_json "
+                        + "FROM dataset_versions WHERE id = ? AND version = ?",
+                (rs, row) -> new DatasetQualitySummary(
+                        rs.getString("id"), rs.getString("version"), rs.getString("quality_status"),
+                        rs.getString("manifest_hash"), rs.getObject("coverage_start", java.time.LocalDate.class),
+                        rs.getObject("coverage_end", java.time.LocalDate.class), rs.getString("adjustment_mode"),
+                        List.<Map<String, Object>>of(), rs.getString("schema_version"),
+                        readJson(rs.getString("component_coverage_json")),
+                        rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
+                        rs.getObject("common_backtest_end", java.time.LocalDate.class),
+                        readJson(rs.getString("point_in_time_json"))), datasetId, version);
+        if (items.isEmpty()) throw new DatasetNotFoundException(datasetId + ":" + version);
+        if (authorizations != null && !authorizations.hasAccess(userId, datasetId, version)) {
+            throw new com.helix.quant.entitlement.DatasetAuthorizationDeniedException(datasetId, version);
+        }
+        return items.get(0);
+    }
+
+    private Map<String, Object> readJson(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return objectMapper.readValue(value, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("数据集 JSON 元数据损坏", exception);
+        }
+    }
+}
