@@ -105,6 +105,12 @@ const authReducer = (state = initialState, action) => {
         changingPassword: false,
         error: action.payload
       };
+    case 'UPDATE_USER_PROFILE':
+      localStorage.setItem('user', JSON.stringify(action.payload));
+      return {
+        ...state,
+        user: action.payload
+      };
     default:
       return state;
   }

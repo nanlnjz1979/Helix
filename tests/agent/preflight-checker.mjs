@@ -62,7 +62,13 @@ function requiredCommands(suite) {
   if (suite.kind === 'backend-unit') return ['mvn'];
   if (suite.kind === 'worker-security') return ['python3'];
   if (suite.kind === 'browser-e2e') return ['npm'];
-  if (suite.kind === 'api-smoke' || suite.kind === 'performance-smoke') return ['node'];
+  if (
+    suite.kind === 'api-smoke'
+    || suite.kind === 'runtime-integrity'
+    || suite.kind === 'performance-smoke'
+    || suite.kind === 'business-api'
+    || suite.kind === 'admin-user-api'
+  ) return ['node'];
   if (suite.kind === 'container-security') return ['node'];
   if (Array.isArray(suite.command) && suite.command.length > 0) return [suite.command[0]];
   return [];
@@ -108,8 +114,49 @@ export function checkEnvironment({
     if (suite.id === 'worker-security' || suite.id === 'container-security') {
       pushCheck(checks, missing, invalid, qweSdkCheck(root, env));
     }
-    if (suite.id === 'api-smoke' || suite.id === 'performance-smoke') {
+    if (suite.id === 'api-smoke' || suite.id === 'runtime-integrity' || suite.id === 'performance-smoke') {
       pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_API_BASE_URL'));
+    }
+    if (suite.id === 'runtime-integrity') {
+      pushCheck(checks, missing, invalid, fileCheck(root, 'tests/acceptance/runtime-integrity.mjs'));
+    }
+    if (suite.id === 'business-api') {
+      pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_API_BASE_URL'));
+      pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_BUSINESS_EMAIL'));
+      pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_BUSINESS_PASSWORD'));
+      pushCheck(checks, missing, invalid, fileCheck(root, 'tests/acceptance/business-flow.mjs'));
+    }
+    if (suite.id === 'admin-user-api') {
+      for (const name of [
+        'HELIX_API_BASE_URL',
+        'HELIX_ADMIN_EMAIL',
+        'HELIX_ADMIN_PASSWORD',
+        'HELIX_NORMAL_EMAIL',
+        'HELIX_NORMAL_PASSWORD'
+      ]) {
+        pushCheck(checks, missing, invalid, envCheck(env, name));
+      }
+      pushCheck(checks, missing, invalid, fileCheck(root, 'tests/acceptance/admin-user-management-flow.mjs'));
+    }
+    if (suite.id === 'real-environment-preflight') {
+      if (['business', 'release', 'full'].includes(profile)) {
+        pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_API_BASE_URL'));
+        const hasBusinessEmail = env.HELIX_TEST_EMAIL || env.HELIX_BUSINESS_EMAIL;
+        const hasBusinessPassword = env.HELIX_TEST_PASSWORD || env.HELIX_BUSINESS_PASSWORD;
+        pushCheck(checks, missing, invalid, envCheck({ BUSINESS_ACCOUNT: hasBusinessEmail && hasBusinessPassword }, 'BUSINESS_ACCOUNT'));
+        pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_TEST_DATASET_ID'));
+        pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_TEST_DATASET_VERSION'));
+        pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_BUSINESS_START_DATE'));
+        pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_BUSINESS_END_DATE'));
+        pushCheck(checks, missing, invalid, envCheck(env, 'HELIX_TEST_EXECUTOR_READY'));
+        if (env.HELIX_TEST_MUTATIONS !== 'allow') pushCheck(checks, missing, invalid, { name: 'HELIX_TEST_MUTATIONS', status: 'MISSING', message: 'HELIX_TEST_MUTATIONS 必须为 allow' });
+      }
+      if (['admin', 'release', 'full'].includes(profile)) {
+        for (const name of ['HELIX_ADMIN_EMAIL', 'HELIX_ADMIN_PASSWORD', 'HELIX_NORMAL_EMAIL', 'HELIX_NORMAL_PASSWORD']) {
+          pushCheck(checks, missing, invalid, envCheck(env, name));
+        }
+      }
+      pushCheck(checks, missing, invalid, fileCheck(root, 'tests/acceptance/real-environment-preflight.mjs'));
     }
 
     if (suite.critical && missing.length > suiteMissingBefore) {

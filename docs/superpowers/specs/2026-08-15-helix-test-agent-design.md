@@ -37,6 +37,7 @@
 
 ```bash
 ./tests/run-test-agent.sh quick
+./tests/run-test-agent.sh business
 ./tests/run-test-agent.sh quick --changed-only
 ./tests/run-test-agent.sh quick --only=backend-unit,contract
 ./tests/run-test-agent.sh quick --diagnose
@@ -46,7 +47,7 @@
 
 | 参数 | 说明 |
 |---|---|
-| `quick\|release\|full` | 复用现有测试 profile，默认 `quick`。 |
+| `quick\|business\|release\|full` | `business` 执行严格真实 API 业务验收；默认 `quick`。 |
 | `--changed-only` | 根据工作区 diff 选择受影响的套件；没有可识别变更时回退到 profile 默认套件。 |
 | `--only=a,b` | 只执行指定套件，未知套件直接返回参数错误。 |
 | `--diagnose` | 使用本地规则解析失败日志并生成诊断报告。 |
@@ -54,6 +55,32 @@
 
 第一阶段不提供 `--start-services`。服务生命周期管理留到第二阶段，避免 Agent
 默认启动数据库、后端或前端造成环境副作用。
+
+### 真实业务验收
+
+`business-api` 是 `business`、`release` 和 `full` 的关键套件。它只连接显式配置的测试
+环境，使用 `HELIX_BUSINESS_EMAIL` 和 `HELIX_BUSINESS_PASSWORD` 登录，不注册临时账号，
+不使用 `X-Helix-User-Id` 开发身份头，也不创建、修改或删除业务资源。
+
+成功链路必须依次完成：
+
+```text
+登录 -> 当前用户 -> 权益权限 -> 积分账户 -> 策略/已发布版本
+-> ready 数据集 -> 服务端报价 -> 创建回测 -> succeeded
+-> 结果 -> 日志 -> SETTLED 结算
+```
+
+以下任一情况都返回非零退出码：账号或权限缺失、没有 published 策略版本、没有 ready
+数据集、报价为零或超过余额、创建不是 `202`、回测进入 `failed/timed_out/cancelled`
+或超时、结果不可读、日志不可读、结算不是成功终态。缺少业务环境不能 `skip`。
+
+推荐执行环境变量：
+
+```bash
+HELIX_API_BASE_URL=http://127.0.0.1:8082
+HELIX_BUSINESS_EMAIL=qa-researcher@example.com
+HELIX_BUSINESS_PASSWORD='provided-out-of-band'
+```
 
 ## 架构
 
@@ -111,6 +138,8 @@ Scanner 只输出路径、变更类型和风险标签，不输出文件内容到
 - `frontend/node_modules` 是否可用。
 - `QWESDK_DIR` 或仓库同级 `QWeSDK` 是否存在。
 - `HELIX_API_BASE_URL` 是否满足 `release/full` 中 API 套件的要求。
+- `business-api` 是否同时具备 `HELIX_API_BASE_URL`、测试账号邮箱、测试账号密码和业务
+  workflow 文件。
 - 与套件配置对应的脚本、配置文件和 schema 是否存在。
 
 检查结果分为 `AVAILABLE`、`MISSING`、`INVALID`。缺失依赖不由 Agent 自动安装。
@@ -216,6 +245,8 @@ Agent 本身使用 Node.js built-in `node:test` 和真实临时目录测试：
 - Failure Analyzer：每个核心分类的最小 stdout/stderr fixture。
 - Report Generator：JSON/Markdown 内容、路径脱敏和退出码汇总。
 - CLI 集成：使用 fixture suite 验证通过、失败、跳过和参数错误。
+- 真实业务 workflow：使用依赖注入的 HTTP 请求夹具验证完整成功链路、认证失败、无发布
+  版本和回测 `failed/timed_out`。
 
 实现遵循 TDD：每个新增模块先添加会失败的行为测试，再实现最小逻辑，最后执行
 Agent 自身测试和现有 quick 套件。
@@ -234,10 +265,13 @@ Agent 自身测试和现有 quick 套件。
 第一阶段完成时必须能够：
 
 1. `./tests/run-test-agent.sh --help` 正常返回。
-2. `./tests/run-test-agent.sh quick --only=runner-unit,contract` 可执行并生成报告。
-3. `--changed-only` 能根据典型 Git diff 选择正确套件。
-4. 缺少依赖时能区分 `SKIPPED` 与 `FAILED`。
-5. 测试失败时生成 `diagnosis.json` 和 `diagnosis.md`。
-6. `git diff --check` 通过。
-7. Agent 单元测试通过。
-8. 现有 Helix quick 测试结果和退出码保持一致。
+2. `./tests/run-test-agent.sh business --help` 正常返回，且 `business-api` 是
+   `business/release/full` 的关键套件。
+3. `./tests/run-test-agent.sh quick --only=runner-unit,contract` 可执行并生成报告。
+4. `--changed-only` 能根据典型 Git diff 选择正确套件，且 `release/full` 不会漏掉
+   `business-api`。
+5. 缺少依赖时能区分 `SKIPPED` 与 `FAILED`。
+6. 测试失败时生成 `diagnosis.json` 和 `diagnosis.md`。
+7. `git diff --check` 通过。
+8. Agent 单元测试通过。
+9. 现有 Helix quick 测试结果和退出码保持一致。

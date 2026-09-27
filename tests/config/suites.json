@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "suites": [
+    {
+      "id": "static",
+      "label": "静态检查与敏感信息扫描",
+      "kind": "command",
+      "command": ["node", "tests/security/check-static.mjs"],
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "backend-unit",
+      "label": "Java 后端单元测试",
+      "kind": "backend-unit",
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "frontend-unit",
+      "label": "前端 Jest 测试",
+      "kind": "command",
+      "command": ["npm", "--prefix", "frontend", "test", "--", "--watchAll=false", "--runInBand", "--silent"],
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "frontend-typecheck",
+      "label": "前端类型检查",
+      "kind": "command",
+      "command": ["npm", "--prefix", "frontend", "run", "typecheck"],
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "frontend-build",
+      "label": "前端生产构建",
+      "kind": "command",
+      "command": ["npm", "--prefix", "frontend", "run", "build"],
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "contract",
+      "label": "JSON Schema 契约测试",
+      "kind": "command",
+      "command": ["node", "tests/contract/validate-schemas.mjs"],
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "runner-unit",
+      "label": "验收 runner 回归测试",
+      "kind": "command",
+      "command": ["node", "--test", "tests/runner/run-release-gate.test.mjs"],
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "worker-security",
+      "label": "QWeSDK Worker 安全测试",
+      "kind": "worker-security",
+      "profiles": ["quick", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "api-smoke",
+      "label": "API 健康和认证冒烟",
+      "kind": "api-smoke",
+      "profiles": ["release", "full"],
+      "critical": true
+    },
+    {
+      "id": "runtime-integrity",
+      "label": "运行服务健康和版本一致性",
+      "kind": "runtime-integrity",
+      "profiles": ["business", "release", "full"],
+      "critical": true
+    },
+    {
+      "id": "business-api",
+      "label": "真实业务回测验收",
+      "kind": "business-api",
+      "profiles": ["business", "release", "full"],
+      "critical": true,
+      "timeoutMs": 1800000
+    },
+    {
+      "id": "admin-user-api",
+      "label": "管理员和用户管理 API 验收",
+      "kind": "admin-user-api",
+      "profiles": ["admin", "release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "browser-e2e",
+      "label": "Playwright 浏览器验收",
+      "kind": "browser-e2e",
+      "profiles": ["release", "full"],
+      "critical": true
+    },
+    {
+      "id": "strategy-business-flow",
+      "label": "策略列表真实业务链路",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/strategy-catalog-flow.mjs"],
+      "profiles": ["release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "security-center-flow",
+      "label": "安全中心和隐私导出链路",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/security-center-export-flow.mjs"],
+      "profiles": ["release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "result-data-quality-flow",
+      "label": "结果、数据授权和质量链路",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/result-data-quality-flow.mjs"],
+      "profiles": ["business", "release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "entitlement-notification-simulator-flow",
+      "label": "积分权益、通知和模拟账户链路",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/entitlement-notification-simulator-flow.mjs"],
+      "profiles": ["business", "admin", "release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "admin-operations-flow",
+      "label": "管理员运营、发布和审计链路",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/admin-operations-flow.mjs"],
+      "profiles": ["admin", "release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "real-environment-preflight",
+      "label": "真实环境发布前检查",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/real-environment-preflight.mjs"],
+      "profiles": ["business", "admin", "release", "full"],
+      "critical": true,
+      "timeoutMs": 300000
+    },
+    {
+      "id": "backtest-lifecycle-flow",
+      "label": "回测生命周期真实链路",
+      "kind": "command",
+      "command": ["node", "tests/acceptance/backtest-lifecycle-flow.mjs"],
+      "profiles": ["business", "release", "full"],
+      "critical": true,
+      "timeoutMs": 1800000
+    },
+    {
+      "id": "performance-smoke",
+      "label": "API 并发性能冒烟",
+      "kind": "performance-smoke",
+      "profiles": ["release", "full"],
+      "critical": true
+    },
+    {
+      "id": "container-security",
+      "label": "Worker 容器安全基线",
+      "kind": "container-security",
+      "profiles": ["release", "full"],
+      "critical": true
+    }
+  ]
+}

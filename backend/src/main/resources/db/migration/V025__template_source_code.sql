@@ -1,0 +1,2 @@
+ALTER TABLE template_versions
+    ADD COLUMN IF NOT EXISTS code TEXT NOT NULL DEFAULT '';

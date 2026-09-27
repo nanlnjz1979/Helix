@@ -16,7 +16,7 @@ const LoginModal = ({ visible, onCancel }) => {
   // 登录成功后处理
   React.useEffect(() => {
     // 确保只在登录状态从false变为true时显示一次消息
-    if (isAuthenticated && user && !messageShown) {
+    if (visible && isAuthenticated && user && !messageShown) {
       // 使用setTimeout稍微延迟一下，确保状态稳定后再显示消息
       setTimeout(() => {
         message.success('登录成功');

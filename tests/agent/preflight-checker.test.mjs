@@ -85,3 +85,42 @@ test('blocks a missing critical command in release mode', () => {
   assert.equal(result.status, 'BLOCKED');
   assert.deepEqual(result.missing, ['mvn 未安装']);
 });
+
+test('blocks business acceptance when its test account prerequisites are missing', () => {
+  const result = checkEnvironment({
+    root: createProjectFixture(),
+    profile: 'business',
+    suites: [{
+      id: 'business-api',
+      kind: 'business-api',
+      profiles: ['business'],
+      critical: true
+    }],
+    env: {},
+    commandExists: () => true
+  });
+
+  assert.equal(result.status, 'BLOCKED');
+  assert.match(result.criticalMissing.join('\n'), /HELIX_API_BASE_URL/);
+  assert.match(result.criticalMissing.join('\n'), /HELIX_BUSINESS_EMAIL/);
+  assert.match(result.criticalMissing.join('\n'), /HELIX_BUSINESS_PASSWORD/);
+});
+
+test('blocks administrator acceptance when its account matrix is missing', () => {
+  const result = checkEnvironment({
+    root: createProjectFixture(),
+    profile: 'admin',
+    suites: [{
+      id: 'admin-user-api',
+      kind: 'admin-user-api',
+      profiles: ['admin'],
+      critical: true
+    }],
+    env: {},
+    commandExists: () => true
+  });
+
+  assert.equal(result.status, 'BLOCKED');
+  assert.match(result.criticalMissing.join('\n'), /HELIX_ADMIN_EMAIL/);
+  assert.match(result.criticalMissing.join('\n'), /HELIX_NORMAL_PASSWORD/);
+});

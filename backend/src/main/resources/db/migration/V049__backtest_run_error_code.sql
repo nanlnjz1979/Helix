@@ -1,0 +1,1 @@
+ALTER TABLE backtest_runs ADD COLUMN IF NOT EXISTS error_code VARCHAR(80);

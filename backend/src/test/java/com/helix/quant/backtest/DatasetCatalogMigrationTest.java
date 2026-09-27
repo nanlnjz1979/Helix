@@ -64,6 +64,7 @@ class DatasetCatalogMigrationTest {
         assertThat(sql).contains("manifest_json")
                 .contains("sourceType")
                 .contains("components")
+                .contains("coverage")
                 .contains("lifecycle_status")
                 .contains("UPDATE dataset_versions")
                 .contains("lifecycle_status = 'blocked'")

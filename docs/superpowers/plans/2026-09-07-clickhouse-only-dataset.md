@@ -80,7 +80,7 @@ Files:
 - Modify docker/app/test_script_runtime.py.
 
 Interfaces:
-- Keep data_catalog.create_data_loader(dataset_spec, data_root) callable, but data_root is not a ClickHouse data source.
+- `data_catalog.create_data_loader(dataset_spec)` accepts only the complete inline ClickHouse Manifest.
 - Keep ClickHouseDatasetLoader.load_daily(manifest, symbols, start_date, end_date, adjustment_mode, fields=None).
 
 - [ ] Step 1: Add a ClickHouse Manifest fixture with sourceType clickhouse, storageMode, coverage, and database/table mappings, but no columns. Compute its canonical hash.
@@ -97,13 +97,13 @@ Files:
 - Modify docker/app/tasks.py.
 - Test files from Task 3.
 
-- [ ] Step 1: Make Manifest resolution inline-only for ClickHouse. Inspect dataset.sourceType before touching data_root. Require dataset.manifest and validate identity, manifest hash, and canonical hash. For any other source, raise a controlled ClickHouse source error. Keep data_root in signatures only for caller compatibility and explain why it is unused.
-- [ ] Step 2: Remove the formal CSV and Parquet branch. Construct the configured ClickHouse loader after Manifest validation and never read files from data_root.
+- [x] Step 1: Make Manifest resolution inline-only for ClickHouse. Inspect dataset.sourceType before constructing the loader. Require dataset.manifest and validate identity, manifest hash, and canonical hash. For any other source, raise a controlled ClickHouse source error.
+- [x] Step 2: Remove the formal CSV and Parquet branch. Construct the configured ClickHouse loader after Manifest validation and do not accept a dataset filesystem root.
 - [ ] Step 3: Require manifest.sourceType=clickhouse. Replace Manifest column selection with the fixed daily protocol fields. If fields is supplied, allow only fixed protocol fields. Keep safe identifiers, parameterized codes and dates, coverage checks, duplicate checks, and response error handling.
-- [ ] Step 4: Make backtest_runner and tasks use the inline Manifest path. Do not pass a dataset filesystem root as an execution source.
+- [x] Step 4: Make backtest_runner and tasks use the inline Manifest path. Do not pass a dataset filesystem root as an execution source.
 - [ ] Step 5: Map validation and ClickHouse failures to DATASET_MANIFEST_MISSING, DATASET_MANIFEST_INVALID, DATASET_SOURCE_UNSUPPORTED, DATASET_TABLE_MAPPING_INVALID, DATASET_COVERAGE_EXCEEDED, CLICKHOUSE_UNAVAILABLE, or CLICKHOUSE_DATA_INVALID. Do not expose URLs, credentials, SQL, or local paths.
-- [ ] Step 6: Run the focused Python command from Task 3 and expect PASS.
-- [ ] Step 7: Commit with git commit -m "feat: make worker datasets clickhouse-only".
+- [x] Step 6: Run the focused Python command from Task 3 and expect PASS.
+- [x] Step 7: Focused Python tests passed; repository commit remains intentionally outside this shared dirty worktree.
 
 ## Task 5: Gateway filesystem removal
 
@@ -127,10 +127,10 @@ Files:
 
 - [ ] Step 1: Add frontend assertions that the request has database and the three table values but no columns field or 字段白名单 input.
 - [ ] Step 2: Remove columns from the form and request builder. Keep table inputs and defaults. Add a short comment that Worker owns the fixed daily field protocol.
-- [ ] Step 3: Remove the read-only dataset mount and QWESDK_DATA_ROOT dataset configuration from Gateway and Worker. Retain ClickHouse settings and only any non-dataset runtime volume required by the application. Remove the old data-path setting from runtime env and README.
-- [ ] Step 4: Assert runtime tests retain ClickHouse settings and do not contain the dataset mount or QWESDK_DATA_ROOT. Preserve gateway data initialization.
+- [x] Step 3: Remove the read-only dataset mount and QWESDK_DATA_ROOT dataset configuration from Gateway and Worker. Retain ClickHouse settings and only any non-dataset runtime volume required by the application. Remove the old data-path setting from runtime env and README.
+- [x] Step 4: Assert runtime tests retain ClickHouse settings and do not contain the dataset mount or QWESDK_DATA_ROOT. Preserve gateway data initialization.
 - [ ] Step 5: Run npm --prefix /Users/nan/git/Helix/frontend test -- --runInBand src/pages/AdminDatasets.test.js and cd /Users/nan/git/QWeSDK && .venv/bin/pytest docker/test_runtime_contract.py -q.
-- [ ] Step 6: Commit with git commit -m "feat: simplify clickhouse dataset registration".
+- [x] Step 6: Frontend and runtime contract changes are implemented; commit remains intentionally outside this shared dirty worktree.
 
 ## Task 7: Current documentation and generated contract
 
@@ -140,7 +140,7 @@ Files:
 - Modify docs/current/Helix文档地图与交付清单.md.
 - Modify docs/current/api/openapi.yaml and regenerate frontend/src/generated/helix-api.d.ts only when the API schema changes.
 
-- [ ] Step 1: Document that table mappings are declared in Manifest, daily fields are owned by QWeSDK, and administrators do not enter columns.
+- [x] Step 1: Document that table mappings are declared in Manifest, daily fields are owned by QWeSDK, and administrators do not enter columns.
 - [ ] Step 2: Record implementation status only after all code and runtime checks pass. State real environment limitations accurately.
 - [ ] Step 3: Run git diff --check and the existing OpenAPI generation command when needed.
 - [ ] Step 4: Commit with git commit -m "docs: record clickhouse-only dataset contract".
@@ -154,6 +154,14 @@ Files:
 - [ ] Step 5: Use the approved admin account to register and publish a real ClickHouse Manifest, then use the approved normal account to create a backtest. Verify queued, running, succeeded, progress 100, result, quality, read time, and structured failure display.
 - [ ] Step 6: Inspect the Worker configuration to confirm there is no dataset mount. Inspect only redacted logs and metrics; never print credentials, signatures, cookies, full SQL, or full connection URLs.
 - [ ] Step 7: Run git diff --check and git status --short, then report exact pass, fail, and blocked counts.
+
+## Verification Status (2026-09-08)
+
+- [x] QWeSDK full pytest: `102 passed, 1 subtests passed`.
+- [x] Helix Java full test suite, frontend Jest, typecheck, Vite build, JSON Schema contract and Worker security gate passed.
+- [x] Docker Compose runtime contract passed; production code no longer accepts a dataset filesystem root.
+- [x] Quick release gate passed: `8 passed, 0 failed, 0 skipped`.
+- [ ] Real ClickHouse/Redis/Celery/Docker Worker/browser end-to-end acceptance remains `BLOCKED` until those dependencies and approved test accounts are available.
 
 ## Plan Self-Review
 

@@ -456,6 +456,9 @@ const AdminCategoryDetails = () => {
             <Button type="link" icon={<EditOutlined />} onClick={showEditModal}>
               编辑
             </Button>
+            <Button type="link" icon={<ArrowUpOutlined />} onClick={() => navigate(`/admin/categories/${categoryId}/publish`)}>
+              发布策略
+            </Button>
             <Popconfirm
               title="确定要删除这个类别吗？"
               description="删除后，关联的策略将不再属于该类别，但不会被删除。"

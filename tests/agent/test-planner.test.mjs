@@ -13,7 +13,8 @@ const fixtureConfig = {
     { id: 'runner-unit', profiles: ['quick', 'release'], critical: true },
     { id: 'worker-security', profiles: ['quick', 'release'], critical: true },
     { id: 'container-security', profiles: ['release'], critical: true },
-    { id: 'api-smoke', profiles: ['release'], critical: true }
+    { id: 'api-smoke', profiles: ['release'], critical: true },
+    { id: 'business-api', profiles: ['business', 'release', 'full'], critical: true }
   ]
 };
 
@@ -57,7 +58,8 @@ test('selects worker and container suites for QWeSDK changes', () => {
   assert.deepEqual(plan.selectedSuiteIds, [
     'static',
     'worker-security',
-    'container-security'
+    'container-security',
+    'business-api'
   ]);
 });
 
@@ -91,6 +93,60 @@ test('only filters the selected profile suites', () => {
   });
 
   assert.deepEqual(plan.selectedSuiteIds, ['backend-unit', 'frontend-build']);
+});
+
+test('business profile selects the strict business API suite and quick does not', () => {
+  const businessPlan = planSuites({
+    snapshot: { changes: [] },
+    profile: 'business',
+    only: null,
+    config: fixtureConfig
+  });
+  const quickPlan = planSuites({
+    snapshot: { changes: [] },
+    profile: 'quick',
+    only: null,
+    config: fixtureConfig
+  });
+
+  assert.equal(businessPlan.selectedSuiteIds.includes('business-api'), true);
+  assert.equal(quickPlan.selectedSuiteIds.includes('business-api'), false);
+});
+
+test('release changed-only plans always retain the strict business API gate', () => {
+  const plan = planSuites({
+    snapshot: { changes: [{ path: 'backend/src/main/java/App.java', kind: 'modified' }] },
+    profile: 'release',
+    only: null,
+    config: fixtureConfig
+  });
+
+  assert.equal(plan.selectedSuiteIds.includes('business-api'), true);
+});
+
+test('release changed-only plans retain runtime and administrator gates', () => {
+  const plan = planSuites({
+    snapshot: { changes: [{ path: 'backend/src/main/java/App.java', kind: 'modified' }] },
+    profile: 'release',
+    only: null,
+    config: {
+      suites: [
+        { id: 'static', profiles: ['release'], critical: true },
+        { id: 'backend-unit', profiles: ['release'], critical: true },
+        { id: 'runtime-integrity', profiles: ['release'], critical: true },
+        { id: 'business-api', profiles: ['release'], critical: true },
+        { id: 'admin-user-api', profiles: ['release'], critical: true }
+      ]
+    }
+  });
+
+  assert.deepEqual(plan.selectedSuiteIds, [
+    'static',
+    'backend-unit',
+    'runtime-integrity',
+    'business-api',
+    'admin-user-api'
+  ]);
 });
 
 test('falls back to the profile when every change is unknown', () => {

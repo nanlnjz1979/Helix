@@ -29,4 +29,19 @@ describe('ApiStatus', () => {
     await waitFor(() => expect(screen.getByText('服务暂不可用')).toBeInTheDocument());
     expect(screen.getByText('请稍后重试，历史页面仍可继续查看')).toBeInTheDocument();
   });
+
+  test('uses the typed health client by default', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(new Response(JSON.stringify({ status: 'UP' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    }));
+
+    render(<ApiStatus />);
+
+    await waitFor(() => expect(screen.getByText('服务连接正常')).toBeInTheDocument());
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][0].url).toContain('/health/live');
+    global.fetch = originalFetch;
+  });
 });

@@ -1,0 +1,54 @@
+.development-page {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 48px 24px;
+  box-sizing: border-box;
+}
+
+.development-panel {
+  width: min(560px, 100%);
+  padding: 48px 32px;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+.development-status {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: #fff7e6;
+  color: #d46b08;
+  font-size: 12px;
+}
+
+.development-panel h1 {
+  margin: 18px 0 10px;
+  color: #141414;
+  font-size: 28px;
+}
+
+.development-panel p {
+  margin: 0 0 28px;
+  color: #8c8c8c;
+  font-size: 14px;
+}
+
+.development-back {
+  min-height: 36px;
+  padding: 0 18px;
+  border: 1px solid #1677ff;
+  border-radius: 6px;
+  background: #1677ff;
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.development-back:hover {
+  background: #4096ff;
+  border-color: #4096ff;
+}

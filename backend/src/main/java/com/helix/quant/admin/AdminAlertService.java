@@ -1,0 +1,50 @@
+package com.helix.quant.admin;
+
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+public class AdminAlertService {
+    private final AdminOverviewService overviewService;
+
+    public AdminAlertService(AdminOverviewService overviewService) {
+        this.overviewService = overviewService;
+    }
+
+    public AdminAlert get() {
+        AdminOverview overview = overviewService.get();
+        List<AdminAlert.Item> alerts = new ArrayList<>();
+        if (overview.outbox().failed() > 0) {
+            alerts.add(new AdminAlert.Item("OUTBOX_PUBLISH_FAILED", "critical", "Outbox 发布失败",
+                    overview.outbox().failed() + " 条事件发布失败，需要检查发布器和下游可用性。", "outbox",
+                    "查看失败事件与发布器日志，确认重试和幂等状态。"));
+        }
+        if (overview.settlement().unreconciledRuns() > 0) {
+            alerts.add(new AdminAlert.Item("POINTS_SETTLEMENT_UNRECONCILED", "critical", "积分结算未对账",
+                    overview.settlement().unreconciledRuns() + " 个终态回测尚未完成积分结算对账。", "settlement",
+                    "核对运行终态、账本和结算记录，不要直接修改余额。"));
+        }
+        if (overview.quality().failedResultsLast24h() > 0) {
+            alerts.add(new AdminAlert.Item("RESULT_PERSISTENCE_FAILED", "warning", "结果持久化失败",
+                    "近 24 小时有 " + overview.quality().failedResultsLast24h() + " 个结果未成功持久化。", "results",
+                    "检查结果校验、对象存储和结果写入链路。"));
+        }
+        if (overview.quality().warningResultsLast24h() > 0) {
+            alerts.add(new AdminAlert.Item("RESULT_QUALITY_WARNING", "warning", "结果质量告警",
+                    "近 24 小时有 " + overview.quality().warningResultsLast24h() + " 个结果包含质量告警。", "quality",
+                    "打开对应回测的质量详情，确认数据覆盖和偏差告警。"));
+        }
+        long unknownServices = overview.services().stream().filter(service -> "UNKNOWN".equals(service.status())).count();
+        if (unknownServices > 0) {
+            alerts.add(new AdminAlert.Item("DEPENDENCY_HEARTBEAT_UNKNOWN", "info", "依赖服务心跳未接入",
+                    unknownServices + " 个依赖服务当前无法提供心跳状态。", "services",
+                    "接入 Gateway/Worker 心跳后再启用可用性告警，不要将 UNKNOWN 当作 UP。"));
+        }
+        int critical = (int) alerts.stream().filter(item -> "critical".equals(item.severity())).count();
+        int warning = (int) alerts.stream().filter(item -> "warning".equals(item.severity())).count();
+        int info = (int) alerts.stream().filter(item -> "info".equals(item.severity())).count();
+        return new AdminAlert(overview.generatedAt(), new AdminAlert.Summary(critical, warning, info), alerts);
+    }
+}

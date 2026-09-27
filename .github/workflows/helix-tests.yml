@@ -1,0 +1,58 @@
+name: Helix Automated Tests
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick-gate:
+    name: Quick Release Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run automated quick gate
+        run: ./tests/run-release-gate.sh quick
+
+      - name: Run Test Agent safety contracts
+        run: |
+          node --test \
+            tests/agent/repair-policy.test.mjs \
+            tests/agent/log-collector.test.mjs \
+            tests/agent/auto-repair-loop.test.mjs
+
+      - name: Upload release gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: helix-quick-gate-report
+          path: test-results/release-gate/

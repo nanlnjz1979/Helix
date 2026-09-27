@@ -17,13 +17,15 @@ const argv = process.argv.slice(2);
 const profile = argv.find((value) => !value.startsWith('-')) || 'quick';
 const onlyValue = argv.find((value) => value.startsWith('--only='));
 const only = onlyValue ? new Set(onlyValue.slice('--only='.length).split(',').filter(Boolean)) : null;
-const validProfiles = new Set(['quick', 'release', 'full']);
+const validProfiles = new Set(['quick', 'business', 'admin', 'release', 'full']);
 
 if (argv.includes('--help') || argv.includes('-h')) {
-  console.log(`Usage: ./tests/run-release-gate.sh [quick|release|full] [--only=suite-a,suite-b]
+  console.log(`Usage: ./tests/run-release-gate.sh [quick|business|admin|release|full] [--only=suite-a,suite-b]
 
 Profiles:
   quick    local unit, build, contract and available Worker checks
+  business 严格真实业务验收，必须完成一次成功回测
+  admin    administrator and user-management acceptance
   release  pre-release gate; required runtime dependencies must exist
   full     release gate plus every enabled suite
 `);
@@ -31,7 +33,7 @@ Profiles:
 }
 
 if (!validProfiles.has(profile)) {
-  console.error(`Unknown profile: ${profile}. Expected quick, release or full.`);
+  console.error(`Unknown profile: ${profile}. Expected quick, business, admin, release or full.`);
   process.exit(2);
 }
 
@@ -60,6 +62,15 @@ function commandExists(command) {
   return result.status === 0;
 }
 
+function isExecutable(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function siblingQweSdk() {
   return process.env.QWESDK_DIR || path.resolve(ROOT, '..', 'QWeSDK');
 }
@@ -82,9 +93,14 @@ function resolveSuite(spec) {
     if (!fs.existsSync(path.join(workerDir, 'test_worker_security.py'))) {
       return { missing: `QWeSDK Worker 测试不存在: ${workerDir}` };
     }
-    if (!commandExists('python3')) return { missing: 'python3 未安装' };
+    const projectPython = path.join(qweDir, '.venv', 'bin', 'python');
+    const python = process.env.QWESDK_PYTHON
+      || (isExecutable(projectPython) ? projectPython : 'python3');
+    if (path.isAbsolute(python) ? !isExecutable(python) : !commandExists(python)) {
+      return { missing: `${python} 未安装或不可执行` };
+    }
     return {
-      command: ['python3', '-m', 'unittest', 'test_worker_security.py'],
+      command: [python, '-m', 'unittest', 'test_worker_security.py'],
       cwd: workerDir,
       env: { QWESDK_DIR: qweDir }
     };
@@ -107,6 +123,34 @@ function resolveSuite(spec) {
   if (spec.kind === 'api-smoke') {
     if (!process.env.HELIX_API_BASE_URL) return { missing: 'HELIX_API_BASE_URL 未设置' };
     return { command: ['node', 'tests/acceptance/api-smoke.mjs'], cwd: ROOT };
+  }
+
+  if (spec.kind === 'runtime-integrity') {
+    if (!process.env.HELIX_API_BASE_URL) return { missing: 'HELIX_API_BASE_URL 未设置' };
+    return { command: ['node', 'tests/acceptance/runtime-integrity.mjs'], cwd: ROOT };
+  }
+
+  if (spec.kind === 'business-api') {
+    if (!process.env.HELIX_API_BASE_URL) return { missing: 'HELIX_API_BASE_URL 未设置' };
+    if (!process.env.HELIX_BUSINESS_EMAIL) return { missing: 'HELIX_BUSINESS_EMAIL 未设置' };
+    if (!process.env.HELIX_BUSINESS_PASSWORD) return { missing: 'HELIX_BUSINESS_PASSWORD 未设置' };
+    return { command: ['node', 'tests/acceptance/business-flow.mjs'], cwd: ROOT };
+  }
+
+  if (spec.kind === 'admin-user-api') {
+    for (const name of [
+      'HELIX_API_BASE_URL',
+      'HELIX_ADMIN_EMAIL',
+      'HELIX_ADMIN_PASSWORD',
+      'HELIX_NORMAL_EMAIL',
+      'HELIX_NORMAL_PASSWORD'
+    ]) {
+      if (!process.env[name]) return { missing: `${name} 未设置` };
+    }
+    return {
+      command: ['node', 'tests/acceptance/admin-user-management-flow.mjs'],
+      cwd: ROOT
+    };
   }
 
   if (spec.kind === 'performance-smoke') {

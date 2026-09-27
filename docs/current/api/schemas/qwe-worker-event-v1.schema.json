@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helix.example/schemas/qwe-worker-event-v1.schema.json",
+  "title": "QWe Worker Event v1",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "sequence", "occurredAt", "type", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "runId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "type": {"enum": ["started", "succeeded", "failed", "timed_out", "cancelled"]},
+    "payload": {"type": "object"}
+  }
+}

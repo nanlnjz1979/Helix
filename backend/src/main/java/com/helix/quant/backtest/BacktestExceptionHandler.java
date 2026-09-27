@@ -1,0 +1,39 @@
+package com.helix.quant.backtest;
+
+import com.helix.quant.auth.AuthenticationFailureException;
+import com.helix.quant.system.ErrorResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.UUID;
+
+@RestControllerAdvice
+public class BacktestExceptionHandler {
+    @ExceptionHandler(AuthenticationFailureException.class)
+    ResponseEntity<ErrorResponse> authentication(AuthenticationFailureException exception) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(error("AUTHENTICATION_REQUIRED", exception.getMessage()));
+    }
+
+    @ExceptionHandler(BacktestValidationException.class)
+    ResponseEntity<ErrorResponse> validation(BacktestValidationException exception) {
+        return ResponseEntity.badRequest().body(error("VALIDATION_ERROR", exception.getMessage()));
+    }
+
+    @ExceptionHandler(BacktestNotFoundException.class)
+    ResponseEntity<ErrorResponse> notFound(BacktestNotFoundException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error("NOT_FOUND", exception.getMessage()));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ErrorResponse> configuration(IllegalStateException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(error("AUTH_NOT_CONFIGURED", exception.getMessage()));
+    }
+
+    private ErrorResponse error(String code, String message) {
+        return new ErrorResponse(code, message, UUID.randomUUID().toString());
+    }
+}

@@ -1,0 +1,165 @@
+package com.helix.quant.admin;
+
+import com.helix.quant.strategy.PageInfo;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.stereotype.Repository;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public class JdbcAdminUserRepository implements AdminUserRepository {
+    private final JdbcOperations jdbc;
+
+    public JdbcAdminUserRepository(JdbcOperations jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public AdminUserPage findPage(AdminUserQuery query) {
+        Cursor cursor = query.cursor() == null ? null : Cursor.decode(query.cursor());
+        StringBuilder sql = new StringBuilder("SELECT u.id, u.email, u.status, u.created_at, "
+                + "(SELECT mc.code FROM user_member_categories umc JOIN member_categories mc ON mc.id = umc.category_id "
+                + "WHERE umc.user_id = u.id ORDER BY umc.assigned_at DESC LIMIT 1) AS role, "
+                + "EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.status = 'enabled') AS mfa_enabled, "
+                + "COUNT(s.id) FILTER (WHERE s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP) AS active_session_count, "
+                + "MAX(s.created_at) AS last_active_at "
+                + "FROM users u LEFT JOIN sessions s ON s.user_id = u.id WHERE 1 = 1");
+        List<Object> args = new ArrayList<>();
+        appendFilters(sql, args, query, cursor);
+        sql.append(" GROUP BY u.id, u.email, u.status, u.created_at ORDER BY u.created_at DESC, u.id DESC LIMIT ?");
+        args.add(query.pageSize() + 1);
+        List<AdminUserSummary> rows = jdbc.query(sql.toString(), this::mapSummary, args.toArray());
+        boolean hasNext = rows.size() > query.pageSize();
+        List<AdminUserSummary> items = hasNext ? rows.subList(0, query.pageSize()) : rows;
+        String next = hasNext && !items.isEmpty() ? Cursor.encode(items.get(items.size() - 1)) : null;
+        return new AdminUserPage(items, new PageInfo(next, hasNext, query.pageSize(), items.size()));
+    }
+
+    @Override
+    public Optional<AdminUserDetail> findDetail(String userId) {
+        List<AdminUserSummary> rows = jdbc.query("SELECT u.id, u.email, u.status, u.created_at, "
+                        + "(SELECT mc.code FROM user_member_categories umc JOIN member_categories mc ON mc.id = umc.category_id "
+                        + "WHERE umc.user_id = u.id ORDER BY umc.assigned_at DESC LIMIT 1) AS role, "
+                        + "EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.status = 'enabled') AS mfa_enabled, "
+                        + "(SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL "
+                        + "AND s.expires_at > CURRENT_TIMESTAMP) AS active_session_count, "
+                        + "(SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_active_at "
+                        + "FROM users u WHERE u.id = ?", this::mapSummary, userId);
+        if (rows.isEmpty()) return Optional.empty();
+        AdminUserSummary summary = rows.get(0);
+        List<AdminUserDeviceSummary> devices = jdbc.query("SELECT id, platform, app_version, registered_at, updated_at "
+                        + "FROM devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY updated_at DESC, id LIMIT 20",
+                this::mapDevice, userId);
+        List<AdminUserAuditSummary> audits = jdbc.query("SELECT action, outcome, occurred_at, reason FROM audit_logs "
+                        + "WHERE resource_type = 'user' AND resource_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 10",
+                this::mapAudit, userId);
+        return Optional.of(new AdminUserDetail(summary.id(), summary.email(), summary.status(), summary.role(),
+                summary.mfaEnabled(), summary.activeSessionCount(), summary.createdAt(), summary.lastActiveAt(),
+                devices, audits));
+    }
+
+    @Override
+    public int countActiveAdmins() {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM users u "
+                + "JOIN user_member_categories umc ON umc.user_id = u.id "
+                + "JOIN member_categories mc ON mc.id = umc.category_id "
+                + "WHERE u.status = 'active' AND mc.code = 'ADMIN'", Integer.class);
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public int updateStatus(String userId, String status) {
+        return jdbc.update("UPDATE users SET status = ? WHERE id = ?", status, userId);
+    }
+
+    @Override
+    public int revokeActiveSessions(String userId, String reason) {
+        return jdbc.update("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = ? "
+                + "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP", reason, userId);
+    }
+
+    @Override
+    public int resetMfa(String userId, String reason) {
+        jdbc.update("DELETE FROM mfa_recovery_codes WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM user_mfa WHERE user_id = ?", userId);
+        return jdbc.update("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = ? "
+                + "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP",
+                "admin_mfa_reset", userId);
+    }
+
+    private static void appendFilters(StringBuilder sql, List<Object> args, AdminUserQuery query, Cursor cursor) {
+        if (query.q() != null) {
+            sql.append(" AND (LOWER(u.email) LIKE ? OR LOWER(u.id) LIKE ?)");
+            String value = "%" + query.q().toLowerCase(java.util.Locale.ROOT) + "%";
+            args.add(value);
+            args.add(value);
+        }
+        if (query.status() != null) {
+            sql.append(" AND u.status = ?");
+            args.add(query.status());
+        }
+        if (query.role() != null) {
+            sql.append(" AND EXISTS (SELECT 1 FROM user_member_categories umc2 "
+                    + "JOIN member_categories mc2 ON mc2.id = umc2.category_id "
+                    + "WHERE umc2.user_id = u.id AND mc2.code = ?)");
+            args.add(query.role());
+        }
+        if (query.mfa() != null) {
+            if ("enabled".equals(query.mfa())) {
+                sql.append(" AND EXISTS (SELECT 1 FROM user_mfa m2 WHERE m2.user_id = u.id AND m2.status = ?)");
+                args.add("enabled");
+            } else {
+                sql.append(" AND (NOT EXISTS (SELECT 1 FROM user_mfa m2 "
+                        + "WHERE m2.user_id = u.id AND m2.status = 'enabled'))");
+            }
+        }
+        if (cursor != null) {
+            sql.append(" AND (u.created_at < ? OR (u.created_at = ? AND u.id < ?))");
+            args.add(cursor.createdAt());
+            args.add(cursor.createdAt());
+            args.add(cursor.id());
+        }
+    }
+
+    private AdminUserSummary mapSummary(ResultSet rs, int rowNum) throws SQLException {
+        return new AdminUserSummary(rs.getString("id"), rs.getString("email"), rs.getString("status"),
+                rs.getString("role"), rs.getBoolean("mfa_enabled"), rs.getLong("active_session_count"),
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_active_at", OffsetDateTime.class));
+    }
+
+    private AdminUserDeviceSummary mapDevice(ResultSet rs, int rowNum) throws SQLException {
+        return new AdminUserDeviceSummary(rs.getString("id"), rs.getString("platform"),
+                rs.getString("app_version"), rs.getObject("registered_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class));
+    }
+
+    private AdminUserAuditSummary mapAudit(ResultSet rs, int rowNum) throws SQLException {
+        return new AdminUserAuditSummary(rs.getString("action"), rs.getString("outcome"),
+                rs.getObject("occurred_at", OffsetDateTime.class), rs.getString("reason"));
+    }
+
+    private record Cursor(OffsetDateTime createdAt, String id) {
+        static String encode(AdminUserSummary user) {
+            String value = user.createdAt() + "|" + user.id();
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+        }
+
+        static Cursor decode(String value) {
+            try {
+                String decoded = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8);
+                int split = decoded.indexOf('|');
+                if (split <= 0 || split == decoded.length() - 1) throw new IllegalArgumentException();
+                return new Cursor(OffsetDateTime.parse(decoded.substring(0, split)), decoded.substring(split + 1));
+            } catch (RuntimeException exception) {
+                throw new AdminUserValidationException("用户分页 cursor 不合法");
+            }
+        }
+    }
+}

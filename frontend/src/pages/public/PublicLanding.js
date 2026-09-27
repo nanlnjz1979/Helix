@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import './publicPages.css';
+import './publicLanding.css';
 
 const templates = [
   ['沪深300双均线趋势策略', '中等', '+12.50%', '-8.10%', '1.23', 'v3'],
@@ -23,7 +24,7 @@ function MiniPreview() {
             return <div className="preview-kpi" key={label}><small>{label}</small><strong className={tone}>{value}</strong></div>;
           })}
         </div>
-        <div className="preview-chart"><div className="chart-title">近期回测表现 · 沪深300双均线趋势策略</div><div className="chart-line" /></div>
+      <div className="preview-chart"><div className="chart-title">近期回测表现 · 沪深300双均线趋势策略</div><div className="chart-line" aria-hidden="true" /></div>
         {['沪深300双均线趋势策略|运行中|teal', '中证500低波动轮动|成功|green', '银行股股息再投资|失败|red'].map((item) => {
           const [name, status, tone] = item.split('|');
           return <div className="preview-task" key={name}><span>{name}</span><em className={tone}>● {status}</em></div>;
@@ -49,11 +50,12 @@ export default function PublicLanding() {
       <main>
         <section className="landing-hero">
           <div className="hero-copy">
-            <div className="version-pill"><i />基于 QWeSDK 1.0.3 · A 股量化研究</div>
+            <div className="version-pill"><i />Helix Quant · 公开研究门户</div>
             <h1>可复现的量化<br />研究与回测</h1>
-            <p>面向个人及小型投研团队的中国股票量化研究平台。编写策略、选择版本化数据集、提交异步回测，获得结构化、可复现的研究结果。</p>
+            <p>从版本化策略和真实数据开始，提交异步回测，查看统一口径的收益、风险、交易和运行环境。每个结果都能追溯到代码、参数、数据和 SDK 版本。</p>
             <div className="hero-actions"><button className="public-primary large" onClick={() => navigate('/register')}>免费开始研究</button><button className="public-outline large" onClick={() => navigate('/login')}>登录账号</button></div>
-            <small>注册即赠 300 积分 · 无需信用卡</small>
+            <small>历史回测示例仅用于研究展示，不代表未来收益，不构成投资建议。</small>
+            <div className="portal-evidence-row"><span><b>数据版本已锁定</b><small>复权 · 覆盖范围</small></span><span><b>运行环境可追溯</b><small>代码 Hash · QWeSDK</small></span><span><b>结构化结果</b><small>收益 · 回撤 · 交易</small></span></div>
           </div>
           <MiniPreview />
         </section>

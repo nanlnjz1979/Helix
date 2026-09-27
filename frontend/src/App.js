@@ -10,10 +10,15 @@ import Dashboard from './pages/Dashboard';
 import Market from './pages/Market';
 import Strategy from './pages/Strategy';
 import MyStrategies from './pages/MyStrategies';
-import Backtest from './pages/Backtest';
-import BacktestResult from './pages/BacktestResult';
+import BacktestCreate from './pages/BacktestCreate';
+import BacktestResultSummary from './pages/BacktestResultSummary.tsx';
+import BacktestRunDetail from './pages/BacktestRunDetail';
+import BacktestRunList from './pages/BacktestRunList';
+import BacktestComparison from './pages/BacktestComparison';
 import Trading from './pages/Trading';
 import Profile from './pages/Profile';
+import SecurityCenter from './pages/SecurityCenter';
+import Entitlements from './pages/Entitlements';
 import FAQ from './pages/FAQ';
 // 导入管理员页面组件
 import AdminDashboard from './pages/AdminDashboard';
@@ -26,11 +31,23 @@ import AdminCategoryDetails from './pages/AdminCategoryDetails';
 import AdminTemplates from './pages/AdminTemplates';
 import AdminTemplateEdit from './pages/AdminTemplateEdit';
 import AdminTemplateReview from './pages/AdminTemplateReview';
+import AdminTemplateTypes from './pages/AdminTemplateTypes';
 import StrategyCreate from './pages/StrategyCreate';
 import StrategyEdit from './pages/StrategyEdit';
 import StrategyClone from './pages/StrategyClone';
+import MyTemplates from './pages/MyTemplates';
+import TemplateSubmit from './pages/TemplateSubmit';
 import AdminBackup from './pages/AdminBackup';
+import AdminLifecycle from './pages/AdminLifecycle';
 import AdminConfig from './pages/AdminConfig';
+import AdminOverview from './pages/AdminOverview';
+import AdminAlerts from './pages/AdminAlerts';
+import AdminEntitlementQuality from './pages/AdminEntitlementQuality';
+import AdminAuditLogs from './pages/AdminAuditLogs';
+import AdminDatasets from './pages/AdminDatasets';
+import AdminCategoryPolicyPublish from './pages/AdminCategoryPolicyPublish';
+import AdminPointsManagement from './pages/AdminPointsManagement';
+import DataCenter from './pages/DataCenter';
 
 // 导入布局组件
 import MainLayout from './components/layouts/MainLayout';
@@ -42,10 +59,16 @@ import AuthAdminPrivateRoute from './components/AuthAdminPrivateRoute';
 import ApiStatus from './components/system/ApiStatus';
 import PublicLanding from './pages/public/PublicLanding';
 import PublicAuth from './pages/public/PublicAuth';
+import PublicEmailVerification from './pages/public/PublicEmailVerification';
+import PublicPasswordReset from './pages/public/PublicPasswordReset';
 import HelixWorkspaceLayout from './components/layouts/HelixWorkspaceLayout';
+import TestAgent from './pages/TestAgent';
+import DevelopmentInProgress from './pages/DevelopmentInProgress';
+import useThemePreference from './theme/useThemePreference';
 
 function App() {
   const authToken = useSelector(state => state?.auth?.token);
+  useThemePreference();
 
   useEffect(() => {
     // 可以在此处处理全局初始化或用户状态同步
@@ -57,16 +80,55 @@ function App() {
         <Route path="/" element={<PublicLanding />} />
         <Route path="/login" element={<PublicAuth mode="login" />} />
         <Route path="/register" element={<PublicAuth mode="register" />} />
+        <Route path="/forgot-password" element={<PublicPasswordReset mode="request" />} />
+        <Route path="/reset-password" element={<PublicPasswordReset mode="reset" />} />
+        <Route path="/verify-email" element={<PublicEmailVerification />} />
+        <Route path="/test-agent" element={<TestAgent />} />
         {/* 管理员路由 */}
         <Route path="/admin" element={
-          <AuthAdminPrivateRoute>
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_OVERVIEW_READ">
             <AdminLayout>
               <AdminDashboard />
             </AdminLayout>
           </AuthAdminPrivateRoute>
         } />
+        <Route path="/admin/overview" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_OVERVIEW_READ">
+            <AdminLayout>
+              <AdminOverview />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/alerts" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_ALERTS_READ">
+            <AdminLayout>
+              <AdminAlerts />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/entitlement-quality" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_ENTITLEMENT_QUALITY_READ">
+            <AdminLayout>
+              <AdminEntitlementQuality />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/datasets" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_DATA_READ">
+            <AdminLayout>
+              <AdminDatasets />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/audit-logs" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_AUDIT_READ">
+            <AdminLayout>
+              <AdminAuditLogs />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
         <Route path="/admin/users" element={
-          <AuthAdminPrivateRoute>
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_USER_READ">
             <AdminLayout>
               <AdminUsers />
             </AdminLayout>
@@ -94,23 +156,75 @@ function App() {
           </AuthAdminPrivateRoute>
         } />
         <Route path="/admin/categories" element={
-          <AuthAdminPrivateRoute>
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_CATEGORY_POLICY_PUBLISH">
             <AdminLayout>
               <AdminCategories />
             </AdminLayout>
           </AuthAdminPrivateRoute>
         } />
         <Route path="/admin/categories/:categoryId" element={
-          <AuthAdminPrivateRoute>
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_CATEGORY_POLICY_PUBLISH">
             <AdminLayout>
               <AdminCategoryDetails />
             </AdminLayout>
           </AuthAdminPrivateRoute>
         } />
+        <Route path="/admin/categories/:categoryId/publish" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_CATEGORY_POLICY_PUBLISH">
+            <AdminLayout>
+              <AdminCategoryPolicyPublish />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/points" element={
+          <AuthAdminPrivateRoute requiredPermissions={['ADMIN_POINTS_ADJUST', 'ADMIN_POINTS_PRICING_MANAGE', 'ADMIN_TEMPLATE_POLICY_MANAGE']}>
+            <AdminLayout>
+              <AdminPointsManagement />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/points/adjustments" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_POINTS_ADJUST">
+            <AdminLayout>
+              <AdminPointsManagement />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/points/pricing" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_POINTS_PRICING_MANAGE">
+            <AdminLayout>
+              <AdminPointsManagement />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/points/template-policy" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_TEMPLATE_POLICY_MANAGE">
+            <AdminLayout>
+              <AdminPointsManagement />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/points-adjustments" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_POINTS_ADJUST">
+            <Navigate to="/admin/points/adjustments" replace />
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/points-pricing" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_POINTS_PRICING_MANAGE">
+            <Navigate to="/admin/points/pricing" replace />
+          </AuthAdminPrivateRoute>
+        } />
         <Route path="/admin/backup" element={
-          <AuthAdminPrivateRoute>
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_BACKUP_READ">
             <AdminLayout>
               <AdminBackup />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/lifecycle" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_LIFECYCLE_READ">
+            <AdminLayout>
+              <AdminLifecycle />
             </AdminLayout>
           </AuthAdminPrivateRoute>
         } />
@@ -130,6 +244,23 @@ function App() {
             <AdminLayout>
               <AdminTemplates />
             </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/templates/reviews" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_TEMPLATE_REVIEW">
+            <AdminLayout>
+              <AdminTemplateReview />
+            </AdminLayout>
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/template-policy" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_TEMPLATE_POLICY_MANAGE">
+            <Navigate to="/admin/points/template-policy" replace />
+          </AuthAdminPrivateRoute>
+        } />
+        <Route path="/admin/template-types" element={
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_TEMPLATE_TYPE_MANAGE">
+            <AdminLayout><AdminTemplateTypes /></AdminLayout>
           </AuthAdminPrivateRoute>
         } />
        <Route path="/admin/templates/create" element={
@@ -210,14 +341,133 @@ function App() {
         <Route path="/strategy/backtest/:strategyId" element={
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
-              <BacktestResult />
+              <BacktestCreate />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/backtest" element={
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
-              <Backtest />
+              <BacktestCreate />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/backtests" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <BacktestRunList />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/backtests/:runId/result" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <BacktestResultSummary />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/backtests/:runId" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <BacktestRunDetail />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/backtest-comparison" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <BacktestComparison />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/templates" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <StrategyClone />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/my-templates" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <MyTemplates />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/my-templates/new" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <TemplateSubmit />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/batch-backtest" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="批量回测" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/factors" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="因子研究" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/alpha-lab" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="Alpha 实验室" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/param-optimize" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="参数优化" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/portfolio" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="组合研究" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/data" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DataCenter />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/risk" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="风险监控" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/sim" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="模拟交易" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/data-export" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="数据导出" />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/announcements" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <DevelopmentInProgress featureName="系统公告" />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
@@ -232,6 +482,20 @@ function App() {
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
               <Profile />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/security" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <SecurityCenter />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/credits" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <Entitlements />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

@@ -10,10 +10,16 @@ import './index.css';
 import { loadUser } from './store/actions/authActions';
 import { fetchStrategies } from './store/actions/strategyActions';
 import { refreshMarketData } from './store/actions/marketActions';
+import { applyThemePreference } from './theme/theme';
+
+applyThemePreference();
 
 // 在应用启动时加载用户信息和初始化数据
 store.dispatch(loadUser());
-store.dispatch(fetchStrategies());
+// 策略列表是受保护资源，未登录时不应触发 401 并把公共页面重定向到登录页。
+if (window.localStorage.getItem('token')) {
+  store.dispatch(fetchStrategies());
+}
 store.dispatch(refreshMarketData());
 
 // 创建应用包装器，包含登录模态框和注册模态框

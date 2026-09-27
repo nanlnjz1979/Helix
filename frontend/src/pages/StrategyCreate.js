@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Tabs, Form, Input, Select, Button, Card, message, TreeSelect } from 'antd';
+import { Tabs, Form, Input, Button, Card, message, TreeSelect } from 'antd';
 import { CodeOutlined, SaveOutlined, EyeOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import api from '../services/api';
-import categoryAPI from '../services/categoryAPI';
+import { typedStrategyClient } from '../services/typedHelixApi';
+import STRATEGY_TYPES from '../constants/strategyTypes';
 
 const { TabPane } = Tabs;
 const { TextArea } = Input;
@@ -39,26 +39,10 @@ const StrategyCreate = () => {
   const [selectedCategoryId, setSelectedCategoryId] = useState(null);
   const [selectedRootType, setSelectedRootType] = useState('');
 
-  // 加载类别树（用于策略类型树形显示）
+  // 策略类型来自 Java API 契约，避免依赖已下线的旧分类接口。
   useEffect(() => {
-    const loadTree = async () => {
-      setLoadingCategories(true);
-      try {
-        const res = await categoryAPI.getCategoryTree();
-        let categoriesData = [];
-        if (res && Array.isArray(res)) categoriesData = res;
-        else if (res && Array.isArray(res.data)) categoriesData = res.data;
-        else if (res && Array.isArray(res.tree)) categoriesData = res.tree;
-        else if (res && Array.isArray(res.categories)) categoriesData = res.categories;
-        setAllCategories(categoriesData);
-      } catch (e) {
-        console.error('获取类别树失败:', e);
-        message.error('获取策略类型（类别树）失败');
-      } finally {
-        setLoadingCategories(false);
-      }
-    };
-    loadTree();
+    setAllCategories(STRATEGY_TYPES);
+    setLoadingCategories(false);
   }, []);
 
   const renderTreeNodes = (data) => {
@@ -107,7 +91,7 @@ const StrategyCreate = () => {
       }
       // 根据选中类别推断顶层类型名称（用于后端枚举）
       const found = findNodeAndRoot(allCategories, selectedCategoryId, null);
-      const rootTypeName = found?.name || selectedRootType;
+      const rootTypeName = found?.rootName || selectedRootType;
       if (!rootTypeName) {
         message.error('无法解析顶层策略类型，请重新选择');
         return;
@@ -122,7 +106,7 @@ const StrategyCreate = () => {
       const payload = {
         name: values.name,
         description: values.description,
-        type: found?.node.name, // 确保落入后端枚举：技术指标/机器学习/统计套利/事件驱动
+        type: rootTypeName,
         code,
         parameters: {},
         status: '未启用',
@@ -130,9 +114,15 @@ const StrategyCreate = () => {
       };
 
       // 提交到后端策略创建接口
-      await api.post('/strategies', payload);
+      await typedStrategyClient.create({
+        name: payload.name,
+        description: payload.description,
+        strategyType: payload.type,
+        code: payload.code,
+        parameters: payload.parameters
+      });
       message.success('策略创建成功');
-      navigate('/strategy');
+      navigate('/my-strategies');
     } catch (error) {
       if (error && error.errorFields) {
         // 表单校验错误

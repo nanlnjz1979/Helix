@@ -1,8 +1,9 @@
 import axios from 'axios';
+import { runtimeConfig } from '../config/runtimeConfig';
 
 // 创建axios实例
 const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: runtimeConfig.apiBaseUrl,
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json'

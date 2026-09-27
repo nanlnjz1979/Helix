@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Tabs, Form, Input, Button, Card, message, TreeSelect, InputNumber, Switch } from 'antd';
 import { CodeOutlined, SaveOutlined, EyeOutlined, ArrowLeftOutlined, PlayCircleOutlined, StopOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import api from '../services/api';
-import categoryAPI from '../services/categoryAPI';
+import { typedStrategyClient } from '../services/typedHelixApi';
+import { compileArtifact as toCompileArtifact, compileLogLines, compileStrategy } from '../services/strategyCompile';
+import STRATEGY_TYPES from '../constants/strategyTypes';
 
 const { TabPane } = Tabs;
 const { TextArea } = Input;
@@ -52,26 +53,10 @@ const StrategyEdit = () => {
   const [compileArtifact, setCompileArtifact] = useState(null);
   const compileSourceRef = useRef(null);
 
-  // 加载类别树（用于策略类型树形显示）
+  // 策略类型来自 Java API 契约，避免依赖已下线的旧分类接口。
   useEffect(() => {
-    const loadTree = async () => {
-      setLoadingCategories(true);
-      try {
-        const res = await categoryAPI.getCategoryTree();
-        let categoriesData = [];
-        if (res && Array.isArray(res)) categoriesData = res;
-        else if (res && Array.isArray(res.data)) categoriesData = res.data;
-        else if (res && Array.isArray(res.tree)) categoriesData = res.tree;
-        else if (res && Array.isArray(res.categories)) categoriesData = res.categories;
-        setAllCategories(categoriesData);
-      } catch (e) {
-        console.error('获取类别树失败:', e);
-        message.error('获取策略类型（类别树）失败');
-      } finally {
-        setLoadingCategories(false);
-      }
-    };
-    loadTree();
+    setAllCategories(STRATEGY_TYPES);
+    setLoadingCategories(false);
   }, []);
 
   // 从代码中解析参数（简化解析器，与模板页一致模式）
@@ -108,9 +93,8 @@ const StrategyEdit = () => {
   useEffect(() => {
     const loadStrategy = async () => {
       try {
-        const res = await api.get(`/strategies/${id}`);
-        const s = res?.data;
-        if (!s || !s._id) {
+        const s = await typedStrategyClient.get(id);
+        if (!s || !s.id) {
           throw new Error('未找到策略或无权限');
         }
         setExistingStrategy(s);
@@ -118,12 +102,12 @@ const StrategyEdit = () => {
         form.setFieldsValue({
           name: s.name,
           description: s.description,
-          categoryId: s.type || null, // 无直接类别关联，保持为空
+          categoryId: s.strategyType || null, // 无直接类别关联，保持为空
         });
         const initCode = s.code || '';
         setCode(initCode);
         parseParamsFromCode(initCode);
-        setSelectedRootType(s.type || '');
+        setSelectedRootType(s.strategyType || '');
       } catch (e) {
         console.error('加载策略失败:', e);
         const msg = e?.response?.data?.message || e?.message || '未知错误';
@@ -169,7 +153,7 @@ const StrategyEdit = () => {
     try {
       const values = await form.validateFields();
       // 在编辑模式下，类别选择可选；优先使用选择的类别映射类型，否则回退到现有策略类型
-      let mappedType = existingStrategy?.type || '技术指标';
+      let mappedType = existingStrategy?.strategyType || '技术指标';
       if (selectedCategoryId) {
         const found = findNodeAndRoot(allCategories, selectedCategoryId, null);
         const rootTypeName = found?.rootName || selectedRootType;
@@ -198,9 +182,15 @@ const StrategyEdit = () => {
         status: existingStrategy?.status || '未启用'
       };
 
-      await api.put(`/strategies/${id}`, payload);
+      await typedStrategyClient.update(id, {
+        name: payload.name,
+        description: payload.description,
+        strategyType: payload.type,
+        code: payload.code,
+        parameters: payload.parameters
+      });
       message.success('策略更新成功');
-      navigate('/strategy');
+      navigate('/my-strategies');
     } catch (error) {
       if (error && error.errorFields) {
         // 表单校验错误
@@ -213,69 +203,48 @@ const StrategyEdit = () => {
     }
   };
 
-  // 编译：启动与停止
-  const startCompile = () => {
+  // 编译当前编辑器里的代码，不执行策略。
+  const startCompile = async () => {
     if (!id) return;
-    // 重置状态
-    setCompileLogs([]);
+    const controller = new AbortController();
+    compileSourceRef.current = controller;
+    setCompileLogs(['开始编译当前编辑器中的代码...']);
     setCompileArtifact(null);
     setCompileStatus('running');
     setCompiling(true);
 
     try {
-      const token = localStorage.getItem('token');
-      const compileUrl = `http://localhost:5000/api/strategies/${id}/compile${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-      const es = new EventSource(compileUrl);
-      compileSourceRef.current = es;
-
-      es.onmessage = (ev) => {
-        try {
-          const payload = JSON.parse(ev.data);
-          const ts = new Date(payload.ts || Date.now()).toLocaleTimeString();
-          setCompileLogs(prev => [...prev, `[${ts}] ${payload.level?.toUpperCase() || 'INFO'}: ${payload.message}`]);
-        } catch (e) {
-          setCompileLogs(prev => [...prev, `日志解析失败: ${ev.data}`]);
-        }
-      };
-
-      es.addEventListener('done', (ev) => {
-        setCompiling(false);
-        try {
-          const final = JSON.parse(ev.data);
-          if (final.status === 'success') {
-            setCompileStatus('success');
-            setCompileArtifact(final.artifact || null);
-            message.success('编译成功');
-          } else {
-            setCompileStatus('error');
-            message.error(final.message || '编译失败');
-          }
-        } catch (e) {
-          setCompileStatus('error');
-          message.error('编译结束数据解析失败');
-        }
-        es.close();
-        compileSourceRef.current = null;
-      });
-
-      es.onerror = () => {
-        setCompiling(false);
+      const result = await compileStrategy(id, code, { signal: controller.signal });
+      if (compileSourceRef.current !== controller) return;
+      const lines = compileLogLines(result);
+      setCompileLogs(lines.length > 0 ? lines : ['编译完成']);
+      if (result.status === 'success') {
+        setCompileStatus('success');
+        setCompileArtifact(toCompileArtifact(result));
+        message.success('编译成功');
+      } else {
         setCompileStatus('error');
-        setCompileLogs(prev => [...prev, '编译连接或服务错误']);
-        es.close();
-        compileSourceRef.current = null;
-      };
-    } catch (e) {
-      setCompiling(false);
+        message.error(result.message || '编译失败');
+      }
+    } catch (error) {
+      if (error?.name === 'CanceledError' || error?.name === 'AbortError' || error?.code === 'ERR_CANCELED') return;
+      if (compileSourceRef.current !== controller) return;
+      const msg = error?.response?.data?.message || error?.message || '未知错误';
       setCompileStatus('error');
-      setCompileLogs(prev => [...prev, `无法启动编译: ${e.message}`]);
+      setCompileLogs(prev => [...prev, `编译失败: ${msg}`]);
+      message.error('编译失败：' + msg);
+    } finally {
+      if (compileSourceRef.current === controller) {
+        compileSourceRef.current = null;
+        setCompiling(false);
+      }
     }
   };
 
   const stopCompile = () => {
-    const es = compileSourceRef.current;
-    if (es) {
-      es.close();
+    const controller = compileSourceRef.current;
+    if (controller) {
+      controller.abort();
       compileSourceRef.current = null;
       setCompiling(false);
       setCompileStatus('idle');
@@ -391,7 +360,7 @@ const StrategyEdit = () => {
             <Card title="基本信息" style={{ marginBottom: 16 }}>
               <p><strong>策略名称：</strong>{form.getFieldValue('name') || '-'}</p>
               <p><strong>策略描述：</strong>{form.getFieldValue('description') || '-'}</p>
-              <p><strong>策略类型：</strong>{(['技术指标','机器学习','统计套利','事件驱动'].includes(selectedRootType) ? selectedRootType : (existingStrategy?.type || '技术指标')) || '-'}</p>
+              <p><strong>策略类型：</strong>{(['技术指标','机器学习','统计套利','事件驱动'].includes(selectedRootType) ? selectedRootType : (existingStrategy?.strategyType || '技术指标')) || '-'}</p>
               <p><strong>状态：</strong>{existingStrategy?.status || '未启用'}</p>
             </Card>
             <Card title="代码预览">

@@ -1,0 +1,237 @@
+import React, { act } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom';
+import BacktestRunDetail from './BacktestRunDetail';
+import { typedBacktestClient } from '../services/typedHelixApi';
+
+jest.mock('../services/typedHelixApi', () => ({
+  typedBacktestClient: {
+    getRun: jest.fn(),
+    getResult: jest.fn(),
+    getLogs: jest.fn(),
+    cancelRun: jest.fn(),
+    retryRun: jest.fn()
+  }
+}));
+
+beforeEach(() => {
+  global.fetch = jest.fn(() => new Promise(() => {}));
+  typedBacktestClient.getResult.mockResolvedValue({ runId: 'bt_1', status: 'persisting' });
+  typedBacktestClient.getLogs.mockResolvedValue({
+    items: [],
+    page: { nextCursor: null, hasNext: false, pageSize: 50, total: 0 }
+  });
+});
+
+afterEach(() => {
+  delete global.fetch;
+});
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+};
+
+function RouteSwitcher() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate('/backtests/bt_2')}>切换到 bt_2</button>;
+}
+
+function renderPage(runId = 'bt_1') {
+  return render(
+    <MemoryRouter initialEntries={[`/backtests/${runId}`]}>
+      <Routes>
+        <Route path="/backtests/:runId" element={<BacktestRunDetail />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+test('shows running status and requests cooperative cancellation', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'running', progress: 42, currentStage: '运行策略'
+  });
+  typedBacktestClient.cancelRun.mockResolvedValue({ runId: 'bt_1', status: 'cancelling' });
+
+  renderPage();
+
+  expect(await screen.findByText('运行策略')).toBeInTheDocument();
+  expect(screen.getByText('42%')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /取消回测/ }));
+
+  await waitFor(() => expect(typedBacktestClient.cancelRun).toHaveBeenCalledWith('bt_1', undefined));
+  expect(await screen.findByText('取消处理中')).toBeInTheDocument();
+});
+
+test('keeps the run detail visible when cancellation fails', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'running', progress: 42, currentStage: '运行策略'
+  });
+  typedBacktestClient.cancelRun.mockRejectedValue(new Error('取消服务暂不可用'));
+
+  renderPage();
+
+  expect(await screen.findByText('运行策略')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /取消回测/ }));
+
+  expect(await screen.findByText('操作失败')).toBeInTheDocument();
+  expect(screen.getByText('取消服务暂不可用')).toBeInTheDocument();
+  expect(screen.getByText('42%')).toBeInTheDocument();
+});
+
+test('shows retry action for a failed run and navigates to the new run', async () => {
+  typedBacktestClient.getRun.mockImplementation(async (id) => {
+    if (id === 'bt_2') {
+      return { runId: 'bt_2', status: 'queued', progress: 0, currentStage: 'queued', parentRunId: 'bt_1', retryNo: 1 };
+    }
+    return {
+      runId: 'bt_1', status: 'failed', progress: 100, currentStage: 'failed',
+      errorCode: 'EXECUTION_FAILED', errorMessage: '策略执行失败'
+    };
+  });
+  typedBacktestClient.retryRun.mockResolvedValue({ runId: 'bt_2', parentRunId: 'bt_1', retryNo: 1, status: 'created' });
+
+  renderPage();
+
+  expect(await screen.findByText('策略执行失败')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /重试回测/ }));
+
+  await waitFor(() => expect(typedBacktestClient.retryRun).toHaveBeenCalledWith(
+    'bt_1', expect.stringMatching(/^web-retry-/), undefined
+  ));
+  expect(await screen.findByText('bt_2')).toBeInTheDocument();
+  expect(screen.queryByText('策略执行失败')).not.toBeInTheDocument();
+});
+
+test('shows the live connection state and applies progress events', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'running', progress: 10, currentStage: '排队'
+  });
+  renderPage();
+
+  expect(await screen.findByText('排队')).toBeInTheDocument();
+  expect(await screen.findByText('正在连接')).toBeInTheDocument();
+});
+
+test('starts live updates when the API returns an uppercase created status', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'CREATED', progress: 0, currentStage: null
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('已创建')).toBeInTheDocument();
+  expect(await screen.findByText('正在连接')).toBeInTheDocument();
+});
+
+test('ignores stale run and log responses after the detail route changes', async () => {
+  const firstRun = deferred();
+  const secondRun = deferred();
+  const firstLogs = deferred();
+  const secondLogs = deferred();
+
+  typedBacktestClient.getRun.mockImplementation((runId) => runId === 'bt_1' ? firstRun.promise : secondRun.promise);
+  typedBacktestClient.getLogs.mockImplementation((runId) => runId === 'bt_1' ? firstLogs.promise : secondLogs.promise);
+
+  render(
+    <MemoryRouter initialEntries={['/backtests/bt_1']}>
+      <RouteSwitcher />
+      <Routes>
+        <Route path="/backtests/:runId" element={<BacktestRunDetail />} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  await waitFor(() => expect(typedBacktestClient.getRun).toHaveBeenCalledWith('bt_1', undefined));
+  await userEvent.click(screen.getByRole('button', { name: '切换到 bt_2' }));
+  await waitFor(() => expect(typedBacktestClient.getRun).toHaveBeenLastCalledWith('bt_2', undefined));
+
+  await act(async () => {
+    secondRun.resolve({ runId: 'bt_2', status: 'succeeded', progress: 100, currentStage: '第二个任务完成' });
+    secondLogs.resolve({
+      items: [{ sequence: 2, level: 'info', stage: 'bt_2', message: '第二个任务日志' }],
+      page: { nextCursor: null, hasNext: false, pageSize: 50, total: 1 }
+    });
+    await Promise.all([secondRun.promise, secondLogs.promise]);
+  });
+
+  expect(await screen.findByText('第二个任务完成')).toBeInTheDocument();
+  expect(await screen.findByText('第二个任务日志')).toBeInTheDocument();
+
+  await act(async () => {
+    firstRun.resolve({ runId: 'bt_1', status: 'failed', progress: 100, currentStage: '旧任务完成' });
+    firstLogs.resolve({
+      items: [{ sequence: 1, level: 'error', stage: 'bt_1', message: '旧任务日志' }],
+      page: { nextCursor: null, hasNext: false, pageSize: 50, total: 1 }
+    });
+    await Promise.all([firstRun.promise, firstLogs.promise]);
+  });
+
+  expect(screen.queryByText('旧任务完成')).not.toBeInTheDocument();
+  expect(screen.queryByText('旧任务日志')).not.toBeInTheDocument();
+  expect(screen.getByText('第二个任务完成')).toBeInTheDocument();
+  expect(screen.getByText('第二个任务日志')).toBeInTheDocument();
+});
+
+test('shows stored backtest metrics on the run detail page', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'queued', progress: 0, currentStage: 'queued'
+  });
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'succeeded',
+    summary: { totalPnl: 1000, totalReturn: 0.01, maxDrawdown: 0.02, tradeCount: 3 }
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('总收益')).toBeInTheDocument();
+  expect(screen.getByText('1000')).toBeInTheDocument();
+  expect(screen.getByText('3')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '查看结果' })).toBeInTheDocument();
+});
+
+test('renders structured logs and loads the next page with its cursor', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', progress: 100, currentStage: '已完成'
+  });
+  typedBacktestClient.getLogs
+    .mockResolvedValueOnce({
+      items: [{ sequence: 7, occurredAt: '2026-08-15T10:00:00Z', level: 'info', stage: 'load', message: '数据加载完成' }],
+      page: { nextCursor: '7', hasNext: true, pageSize: 50, total: 2 }
+    })
+    .mockResolvedValueOnce({
+      items: [{ sequence: 8, occurredAt: '2026-08-15T10:00:01Z', level: 'error', stage: 'execute', message: '执行失败' }],
+      page: { nextCursor: null, hasNext: false, pageSize: 50, total: 2 }
+    });
+
+  renderPage();
+
+  expect(await screen.findByText('数据加载完成')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '加载下一页日志' }));
+
+  expect(await screen.findByText('执行失败')).toBeInTheDocument();
+  expect(typedBacktestClient.getLogs).toHaveBeenLastCalledWith('bt_1', { cursor: '7', limit: 50 }, undefined);
+});
+
+test('isolates log loading failures and retries without losing run status', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'running', progress: 42, currentStage: '运行策略'
+  });
+  typedBacktestClient.getLogs
+    .mockRejectedValueOnce(new Error('日志服务暂不可用'))
+    .mockResolvedValueOnce({ items: [], page: { nextCursor: null, hasNext: false, pageSize: 50, total: 0 } });
+
+  renderPage();
+
+  expect(await screen.findByText('运行策略')).toBeInTheDocument();
+  expect(await screen.findByText('日志加载失败')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '重试日志' }));
+  expect(await screen.findByText('暂无运行日志')).toBeInTheDocument();
+  expect(screen.getByText('42%')).toBeInTheDocument();
+});

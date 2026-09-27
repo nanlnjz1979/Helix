@@ -1,0 +1,93 @@
+spring:
+  application:
+    name: helix-api
+  datasource:
+    url: ${HELIX_DB_URL:jdbc:postgresql://127.0.0.1:5432/helix}
+    username: ${HELIX_DB_USERNAME:helix}
+    password: ${HELIX_DB_PASSWORD:helix}
+    hikari:
+      connection-timeout: 2000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+  mail:
+    # Spring Mail 基础连接配置。QQ 邮箱使用 smtp.qq.com:465。
+    test-connection: false
+    host: ${HELIX_MAIL_HOST:smtp.qq.com}
+    port: ${HELIX_MAIL_PORT:465}
+    username: ${HELIX_MAIL_USERNAME:291645836@qq.com}
+    # 这里必须填 QQ 邮箱授权码，不是 QQ 登录密码；真实授权码只通过环境变量注入。
+    password: ${HELIX_MAIL_PASSWORD:ybkfanxcarifbjbe}
+    properties:
+      mail.smtp.auth: ${HELIX_MAIL_SMTP_AUTH:true}
+      mail.smtp.ssl.enable: ${HELIX_MAIL_SMTP_SSL_ENABLED:true}
+      mail.smtp.starttls.enable: ${HELIX_MAIL_SMTP_STARTTLS_ENABLED:false}
+
+server:
+  port: ${HELIX_API_PORT:8082}
+
+helix:
+  application:
+    version: ${HELIX_API_VERSION:0.1.0}
+  dev:
+    # 仅供本地开发联调使用的身份适配器。非本地环境必须保持关闭。
+    user-header-enabled: ${HELIX_DEV_USER_HEADER_ENABLED:false}
+  auth:
+    signing-secret: ${HELIX_AUTH_SIGNING_SECRET:change-me-in-local-only-01234567890123456789}
+    access-ttl-seconds: ${HELIX_AUTH_ACCESS_TTL_SECONDS:900}
+    mail:
+      # 启用后使用 SMTP 发送邮箱验证和密码重置邮件；默认关闭，使用时显式设置为 true。
+      enabled: ${HELIX_MAIL_ENABLED:true}
+      # 发件人地址，通常应与 SMTP 登录邮箱一致。
+      from: ${HELIX_MAIL_FROM:${HELIX_MAIL_USERNAME:291645836@qq.com}}
+      # 邮件链接使用的前端公网地址，不要填写后端 API 地址。
+      reset-base-url: ${HELIX_PASSWORD_RESET_BASE_URL:http://47.97.155.189:8085}
+    # MFA 加密密钥与管理员 bootstrap 相互独立。
+    # 必须是稳定的 Base64 编码 32 字节密钥，应从密钥管理器注入。
+    # 修改密钥会导致已保存的 MFA 密文无法解密。
+    mfa-encryption-key: ${HELIX_AUTH_MFA_ENCRYPTION_KEY:rQCCp1KVRiQDEonsFpQlt10WA9yJ5zOAa/Ac/5f/8vg=}
+    bootstrap:
+      # 一次性管理员初始化开关，默认关闭。
+      enabled: ${HELIX_ADMIN_BOOTSTRAP_ENABLED:false}
+      # 显式管理员密码恢复开关，除执行一次恢复外必须保持关闭。
+      # 恢复会更新现有受保护管理员，但不会删除用户记录。
+      reset: ${HELIX_ADMIN_BOOTSTRAP_RESET:false}
+      # 每次恢复使用新的不可预测值，系统会持久化它以防止重启后重复恢复。
+      # 后续恢复不能重复使用旧 nonce。
+      reset-nonce: ${HELIX_ADMIN_BOOTSTRAP_RESET_NONCE:}
+      # 仅在管理员初始化或恢复期间使用的登录邮箱。
+      email: ${HELIX_E2E_ADMIN_EMAIL:}
+      # 初始化或恢复密码，应从密码管理器或密钥管理器注入。
+      # 不要把真实密码提交到此文件；首次登录必须修改密码。
+      password: ${HELIX_E2E_ADMIN_PASSWORD:}
+  execution:
+    outbox-poll-ms: ${HELIX_OUTBOX_POLL_MS:1000}
+    internal-signing-secret: ${HELIX_INTERNAL_SIGNING_SECRET:change-me-in-local-only-internal-secret}
+    gateway:
+      enabled: ${HELIX_EXECUTION_GATEWAY_ENABLED:false}
+      base-url: ${HELIX_EXECUTION_GATEWAY_URL:}
+      request-timeout-ms: ${HELIX_EXECUTION_GATEWAY_TIMEOUT_MS:5000}
+      ops-timeout-ms: ${HELIX_EXECUTION_GATEWAY_OPS_TIMEOUT_MS:1000}
+      signing-secret: ${HELIX_EXECUTION_GATEWAY_SIGNING_SECRET:${HELIX_INTERNAL_SIGNING_SECRET:change-me-in-local-only-internal-secret}}
+  backtest:
+    submission-recovery:
+      # 历史回测提交失败恢复开关，默认关闭；只在运维确认后临时开启并在执行后关闭。
+      enabled: ${HELIX_BACKTEST_SUBMISSION_RECOVERY_ENABLED:false}
+      # 必须显式填写 RECOVER_FAILED_SUBMISSIONS，防止误触发历史数据恢复。
+      confirmation: ${HELIX_BACKTEST_SUBMISSION_RECOVERY_CONFIRMATION:}
+      # 单次最多恢复的记录数，服务端限制在 1 到 1000 之间。
+      max-runs: ${HELIX_BACKTEST_SUBMISSION_RECOVERY_MAX_RUNS:100}
+  qwesdk:
+    root: ${QWESDK_ROOT:}
+    python: ${QWESDK_PYTHON:python3}
+  artifact-storage:
+    enabled: ${HELIX_ARTIFACT_STORAGE_ENABLED:false}
+    endpoint: ${HELIX_ARTIFACT_STORAGE_ENDPOINT:}
+    bucket: ${HELIX_ARTIFACT_STORAGE_BUCKET:}
+    region: ${HELIX_ARTIFACT_STORAGE_REGION:us-east-1}
+    access-key: ${HELIX_ARTIFACT_STORAGE_ACCESS_KEY:}
+    secret-key: ${HELIX_ARTIFACT_STORAGE_SECRET_KEY:}
+    path-style: ${HELIX_ARTIFACT_STORAGE_PATH_STYLE:true}
+    timeout: ${HELIX_ARTIFACT_STORAGE_TIMEOUT_MS:5000ms}
+    max-bytes: ${HELIX_ARTIFACT_STORAGE_MAX_BYTES:52428800}

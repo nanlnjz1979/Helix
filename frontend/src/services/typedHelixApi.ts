@@ -1,0 +1,947 @@
+// Use the package's CommonJS build so the existing CRA/Jest test runner can
+// load the pilot while the application continues to bundle it with Vite.
+import createClient from 'openapi-fetch/dist/index.cjs';
+import type { Middleware } from 'openapi-fetch';
+import type { components, external, paths } from '../generated/helix-api';
+import { runtimeConfig } from '../config/runtimeConfig';
+
+const apiRoot = runtimeConfig.apiBaseUrl.replace(/\/api\/v1\/?$/, '');
+const healthBaseUrl = runtimeConfig.healthBaseUrl || apiRoot;
+
+// Resolve fetch at request time so the client remains compatible with browser
+// polyfills and test environments that install fetch after this module loads.
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = window.localStorage.getItem('refreshToken');
+  if (!refreshToken) return null;
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const response = await globalThis.fetch(new Request(`${apiRoot}/api/v1/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken })
+        }));
+        if (!response.ok) return null;
+        const session = await response.json();
+        if (!session?.accessToken) return null;
+        window.localStorage.setItem('token', session.accessToken);
+        if (session.refreshToken) window.localStorage.setItem('refreshToken', session.refreshToken);
+        return session.accessToken;
+      } catch (error) {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+const fetchAtRequestTime: typeof fetch = async (input, init) => {
+  const request = new Request(input, init);
+  const retryRequest = request.clone();
+  const response = await globalThis.fetch(request);
+  const hasBearer = request.headers.get('Authorization')?.startsWith('Bearer ');
+  const isRefreshRequest = request.url.endsWith('/api/v1/auth/refresh');
+  if (response.status !== 401 || !hasBearer || isRefreshRequest) return response;
+
+  const accessToken = await refreshAccessToken();
+  if (!accessToken) return response;
+  const headers = new Headers(retryRequest.headers);
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  return globalThis.fetch(new Request(retryRequest, { headers }));
+};
+const helixApi = createClient<paths>({ baseUrl: apiRoot, fetch: fetchAtRequestTime });
+const healthApi = createClient<paths>({ baseUrl: healthBaseUrl, fetch: fetchAtRequestTime });
+
+const authMiddleware: Middleware = {
+  onRequest({ request }) {
+    const token = window.localStorage.getItem('token');
+    if (token) request.headers.set('Authorization', `Bearer ${token}`);
+  }
+};
+
+helixApi.use(authMiddleware);
+healthApi.use(authMiddleware);
+
+async function readHealthResponse<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>) {
+  const { data, error, response } = await request;
+  if (!response?.ok) {
+    const status = response?.status || 'unknown';
+    const detail = typeof error === 'object' && error && 'message' in error
+      ? String(error.message)
+      : '';
+    const suffix = detail ? `: ${detail}` : '';
+    throw new Error(`Health request failed (${status})${suffix}`);
+  }
+  return data as T;
+}
+
+class TypedApiError extends Error {
+  response: { status: number | string; data?: unknown };
+
+  constructor(operation: string, status: number | string, data?: unknown) {
+    const detail = typeof data === 'object' && data && 'message' in data
+      ? String(data.message)
+      : '';
+    super(`${operation} request failed (${status})${detail ? `: ${detail}` : ''}`);
+    this.name = 'TypedApiError';
+    this.response = { status, data };
+  }
+}
+
+export const typedHealthClient = {
+  getLive() {
+    return readHealthResponse(healthApi.GET('/health/live'));
+  },
+  getReady() {
+    return readHealthResponse(healthApi.GET('/health/ready'));
+  }
+};
+
+export const typedAuthClient = {
+  login(
+    email: string,
+    password: string
+  ): Promise<components['schemas']['AuthSessionResponse'] | components['schemas']['MfaChallengeResponse'] | components['schemas']['PasswordChangeRequiredResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/login', { body: { email, password } }),
+      'Authentication login request'
+    );
+  },
+  register(
+    email: string,
+    password: string
+  ): Promise<components['schemas']['AuthSessionResponse'] | components['schemas']['EmailVerificationRequiredResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/register', { body: { email, password } }),
+      'Authentication registration request'
+    );
+  },
+  requestEmailVerification(email: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/email/verification-request', { body: { email } }),
+      'Email verification request'
+    );
+  },
+  verifyEmail(token: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/email/verify', { body: { token } }),
+      'Email verification completion request'
+    );
+  },
+  requestPasswordReset(email: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/password/reset-request', { body: { email } }),
+      'Password reset request'
+    );
+  },
+  resetPassword(token: string, newPassword: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/password/reset', { body: { token, newPassword } }),
+      'Password reset completion request'
+    );
+  },
+  refresh(
+    refreshToken: string
+  ): Promise<components['schemas']['AuthSessionResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/refresh', { body: { refreshToken } }),
+      'Authentication refresh request'
+    );
+  },
+  changePassword(
+    challengeId: string,
+    newPassword: string
+  ): Promise<components['schemas']['AuthSessionResponse'] | components['schemas']['MfaChallengeResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/password/change', { body: { challengeId, newPassword } }),
+      'Password change request'
+    );
+  },
+  setupMfa(): Promise<components['schemas']['MfaSetupResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/me/mfa/setup'),
+      'MFA setup request'
+    );
+  },
+  confirmMfa(code: string): Promise<components['schemas']['MfaEnabledResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/me/mfa/confirm', { body: { code } }),
+      'MFA confirmation request'
+    );
+  },
+  disableMfa(code: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/me/mfa', { body: { code } }),
+      'MFA disable request'
+    );
+  },
+  verifyMfaChallenge(
+    challengeId: string,
+    code: string
+  ): Promise<components['schemas']['AuthSessionResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/auth/mfa/verify', { body: { challengeId, code } }),
+      'MFA challenge verification request'
+    );
+  },
+  me(): Promise<components['schemas']['CurrentUser']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/me'),
+      'Current user request'
+    );
+  },
+  revokeSession(sessionId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/sessions/{sessionId}', { params: { path: { sessionId } } }),
+      'Session revoke request'
+    );
+  },
+  getSecurityOverview(): Promise<components['schemas']['SecurityOverview']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/me/security'),
+      'Security overview request'
+    );
+  },
+  listSessions(): Promise<components['schemas']['SessionSummary'][]> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/sessions'),
+      'Session list request'
+    );
+  },
+  revokeAllSessions(): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/sessions'),
+      'Revoke all sessions request'
+    );
+  },
+  requestPrivacyExport(): Promise<components['schemas']['PrivacyExportResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/privacy/export'),
+      'Privacy export request'
+    );
+  },
+  async downloadPrivacyExport(exportId: string): Promise<Blob> {
+    const { data, error, response } = await helixApi.GET('/api/v1/privacy/export/{exportId}', {
+      params: { path: { exportId } },
+      parseAs: 'blob'
+    });
+    if (!response?.ok) {
+      throw new TypedApiError('Privacy export download', response?.status || 'unknown', error);
+    }
+    if (data instanceof Blob) return data;
+    const body = typeof data === 'string' ? data : JSON.stringify(data ?? '');
+    return new Blob([body], { type: response.headers.get('content-type') || 'application/json' });
+  },
+  registerDevice(
+    request: components['schemas']['DeviceRegistrationRequest']
+  ): Promise<components['schemas']['RegisteredDevice']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/devices', { body: request }),
+      'Device registration request'
+    );
+  },
+  listDevices(): Promise<components['schemas']['RegisteredDevice'][]> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/devices'),
+      'Device list request'
+    );
+  },
+  revokeDevice(deviceId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/devices/{deviceId}', { params: { path: { deviceId } } }),
+      'Device revoke request'
+    );
+  }
+};
+
+export type BacktestResult = external['schemas/backtest-result-v1.schema.json'];
+export type BillingPending = { runId: string; status: 'pending' };
+export type ReportGenerating = { runId: string; status: 'generating' };
+export type QualityPersisting = { runId: string; status: 'persisting' };
+export type TradeQuery = {
+  cursor?: string;
+  pageSize?: number;
+  symbol?: string;
+  side?: 'buy' | 'sell';
+};
+export type BacktestListQuery = {
+  status?: string;
+  cursor?: string;
+  pageSize?: number;
+};
+export type BacktestLogQuery = {
+  cursor?: string;
+  limit?: number;
+};
+
+function developmentUserHeaders(developmentUserId?: string): Record<string, string> {
+  return developmentUserId ? { 'X-Helix-User-Id': developmentUserId } : {};
+}
+
+async function readTypedResponse<T>(
+  request: Promise<{ data?: T; error?: unknown; response: Response }>,
+  operation: string
+): Promise<T> {
+  const { data, error, response } = await request;
+  if (!response?.ok) {
+    const status = response?.status || 'unknown';
+    throw new TypedApiError(operation, status, error);
+  }
+  return data as T;
+}
+
+function readBacktestResponse<T>(
+  request: Promise<{ data?: T; error?: unknown; response: Response }>,
+  operation: string,
+  normalize?: (data: T) => T
+): Promise<T> {
+  return readTypedResponse(request, `Backtest ${operation}`).then((data) => normalize ? normalize(data) : data);
+}
+
+// Java enum serialization may be uppercase in deployed environments; keep the
+// browser state machine compatible with the lowercase OpenAPI contract.
+function normalizeBacktestStatus<T extends { status?: unknown }>(response: T): T {
+  if (typeof response?.status !== 'string') return response;
+  return { ...response, status: response.status.toLowerCase() } as T;
+}
+
+function normalizeBacktestPage(page: components['schemas']['PageBacktest']): components['schemas']['PageBacktest'] {
+  return { ...page, items: (page.items || []).map(normalizeBacktestStatus) };
+}
+
+export const typedBacktestClient = {
+  listRuns(
+    query: BacktestListQuery = {}
+  ): Promise<components['schemas']['PageBacktest']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests', { params: { query } }),
+      'list',
+      normalizeBacktestPage
+    );
+  },
+  quoteRun(
+    request: components['schemas']['CreateBacktestRequest']
+  ): Promise<components['schemas']['BacktestQuote']> {
+    return readBacktestResponse(
+      helixApi.POST('/api/v1/backtests/quote', { body: request }),
+      'quote'
+    );
+  },
+  createRun(
+    request: components['schemas']['CreateBacktestRequest'],
+    idempotencyKey: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestAccepted']> {
+    return readBacktestResponse(
+      helixApi.POST('/api/v1/backtests', {
+        params: { header: { 'Idempotency-Key': idempotencyKey } },
+        body: request,
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'create',
+      normalizeBacktestStatus
+    );
+  },
+  getRun(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['Backtest']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'run',
+      normalizeBacktestStatus
+    );
+  },
+  getLogs(
+    runId: string,
+    query: BacktestLogQuery = {},
+    developmentUserId?: string
+  ): Promise<components['schemas']['PageLog']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/logs', {
+        params: { path: { runId }, query },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'logs'
+    );
+  },
+  cancelRun(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['Backtest']> {
+    return readBacktestResponse(
+      helixApi.POST('/api/v1/backtests/{runId}/cancel', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'cancel',
+      normalizeBacktestStatus
+    );
+  },
+  retryRun(
+    runId: string,
+    idempotencyKey: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestAccepted']> {
+    return readBacktestResponse(
+      helixApi.POST('/api/v1/backtests/{runId}/retry', {
+        params: { path: { runId }, header: { 'Idempotency-Key': idempotencyKey } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'retry',
+      normalizeBacktestStatus
+    );
+  },
+  compareRuns(
+    leftRunId: string,
+    rightRunId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['Comparison']> {
+    return readBacktestResponse(
+      helixApi.POST('/api/v1/backtest-comparisons', {
+        body: { leftRunId, rightRunId },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'comparison'
+    );
+  },
+  async getResult(runId: string, developmentUserId?: string): Promise<BacktestResult | components['schemas']['Backtest']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/result', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'result'
+    );
+  },
+  async downloadArtifact(
+    runId: string,
+    name: string,
+    developmentUserId?: string
+  ): Promise<Blob> {
+    const { data, error, response } = await helixApi.GET('/api/v1/backtests/{runId}/artifacts/{name}', {
+      params: { path: { runId, name } },
+      headers: developmentUserHeaders(developmentUserId),
+      parseAs: 'blob'
+    });
+    if (!response?.ok) {
+      throw new TypedApiError('Backtest artifact download', response?.status || 'unknown', error);
+    }
+    if (data instanceof Blob) return data;
+    const body = typeof data === 'string' ? data : JSON.stringify(data ?? '');
+    return new Blob([body], { type: response.headers.get('content-type') || 'application/octet-stream' });
+  },
+  getBilling(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestBilling'] | BillingPending> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/billing', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'billing'
+    );
+  },
+  getUsage(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestResourceUsage']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/usage', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'usage'
+    );
+  },
+  getTrades(
+    runId: string,
+    query: TradeQuery = {},
+    developmentUserId?: string
+  ): Promise<components['schemas']['PageTrade']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/trades', {
+        params: { path: { runId }, query },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'trades'
+    );
+  },
+  getPositions(
+    runId: string,
+    date?: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['PositionSnapshot']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/positions', {
+        params: { path: { runId }, query: date ? { date } : {} },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'positions'
+    );
+  },
+  generateReport(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestReport']> {
+    return readBacktestResponse(
+      helixApi.POST('/api/v1/backtests/{runId}/report', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'report'
+    );
+  },
+  getReport(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestReport'] | ReportGenerating> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/report', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'report'
+    );
+  },
+  getQuality(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['BacktestQualityReport'] | QualityPersisting> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/quality', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'quality'
+    );
+  }
+};
+
+export const typedEntitlementClient = {
+  getMine(): Promise<components['schemas']['Entitlement']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/entitlements/me'),
+      'Entitlement request'
+    );
+  },
+  getPointsAccount(): Promise<components['schemas']['PointsAccount']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/points/account'),
+      'Points account request'
+    );
+  },
+  getUsage(): Promise<components['schemas']['BacktestQuotaUsage']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/entitlements/me/usage'),
+      'Entitlement usage request'
+    );
+  },
+  getLedger(
+    query: { cursor?: string; pageSize?: number } = {}
+  ): Promise<components['schemas']['PageLedgerEntry']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/points/ledger', { params: { query } }),
+      'Points ledger request'
+    );
+  }
+};
+
+export const typedNotificationClient = {
+  list(
+    query: { cursor?: string; pageSize?: number } = {}
+  ): Promise<components['schemas']['PageNotification']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/notifications', { params: { query } }),
+      'Notification list request'
+    );
+  },
+  markRead(notificationId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/notifications/{notificationId}/read', {
+        params: { path: { notificationId } }
+      }),
+      'Notification read request'
+    );
+  }
+};
+
+export const typedStrategyClient = {
+  list(pageSize = 50): Promise<components['schemas']['PageStrategy']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/strategies', { params: { query: { pageSize } } }),
+      'Strategy list request'
+    );
+  },
+  create(
+    request: components['schemas']['CreateStrategyRequest']
+  ): Promise<components['schemas']['StrategyCreated']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/strategies', { body: request }),
+      'Strategy create request'
+    );
+  },
+  get(strategyId: string): Promise<components['schemas']['StrategyDetail']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/strategies/{strategyId}', { params: { path: { strategyId } } }),
+      'Strategy detail request'
+    );
+  },
+  update(
+    strategyId: string,
+    request: components['schemas']['UpdateStrategyRequest']
+  ): Promise<components['schemas']['StrategyUpdated']> {
+    return readTypedResponse(
+      helixApi.PATCH('/api/v1/strategies/{strategyId}', {
+        params: { path: { strategyId } },
+        body: request
+      }),
+      'Strategy update request'
+    );
+  },
+  listVersions(strategyId: string): Promise<components['schemas']['StrategyVersionList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/strategies/{strategyId}/versions', { params: { path: { strategyId } } }),
+      'Strategy versions request'
+    );
+  },
+  compile(
+    strategyId: string,
+    request: components['schemas']['StrategyCompileRequest'],
+    signal?: AbortSignal
+  ): Promise<components['schemas']['StrategyCompileResult']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/strategies/{strategyId}/compile', {
+        params: { path: { strategyId } },
+        body: request,
+        signal
+      }),
+      'Strategy compile request'
+    );
+  }
+};
+
+export const typedDatasetClient = {
+  listReady(): Promise<components['schemas']['DatasetList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/datasets'),
+      'Dataset list request'
+    );
+  },
+  getQuality(datasetId: string, version: string): Promise<components['schemas']['DatasetQuality']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/datasets/{datasetId}/versions/{version}/quality', {
+        params: { path: { datasetId, version } }
+      }),
+      'Dataset quality request'
+    );
+  }
+};
+
+export const typedTemplateClient = {
+  list(
+    query: { q?: string; riskLevel?: string; cursor?: string; pageSize?: number } = {}
+  ): Promise<components['schemas']['PageTemplate']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/templates', { params: { query } }),
+      'Template list request'
+    );
+  },
+  get(templateId: string): Promise<components['schemas']['Template']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/templates/{templateId}', { params: { path: { templateId } } }),
+      'Template detail request'
+    );
+  },
+  getVersion(templateId: string, versionId: string): Promise<components['schemas']['Template']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/templates/{templateId}/versions/{versionId}', {
+        params: { path: { templateId, versionId } }
+      }),
+      'Template version request'
+    );
+  },
+  clone(templateId: string): Promise<components['schemas']['Strategy']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/templates/{templateId}/clone', { params: { path: { templateId } } }),
+      'Template clone request'
+    );
+  },
+  cloneVersion(templateId: string, versionId: string, idempotencyKey: string): Promise<components['schemas']['Strategy']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/templates/{templateId}/versions/{versionId}/clone', {
+        params: { path: { templateId, versionId }, header: { 'Idempotency-Key': idempotencyKey } }
+      }),
+      'Template version clone request'
+    );
+  }
+};
+
+export const typedMyTemplateClient = {
+  listTypes(): Promise<components['schemas']['TemplateType'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/template-types'), 'Template type list request');
+  },
+  list(): Promise<components['schemas']['TemplateSubmissionResponse'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/my/templates'), 'My template list request');
+  },
+  create(request: components['schemas']['TemplateSubmissionRequest']): Promise<components['schemas']['TemplateSubmissionResponse']> {
+    return readTypedResponse(helixApi.POST('/api/v1/my/templates', { body: request }), 'Create template draft request');
+  },
+  createVersion(templateId: string, request: components['schemas']['TemplateSubmissionRequest']): Promise<components['schemas']['TemplateSubmissionResponse']> {
+    return readTypedResponse(helixApi.POST('/api/v1/my/templates/{templateId}/versions', {
+      params: { path: { templateId } }, body: request
+    }), 'Create template version request');
+  },
+  submitReview(templateId: string, versionId: string): Promise<components['schemas']['TemplateSubmissionResponse']> {
+    return readTypedResponse(helixApi.POST('/api/v1/my/templates/{templateId}/versions/{versionId}/submit-review', {
+      params: { path: { templateId, versionId } }
+    }), 'Submit template review request');
+  }
+};
+
+export const typedAdminClient = {
+  listDatasets(): Promise<components['schemas']['AdminDatasetPage']> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/datasets'), 'Admin dataset list request');
+  },
+  registerDataset(request: components['schemas']['DatasetAdminRequest']): Promise<components['schemas']['AdminDataset']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/datasets', { body: request }), 'Admin dataset registration request');
+  },
+  publishDataset(datasetId: string, version: string, reason: string): Promise<components['schemas']['AdminDataset']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/datasets/{datasetId}/versions/{version}/publish', {
+      params: { path: { datasetId, version } }, body: { reason }
+    }), 'Admin dataset publish request');
+  },
+  blockDataset(datasetId: string, version: string, reason: string): Promise<components['schemas']['AdminDataset']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/datasets/{datasetId}/versions/{version}/block', {
+      params: { path: { datasetId, version } }, body: { reason }
+    }), 'Admin dataset block request');
+  },
+  withdrawDataset(datasetId: string, version: string, reason: string): Promise<components['schemas']['AdminDataset']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/datasets/{datasetId}/versions/{version}/withdraw', {
+      params: { path: { datasetId, version } }, body: { reason }
+    }), 'Admin dataset withdraw request');
+  },
+  listTemplateReviews(): Promise<components['schemas']['TemplateReviewRecord'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/templates/reviews'), 'Admin template review list request');
+  },
+  approveTemplate(templateId: string, versionId: string): Promise<components['schemas']['TemplateReviewRecord']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/templates/{templateId}/versions/{versionId}/approve', {
+      params: { path: { templateId, versionId } }
+    }), 'Admin template approve request');
+  },
+  rejectTemplate(templateId: string, versionId: string, reason: string): Promise<components['schemas']['TemplateReviewRecord']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/templates/{templateId}/versions/{versionId}/reject', {
+      params: { path: { templateId, versionId } }, body: { reason }
+    }), 'Admin template reject request');
+  },
+  getTemplatePolicy(): Promise<components['schemas']['TemplatePolicy']> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/template-policy'), 'Admin template policy request');
+  },
+  createTemplatePolicy(request: components['schemas']['TemplatePolicyRequest']): Promise<components['schemas']['TemplatePolicy']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/template-policy', { body: request }), 'Create template policy request');
+  },
+  publishTemplatePolicy(versionNo: number): Promise<components['schemas']['TemplatePolicy']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/template-policy/versions/{versionNo}/publish', {
+      params: { path: { versionNo } }
+    }), 'Publish template policy request');
+  },
+  listTemplateTypes(): Promise<components['schemas']['TemplateType'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/template-types'), 'Admin template type list request');
+  },
+  createTemplateType(request: components['schemas']['TemplateTypeRequest']): Promise<components['schemas']['TemplateType']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/template-types', { body: request }), 'Create template type request');
+  },
+  updateTemplateType(typeId: string, request: components['schemas']['TemplateTypeRequest']): Promise<components['schemas']['TemplateType']> {
+    return readTypedResponse(helixApi.PATCH('/api/v1/admin/template-types/{typeId}', {
+      params: { path: { typeId } }, body: request
+    }), 'Update template type request');
+  },
+  disableTemplateType(typeId: string): Promise<components['schemas']['TemplateType']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/template-types/{typeId}/disable', {
+      params: { path: { typeId } }
+    }), 'Disable template type request');
+  },
+  listUsers(
+    query: {
+      q?: string;
+      status?: 'active' | 'disabled';
+      role?: 'ADMIN';
+      mfa?: 'enabled' | 'disabled';
+      cursor?: string;
+      pageSize?: number;
+    } = {}
+  ): Promise<components['schemas']['AdminUserPage']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/users', { params: { query } }),
+      'Admin user list request'
+    );
+  },
+  getUser(userId: string): Promise<components['schemas']['AdminUserDetail']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/users/{userId}', { params: { path: { userId } } }),
+      'Admin user detail request'
+    );
+  },
+  changeUserStatus(
+    userId: string,
+    request: components['schemas']['AdminUserStatusRequest']
+  ): Promise<components['schemas']['AdminUserDetail']> {
+    return readTypedResponse(
+      helixApi.PATCH('/api/v1/admin/users/{userId}/status', {
+        params: { path: { userId } },
+        body: request
+      }),
+      'Admin user status request'
+    );
+  },
+  revokeUserSessions(
+    userId: string,
+    reason: string
+  ): Promise<components['schemas']['AdminUserSessionRevokeResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/users/{userId}/sessions/revoke', {
+        params: { path: { userId } },
+        body: { reason }
+      }),
+      'Admin user session revoke request'
+    );
+  },
+  requestUserPasswordReset(
+    userId: string,
+    reason: string
+  ): Promise<components['schemas']['AdminActionAccepted']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/users/{userId}/password-reset', {
+        params: { path: { userId } },
+        body: { reason }
+      }),
+      'Admin user password reset request'
+    );
+  },
+  resetUserMfa(
+    userId: string,
+    reason: string
+  ): Promise<components['schemas']['AdminActionAccepted']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/users/{userId}/mfa-reset', {
+        params: { path: { userId } },
+        body: { reason }
+      }),
+      'Admin user MFA reset request'
+    );
+  },
+  getOverview(): Promise<components['schemas']['AdminOverview']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/overview'),
+      'Admin overview request'
+    );
+  },
+  getAlerts(): Promise<components['schemas']['AdminAlerts']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/alerts'),
+      'Admin alerts request'
+    );
+  },
+  getEntitlementQuality(): Promise<components['schemas']['AdminEntitlementQuality']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/entitlement-quality'),
+      'Admin entitlement quality request'
+    );
+  },
+  getBackupOverview(): Promise<components['schemas']['AdminBackupOverview']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/backups/overview'),
+      'Admin backup overview request'
+    );
+  },
+  getLifecycleOverview(): Promise<components['schemas']['AdminLifecycleOverview']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/lifecycle/overview'),
+      'Admin lifecycle overview request'
+    );
+  },
+  getAuditLogs(
+    query: { action?: string; resourceType?: string; cursor?: string; pageSize?: number } = {}
+  ): Promise<components['schemas']['AdminAuditLogPage']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/audit-logs', { params: { query } }),
+      'Admin audit logs request'
+    );
+  },
+  publishCategoryPolicy(
+    categoryId: string,
+    request: { policyVersionId: string; reason: string },
+    idempotencyKey: string
+  ): Promise<components['schemas']['CategoryPolicyPublication']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/categories/{categoryId}/policy-publications', {
+        params: { path: { categoryId }, header: { 'Idempotency-Key': idempotencyKey } },
+        body: request
+      }),
+      'Admin category policy publication request'
+    );
+  },
+  adjustPoints(
+    request: components['schemas']['PointsAdminAdjustmentRequest'],
+    idempotencyKey: string
+  ): Promise<components['schemas']['PointsAdminAdjustmentBatch']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/points/adjustments', {
+        params: { header: { 'Idempotency-Key': idempotencyKey } },
+        body: request
+      }),
+      'Admin points adjustment request'
+    );
+  },
+  getPointsPricing(): Promise<components['schemas']['AdminPointsPricingSummary'][]> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/points/pricing'),
+      'Admin points pricing list request'
+    );
+  },
+  getPointsPricingDetail(categoryId: string): Promise<components['schemas']['AdminPointsPricingSummary']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/points/pricing/{categoryId}', {
+        params: { path: { categoryId } }
+      }),
+      'Admin points pricing detail request'
+    );
+  },
+  createPointsPricingVersion(
+    categoryId: string,
+    request: components['schemas']['AdminPointsPricingRequest'],
+    idempotencyKey: string
+  ): Promise<components['schemas']['AdminPointsPricingVersion']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/points/pricing/{categoryId}/versions', {
+        params: { path: { categoryId }, header: { 'Idempotency-Key': idempotencyKey } },
+        body: request
+      }),
+      'Create admin points pricing version request'
+    );
+  },
+  publishPointsPricingVersion(
+    categoryId: string,
+    policyVersionId: string,
+    reason: string,
+    idempotencyKey: string
+  ): Promise<components['schemas']['CategoryPolicyPublication']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/points/pricing/{categoryId}/versions/{policyVersionId}/publish', {
+        params: { path: { categoryId, policyVersionId }, header: { 'Idempotency-Key': idempotencyKey } },
+        body: { reason }
+      }),
+      'Publish admin points pricing version request'
+    );
+  }
+};
+
+export default typedHealthClient;

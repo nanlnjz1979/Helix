@@ -1,0 +1,5 @@
+ALTER TABLE strategies
+    ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE strategy_versions
+    ADD COLUMN IF NOT EXISTS code TEXT NOT NULL DEFAULT '';

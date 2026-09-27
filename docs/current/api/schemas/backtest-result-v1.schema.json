@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helix.invalid/schemas/backtest-result-v1.schema.json",
+  "title": "Helix Backtest Result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runId", "status", "generatedAt", "request", "summary", "series", "warnings", "artifacts", "runtime"],
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "runId": {"type": "string", "minLength": 1},
+    "status": {"const": "succeeded"},
+    "generatedAt": {"type": "string", "format": "date-time"},
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["strategyId", "strategyName", "codeVersion", "codeHash", "parameters", "datasetId", "datasetVersion", "startDate", "endDate", "initialCapital", "currency", "timeZone"],
+      "properties": {
+        "strategyId": {"type": "string"}, "strategyName": {"type": "string"}, "codeVersion": {"type": "integer", "minimum": 1}, "codeHash": {"type": "string"}, "parameters": {"type": "object"}, "datasetId": {"type": "string"}, "datasetVersion": {"type": "string"}, "manifestHash": {"type": ["string", "null"]}, "adjustmentMode": {"type": ["string", "null"]}, "startDate": {"type": "string", "format": "date"}, "endDate": {"type": "string", "format": "date"}, "benchmark": {"type": ["string", "null"]}, "initialCapital": {"type": "number"}, "currency": {"type": "string", "minLength": 3}, "timeZone": {"type": "string"}
+      }
+    },
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["startValue", "endValue", "totalPnl", "totalReturn", "maxDrawdown", "tradeCount", "annualizationDays"],
+      "properties": {
+        "startValue": {"type": "number"}, "endValue": {"type": "number"}, "totalPnl": {"type": "number"}, "totalReturn": {"type": "number"}, "annualizedReturn": {"type": ["number", "null"]}, "benchmarkReturn": {"type": ["number", "null"]}, "excessReturn": {"type": ["number", "null"]}, "annualizedVolatility": {"type": ["number", "null"]}, "sharpeRatio": {"type": ["number", "null"]}, "sortinoRatio": {"type": ["number", "null"]}, "maxDrawdown": {"type": "number", "minimum": -1, "maximum": 0}, "maxDrawdownStartDate": {"type": ["string", "null"], "format": "date"}, "maxDrawdownEndDate": {"type": ["string", "null"], "format": "date"}, "calmarRatio": {"type": ["number", "null"]}, "winRate": {"type": ["number", "null"]}, "profitLossRatio": {"type": ["number", "null"]}, "tradeCount": {"type": "integer", "minimum": 0}, "turnover": {"type": ["number", "null"]}, "annualizationDays": {"type": "integer", "minimum": 1}, "riskFreeRate": {"type": ["number", "null"]}
+      }
+    },
+    "series": {
+      "type": "object", "additionalProperties": false, "required": ["equityCurve", "benchmarkCurve", "drawdownCurve"],
+      "properties": {
+        "equityCurve": {"type": "array", "items": {"$ref": "#/$defs/equityPoint"}},
+        "benchmarkCurve": {"type": "array", "items": {"$ref": "#/$defs/benchmarkPoint"}},
+        "drawdownCurve": {"type": "array", "items": {"$ref": "#/$defs/drawdownPoint"}}
+      }
+    },
+    "tradeSummary": {"type": ["object", "null"], "additionalProperties": false, "properties": {"total": {"type": "integer", "minimum": 0}, "page": {"type": "integer", "minimum": 1}, "pageSize": {"type": "integer", "minimum": 1, "maximum": 200}, "hasNext": {"type": "boolean"}}},
+    "warnings": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "severity": {"enum": ["info", "warning", "critical"]}}}},
+    "artifacts": {"type": "object", "additionalProperties": false, "properties": {"fullResult": {"$ref": "#/$defs/artifact"}, "log": {"$ref": "#/$defs/artifact"}, "report": {"$ref": "#/$defs/artifact"}}},
+    "runtime": {"type": "object", "additionalProperties": false, "required": ["sdkVersion", "workerImageDigest", "dataSetVersion"], "properties": {"sdkVersion": {"type": "string"}, "workerImageDigest": {"type": "string"}, "dataSetVersion": {"type": "string"}, "celeryTaskId": {"type": ["string", "null"]}, "queuedAt": {"type": ["string", "null"], "format": "date-time"}, "startedAt": {"type": ["string", "null"], "format": "date-time"}, "finishedAt": {"type": ["string", "null"], "format": "date-time"}, "queueDurationMs": {"type": ["integer", "null"], "minimum": 0}, "durationMs": {"type": ["integer", "null"], "minimum": 0}, "verificationStatus": {"enum": ["verified", "verification_pending", "verification_failed", "legacy_unverified"]}}}
+  },
+  "$defs": {
+    "equityPoint": {"type": "object", "additionalProperties": false, "required": ["date", "normalizedValue", "marketValue", "dailyReturn", "cash", "positionValue"], "properties": {"date": {"type": "string", "format": "date"}, "normalizedValue": {"type": "number", "minimum": 0}, "marketValue": {"type": "number"}, "dailyReturn": {"type": "number"}, "cash": {"type": "number"}, "positionValue": {"type": "number"}}},
+    "benchmarkPoint": {"type": "object", "additionalProperties": false, "required": ["date", "normalizedValue", "dailyReturn"], "properties": {"date": {"type": "string", "format": "date"}, "normalizedValue": {"type": "number", "minimum": 0}, "dailyReturn": {"type": "number"}}},
+    "drawdownPoint": {"type": "object", "additionalProperties": false, "required": ["date", "drawdown"], "properties": {"date": {"type": "string", "format": "date"}, "drawdown": {"type": "number", "minimum": -1, "maximum": 0}}},
+    "artifact": {"type": "object", "additionalProperties": false, "required": ["available"], "properties": {"available": {"type": "boolean"}, "downloadUrl": {"type": ["string", "null"], "format": "uri-reference"}, "sha256": {"type": ["string", "null"]}, "sizeBytes": {"type": ["integer", "null"], "minimum": 0}, "status": {"enum": ["available", "generating", "failed", "expired", "revoked"]}}}
+  }
+}

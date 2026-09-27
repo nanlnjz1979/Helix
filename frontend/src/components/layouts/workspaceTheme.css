@@ -1,0 +1,26 @@
+.helix-workspace.workspace-theme-dark{background:#0b1114;color:#edf5f3}
+.workspace-theme-dark .helix-sidebar{background:#0e171a;border-color:#26353a}
+.workspace-theme-dark .workspace-logo{border-color:#26353a}
+.workspace-theme-dark .workspace-logo b{color:#edf5f3}
+.workspace-theme-dark .workspace-logo small,.workspace-theme-dark .nav-section{color:#687c80}
+.workspace-theme-dark .workspace-nav button{color:#9aacae}
+.workspace-theme-dark .workspace-nav button.active{background:rgba(125,227,193,.12);border-left-color:#7de3c1;color:#7de3c1}
+.workspace-theme-dark .credit-summary{background:#111a1e;border-color:#26353a}
+.workspace-theme-dark .credit-summary small,.workspace-theme-dark .credit-summary i{color:#9aacae}
+.workspace-theme-dark .credit-summary b,.workspace-theme-dark .credit-summary strong{color:#7de3c1}
+.workspace-theme-dark .credit-summary strong:nth-of-type(2){color:#edf5f3}
+.workspace-theme-dark .collapse-toggle{background:#111a1e;border-color:#26353a;color:#9aacae}
+.workspace-theme-dark .workspace-topbar{background:#111a1e;border-color:#26353a}
+.workspace-theme-dark .breadcrumb span,.workspace-theme-dark .breadcrumb b{color:#687c80}
+.workspace-theme-dark .breadcrumb strong{color:#edf5f3}
+.workspace-theme-dark .workspace-search{background:#0e171a;border-color:#26353a;color:#687c80}
+.workspace-theme-dark .workspace-search kbd{background:#202e33}
+.workspace-theme-dark .notification-button,.workspace-theme-dark .help-button{color:#9aacae}
+.workspace-theme-dark .help-button{background:#202e33}
+.workspace-theme-dark .user-button{border-color:#26353a;color:#9aacae}
+.workspace-theme-dark .user-button small{color:#edf5f3}
+.workspace-theme-dark .user-button i{color:#9aacae}
+.workspace-theme-dark .notification-popover{background:#111a1e;border-color:#26353a}
+.workspace-theme-dark .notification-item{background:#111a1e;color:#edf5f3}
+.workspace-theme-dark .notification-item small{color:#9aacae}
+.workspace-theme-dark .notification-popover p,.workspace-theme-dark .notification-popover li{border-color:#26353a}

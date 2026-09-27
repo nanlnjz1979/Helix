@@ -113,11 +113,13 @@ const Backtest = () => {
       setLoadingStrategies(true);
       try {
         const res = await api.get('/strategies');
-        const list = Array.isArray(res.data) ? res.data : (res.data?.strategies || []);
+        const list = Array.isArray(res.data?.items)
+          ? res.data.items
+          : (Array.isArray(res.data) ? res.data : (res.data?.strategies || []));
         setStrategiesData(list);
       } catch (err) {
         console.error('加载策略列表失败:', err);
-        message.error(`加载策略失败: ${err?.response?.data?.message || err.message}`);
+        if (err?.response?.status !== 404) message.error(`加载策略失败: ${err?.response?.data?.message || err.message}`);
         // 回退到store的策略（如果存在）
         setStrategiesData(strategiesFromStore || []);
       } finally {
@@ -163,7 +165,7 @@ const Backtest = () => {
       const data = res?.data || null;
       if (data && data.jobId) {
         const jobId = data.jobId;
-        const es = new EventSource(`http://localhost:5000/api/backtest/stream/${jobId}`);
+        const es = new EventSource(`/api/v1/backtests/${jobId}/events`);
         es.addEventListener('progress', (e) => {
           try {
             const payload = JSON.parse(e.data);

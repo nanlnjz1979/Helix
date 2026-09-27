@@ -1,0 +1,214 @@
+package com.helix.quant.backtest;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.strategy.PageInfo;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.Map;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import java.util.Objects;
+
+@Repository
+public class JdbcBacktestRunRepository implements BacktestRunRepository {
+    private final JdbcOperations jdbc;
+    private final ObjectMapper objectMapper;
+
+    public JdbcBacktestRunRepository(JdbcOperations jdbc, ObjectMapper objectMapper) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public BacktestRunPage findPage(String ownerId, String status, String cursor, int pageSize) {
+        Cursor decoded = cursor == null ? null : Cursor.decode(cursor);
+        StringBuilder sql = new StringBuilder(
+                "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
+                        + "idempotency_key, request_json, created_at, quoted_points, held_points, "
+                        + "pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code "
+                        + "FROM backtest_runs WHERE owner_id = ?");
+        List<Object> args = new ArrayList<>(List.of(ownerId));
+        if (status != null) {
+            sql.append(" AND status = ?");
+            args.add(status);
+        }
+        if (decoded != null) {
+            sql.append(" AND (created_at, run_id) < (?, ?)");
+            args.add(decoded.createdAt());
+            args.add(decoded.runId());
+        }
+        sql.append(" ORDER BY created_at DESC, run_id DESC LIMIT ?");
+        args.add(pageSize + 1);
+
+        List<BacktestRunSnapshot> rows = jdbc.query(sql.toString(), this::mapOne, args.toArray());
+        boolean hasNext = rows.size() > pageSize;
+        List<BacktestRunSnapshot> selected = hasNext ? rows.subList(0, pageSize) : rows;
+        List<BacktestRunResponse> items = selected.stream().map(BacktestRunResponse::from).toList();
+        String nextCursor = hasNext ? Cursor.encode(selected.get(selected.size() - 1)) : null;
+        return new BacktestRunPage(items, new PageInfo(nextCursor, hasNext, pageSize, items.size()));
+    }
+
+    @Override
+    public Optional<BacktestRunSnapshot> findById(String runId) {
+        return jdbc.query(
+                "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
+                        + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code FROM backtest_runs WHERE run_id = ?",
+                this::mapOne, runId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<BacktestRunSnapshot> findByIdempotencyKey(String ownerId, String idempotencyKey) {
+        return jdbc.query(
+                "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
+                        + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code FROM backtest_runs "
+                        + "WHERE owner_id = ? AND idempotency_key = ?",
+                this::mapOne, ownerId, idempotencyKey).stream().findFirst();
+    }
+
+    @Override
+    public Optional<BacktestRunSnapshot> findByIdForOwner(String runId, String ownerId) {
+        return jdbc.query(
+                "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
+                        + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code FROM backtest_runs "
+                        + "WHERE run_id = ? AND owner_id = ?",
+                this::mapOne, runId, ownerId).stream().findFirst();
+    }
+
+    @Override
+    public BacktestRunSnapshot insert(BacktestRunSnapshot snapshot) {
+        try {
+            jdbc.update(
+                    "INSERT INTO backtest_runs "
+                            + "(run_id, owner_id, strategy_version_id, status, progress, current_stage, "
+                            + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?)",
+                    snapshot.runId(), snapshot.ownerId(), snapshot.strategyVersionId(),
+                    snapshot.status().name().toLowerCase(), snapshot.progress(), snapshot.currentStage(),
+                    snapshot.idempotencyKey(), writeJson(snapshot.requestSnapshot()), snapshot.createdAt(),
+                    snapshot.quotedPoints(), snapshot.heldPoints(), snapshot.pricingPolicyVersion(), snapshot.quoteExpiresAt(),
+                    snapshot.parentRunId(), snapshot.retryNo());
+            return snapshot;
+        } catch (org.springframework.dao.DuplicateKeyException exception) {
+            throw new DuplicateKeyException("回测幂等键已存在", exception);
+        }
+    }
+
+    @Override
+    public void recordErrorCode(String runId, String errorCode) {
+        jdbc.update("UPDATE backtest_runs SET error_code = ? WHERE run_id = ?", errorCode, runId);
+    }
+
+    @Override
+    public void updateStatus(String runId, BacktestRunStatus status, int progress, String currentStage) {
+        jdbc.update("UPDATE backtest_runs SET status = ?, progress = ?, current_stage = ? WHERE run_id = ?",
+                status.name().toLowerCase(), progress, currentStage, runId);
+    }
+
+    @Override
+    public boolean markSubmissionFailed(String runId) {
+        return jdbc.update("UPDATE backtest_runs SET status = 'failed', progress = 100, current_stage = 'submission_failed' "
+                        + "WHERE run_id = ? AND status IN ('created', 'submitting', 'cancelling')", runId) == 1;
+    }
+
+    @Override
+    public void noteActiveStage(String runId, String stage) {
+        jdbc.update("UPDATE backtest_runs SET current_stage = ? WHERE run_id = ? AND status IN ('created', 'submitting')",
+                stage, runId);
+    }
+
+    @Override
+    public void markQueued(String runId, ExecutionGatewaySubmission submission) {
+        int updated = jdbc.update("UPDATE backtest_runs SET status = CASE WHEN status IN ('created', 'submitting') "
+                        + "THEN 'queued' ELSE status END, current_stage = CASE WHEN status IN ('created', 'submitting') "
+                        + "THEN 'queued' ELSE 'cancellation_requested' END, "
+                        + "gateway_request_id = ?, celery_task_id = ?, queue_name = ?, queued_at = CURRENT_TIMESTAMP "
+                        + "WHERE run_id = ? AND status IN ('created', 'submitting', 'cancelling')",
+                submission.gatewayRequestId(), submission.celeryTaskId(), submission.queueName(), runId);
+        if (updated != 1) {
+            List<RunCorrelation> existing = jdbc.query(
+                    "SELECT status, gateway_request_id, celery_task_id FROM backtest_runs WHERE run_id = ?",
+                    (rs, rowNum) -> new RunCorrelation(rs.getString("status"),
+                            rs.getString("gateway_request_id"), rs.getString("celery_task_id")), runId);
+            if (existing.stream().anyMatch(value -> ("queued".equals(value.status()) || "cancelling".equals(value.status()))
+                    && Objects.equals(value.gatewayRequestId(), submission.gatewayRequestId())
+                    && Objects.equals(value.celeryTaskId(), submission.celeryTaskId()))) return;
+            throw new IllegalStateException("回测无法进入 queued 状态: " + runId);
+        }
+    }
+
+    @Override
+    public boolean markCancelling(String runId, String ownerId) {
+        return jdbc.update("UPDATE backtest_runs SET status = 'cancelling', current_stage = 'cancellation_requested' "
+                + "WHERE run_id = ? AND owner_id = ? AND status IN ('created', 'submitting', 'queued', 'running', 'persisting')",
+                runId, ownerId) == 1;
+    }
+
+    @Override
+    public boolean markCancelled(String runId) {
+        return jdbc.update("UPDATE backtest_runs SET status = 'cancelled', progress = 100, current_stage = 'cancelled' "
+                + "WHERE run_id = ? AND status = 'cancelling'", runId) == 1;
+    }
+
+    @Override
+    public Optional<String> findCeleryTaskId(String runId) {
+        return jdbc.query("SELECT celery_task_id FROM backtest_runs WHERE run_id = ? AND celery_task_id IS NOT NULL",
+                (rs, rowNum) -> rs.getString("celery_task_id"), runId).stream().findFirst();
+    }
+
+    private record RunCorrelation(String status, String gatewayRequestId, String celeryTaskId) { }
+
+    private BacktestRunSnapshot mapOne(ResultSet rs, int rowNum) throws SQLException {
+        return new BacktestRunSnapshot(
+                rs.getString("run_id"), rs.getString("owner_id"), rs.getString("strategy_version_id"),
+                BacktestRunStatus.valueOf(rs.getString("status").toUpperCase()), rs.getInt("progress"),
+                rs.getString("current_stage"), rs.getString("idempotency_key"),
+                readJson(rs.getString("request_json")), rs.getObject("created_at", OffsetDateTime.class),
+                rs.getBigDecimal("quoted_points"), rs.getBigDecimal("held_points"),
+                rs.getInt("pricing_policy_version"), rs.getObject("quote_expires_at", OffsetDateTime.class),
+                rs.getString("parent_run_id"), rs.getInt("retry_no"), rs.getString("error_code"));
+    }
+
+    private String writeJson(Map<String, Object> value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new BacktestValidationException("回测请求快照无法序列化");
+        }
+    }
+
+    private Map<String, Object> readJson(String value) {
+        try {
+            return objectMapper.readValue(value, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("回测请求快照损坏", exception);
+        }
+    }
+
+    private record Cursor(OffsetDateTime createdAt, String runId) {
+        static String encode(BacktestRunSnapshot item) {
+            String value = item.createdAt() + "|" + item.runId();
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(value.getBytes(StandardCharsets.UTF_8));
+        }
+
+        static Cursor decode(String value) {
+            try {
+                String decoded = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8);
+                int split = decoded.indexOf('|');
+                if (split <= 0 || split == decoded.length() - 1) throw new IllegalArgumentException();
+                return new Cursor(OffsetDateTime.parse(decoded.substring(0, split)), decoded.substring(split + 1));
+            } catch (RuntimeException exception) {
+                throw new BacktestValidationException("回测列表分页 cursor 不合法");
+            }
+        }
+    }
+}

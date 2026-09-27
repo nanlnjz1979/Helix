@@ -100,6 +100,27 @@ class AdminDatasetServiceTest {
     }
 
     @Test
+    void registrationRejectsClickHouseManifestWithoutCoverageRange() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(clickHouseManifest(Map.of(
+                "none", "stock_daily_v1",
+                "qfq", "stock_daily_qfq_v1",
+                "hfq", "stock_daily_hfq_v1")));
+        manifest.remove("coverage");
+
+        assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
+                "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new com.fasterxml.jackson.databind.ObjectMapper()), "none",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2026-08-11"), "ready",
+                "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                "available", null, null, true, "v1", manifest, Map.of(),
+                LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"), Map.of(),
+                "immutable_table"), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("coverage");
+    }
+
+    @Test
     void lifecycleMutationRequiresAReason() {
         AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
         AdminDatasetService service = new AdminDatasetService(repository);
@@ -120,10 +141,10 @@ class AdminDatasetServiceTest {
 
         assertThatThrownBy(() -> service.register(new DatasetAdminRequest(
                 "cn-stock-daily", "2026-08-11", "sha256:wrong", "none",
-                LocalDate.parse("2020-01-01"), LocalDate.parse("2026-08-06"), "ready",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2026-08-11"), "ready",
                 "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
                 "available", null, null, true, "v1", manifest, Map.of(),
-                LocalDate.parse("2026-08-06"), LocalDate.parse("2026-08-06"), Map.of()), "admin"))
+                LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"), Map.of()), "admin"))
                 .isInstanceOf(AdminDatasetValidationException.class)
                 .hasMessageContaining("manifest hash");
     }
@@ -134,6 +155,7 @@ class AdminDatasetServiceTest {
                 "releaseVersion", "2026-08-11",
                 "sourceType", "clickhouse",
                 "storageMode", "immutable_table",
+                "coverage", Map.of("start", "2024-01-01", "end", "2026-08-11"),
                 "components", Map.of("daily", Map.of("tables", tables)));
     }
 }

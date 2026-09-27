@@ -9,7 +9,7 @@
 提供两套可在浏览器中点击的主工作台原型，用于比较 Helix 的信息层级、视觉密度和研究工作流：
 
 1. Quant Terminal：面向高频研究和长时间盯盘的深色专业工作台。
-2. Research Canvas：面向研究员与策略使用者的浅色研究工作台，作为默认推荐方向。
+2. Research Canvas：面向研究员与一般用户的浅色研究工作台，作为默认推荐方向。
 
 原型使用模拟数据，不连接 Java API、PostgreSQL、Redis、QWeSDK 或真实用户会话。原型确认后，才进入现有 React 页面改造。
 

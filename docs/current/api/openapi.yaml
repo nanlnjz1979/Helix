@@ -1,0 +1,2764 @@
+openapi: 3.1.0
+info:
+  title: Helix Quant API
+  version: 0.2.0-draft
+  description: |
+    Helix 对外 API 的目标契约基线。领域接口仍需 Java 实现和契约测试；
+    OpenAPI 是唯一对外 REST 契约来源。内部 Gateway/Worker 协议不在此文件暴露。
+servers:
+  - url: https://api.example.invalid
+    description: Production placeholder
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: System
+  - name: Authentication
+  - name: Strategies
+  - name: Templates
+  - name: Backtests
+  - name: MarketData
+  - name: Entitlements
+  - name: Notifications
+  - name: Admin
+paths:
+  /health/live:
+    get:
+      tags: [System]
+      operationId: getLiveness
+      summary: Process liveness check
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /health/ready:
+    get:
+      tags: [System]
+      operationId: getReadiness
+      summary: Dependency readiness check
+      responses:
+        '200':
+          description: Service dependencies are ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: A required dependency is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Password login with short-lived access token and rotating refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '202':
+          description: Password verified; an MFA or forced password-change challenge is required
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/MfaChallengeResponse'
+                  - $ref: '#/components/schemas/PasswordChangeRequiredResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationError'
+  /api/v1/auth/mfa/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyMfaChallenge
+      summary: Verify a login MFA challenge and issue a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaChallengeVerifyRequest'
+      responses:
+        '200':
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          description: MFA challenge authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      operationId: refreshSession
+      summary: Rotate refresh token and issue a new session pair
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Rotated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          $ref: '#/components/responses/AuthenticationError'
+  /api/v1/auth/register:
+    post:
+      tags: [Authentication]
+      operationId: register
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterRequest'}}}}
+      responses:
+        '201':
+          description: Account created or awaiting email verification
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthSessionResponse'
+                  - $ref: '#/components/schemas/EmailVerificationRequiredResponse'
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/auth/email/verification-request:
+    post:
+      tags: [Authentication]
+      operationId: requestEmailVerification
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetRequest'}}}}
+      responses:
+        '202': {description: Request accepted without revealing account existence}
+  /api/v1/auth/email/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyEmail
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EmailVerificationRequest'}}}}
+      responses:
+        '204': {description: Email verified}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/auth/password/reset-request:
+    post:
+      tags: [Authentication]
+      operationId: requestPasswordReset
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetRequest'}}}}
+      responses:
+        '202': {description: Request accepted without revealing account existence}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/auth/password/reset:
+    post:
+      tags: [Authentication]
+      operationId: resetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetCompletionRequest'
+      responses:
+        '204': {description: Password reset completed; no session is created}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/auth/password/change:
+    post:
+      tags: [Authentication]
+      operationId: changePasswordAfterChallenge
+      summary: Change a bootstrap password before issuing a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '200':
+          description: Password changed and a session issued, or MFA challenge returned
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthSessionResponse'
+                  - $ref: '#/components/schemas/MfaChallengeResponse'
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/auth/wechat/mini-program:
+    post:
+      tags: [Authentication]
+      operationId: loginWithWechatMiniProgram
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WechatLoginRequest'}}}}
+      responses:
+        '200': {description: Login or binding step, content: {application/json: {schema: {$ref: '#/components/schemas/AuthSessionResponse'}}}}
+        '202': {description: Binding required}
+  /api/v1/me:
+    get:
+      tags: [Authentication]
+      operationId: getCurrentUser
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Current user, content: {application/json: {schema: {$ref: '#/components/schemas/CurrentUser'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/me/security:
+    get:
+      tags: [Authentication]
+      operationId: getSecurityOverview
+      summary: Read the authenticated user's security overview
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Owner-scoped MFA, session and device metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SecurityOverview'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/me/mfa/setup:
+    post:
+      tags: [Authentication]
+      operationId: setupMfa
+      security: [{bearerAuth: []}]
+      responses:
+        '201':
+          description: Pending MFA setup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaSetupResponse'
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '409':
+          description: MFA is already enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/me/mfa/confirm:
+    post:
+      tags: [Authentication]
+      operationId: confirmMfa
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaCodeRequest'
+      responses:
+        '200':
+          description: MFA enabled; recovery codes are returned once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaEnabledResponse'
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '422':
+          description: Invalid MFA setup code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/me/mfa:
+    delete:
+      tags: [Authentication]
+      operationId: disableMfa
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaCodeRequest'
+      responses:
+        '204': {description: MFA disabled and refresh sessions revoked}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '422':
+          description: Invalid MFA factor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/backtests/quote:
+    post:
+      tags: [Backtests]
+      operationId: quoteBacktest
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateBacktestRequest'}}}}
+      responses:
+        '200': {description: Server-side points quote, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestQuote'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/backtests/{runId}/billing:
+    get:
+      tags: [Backtests]
+      operationId: getBacktestBilling
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Terminal points settlement, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestBilling'}}}}
+        '202': {description: Settlement pending, content: {application/json: {schema: {type: object, required: [runId, status], properties: {runId: {type: string}, status: {type: string, enum: [pending]}}}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/backtests/{runId}/retry:
+    post:
+      tags: [Backtests]
+      operationId: retryBacktest
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}, {name: Idempotency-Key, in: header, required: true, schema: {type: string}}]
+      responses:
+        '202': {description: New run created from old snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestAccepted'}}}}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/backtests/{runId}/positions:
+    get:
+      tags: [Backtests]
+      operationId: getBacktestPositions
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}, {name: date, in: query, schema: {type: string, format: date}}]
+      responses:
+        '200': {description: Position snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/PositionSnapshot'}}}}
+  /api/v1/backtests/{runId}/logs:
+    get:
+      tags: [Backtests]
+      operationId: listBacktestLogs
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}, {'$ref': '#/components/parameters/Cursor'}, {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}]
+      responses:
+        '200': {description: Structured log page, content: {application/json: {schema: {$ref: '#/components/schemas/PageLog'}}}}
+  /api/v1/backtest-comparisons:
+    post:
+      tags: [Backtests]
+      operationId: compareBacktests
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CompareBacktestsRequest'}}}}
+      responses:
+        '200': {description: Comparable result summaries, content: {application/json: {schema: {$ref: '#/components/schemas/Comparison'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/backtests/{runId}/report:
+    post:
+      tags: [Backtests]
+      operationId: generateBacktestReport
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Idempotently generated HTML report, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestReport'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    get:
+      tags: [Backtests]
+      operationId: getBacktestReport
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Generated report, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestReport'}}}}
+        '202': {description: Report is not ready, content: {application/json: {schema: {type: object, required: [runId, status], properties: {runId: {type: string}, status: {type: string, enum: [generating]}}}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/backtests/{runId}/quality:
+    get:
+      tags: [Backtests]
+      operationId: getBacktestQuality
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Structured quality report and data quality alerts, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestQualityReport'}}}}
+        '202': {description: Quality report is not ready, content: {application/json: {schema: {type: object, required: [runId, status], properties: {runId: {type: string}, status: {type: string, enum: [persisting]}}}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/notifications/{notificationId}/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      security: [{bearerAuth: []}]
+      parameters: [{name: notificationId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '204': {description: Marked read}
+  /api/v1/sessions:
+    get:
+      tags: [Authentication]
+      operationId: listSessions
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Active owner-scoped sessions, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SessionSummary'}}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+    delete:
+      tags: [Authentication]
+      operationId: revokeAllSessions
+      summary: Revoke all refresh sessions for the authenticated user
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: All refresh sessions revoked; the current short-lived access token expires naturally}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/sessions/{sessionId}:
+    delete:
+      tags: [Authentication]
+      operationId: revokeSession
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '204': {description: Session revoked}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/privacy/export:
+    post:
+      tags: [Authentication]
+      operationId: requestPrivacyExport
+      summary: Create a short-lived one-time identity and security metadata export
+      security: [{bearerAuth: []}]
+      responses:
+        '202':
+          description: Export is ready for one-time download
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyExportResponse'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/privacy/export/{exportId}:
+    get:
+      tags: [Authentication]
+      operationId: downloadPrivacyExport
+      summary: Download and consume an owner-scoped privacy export
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: exportId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: One-time JSON export attachment, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/devices:
+    get:
+      tags: [Authentication]
+      operationId: listDevices
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Active devices, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RegisteredDevice'}}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+    post:
+      tags: [Authentication]
+      operationId: registerDevice
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DeviceRegistrationRequest'}}}}
+      responses:
+        '201': {description: Device registered, content: {application/json: {schema: {$ref: '#/components/schemas/RegisteredDevice'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/devices/{deviceId}:
+    delete:
+      tags: [Authentication]
+      operationId: revokeDevice
+      security: [{bearerAuth: []}]
+      parameters: [{name: deviceId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '204': {description: Device revoked}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/accounts:
+    get:
+      tags: [Backtests]
+      operationId: listSimulatorAccounts
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Simulator accounts, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAccountList'}}}}
+  /api/v1/strategies:
+    get:
+      tags: [Strategies]
+      operationId: listStrategies
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
+      responses:
+        '200': {description: Strategy page, content: {application/json: {schema: {$ref: '#/components/schemas/PageStrategy'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+    post:
+      tags: [Strategies]
+      operationId: createStrategy
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateStrategyRequest'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCreated'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/strategies/{strategyId}/versions:
+    get:
+      tags: [Strategies]
+      operationId: listStrategyVersions
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/StrategyId'}]
+      responses:
+        '200': {description: Version list, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyVersionList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/strategies/{strategyId}/compile:
+    post:
+      tags: [Strategies]
+      operationId: compileStrategy
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/StrategyId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCompileRequest'}}}}
+      responses:
+        '200': {description: Compile diagnostics for unsaved strategy source, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCompileResult'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/strategies/{strategyId}:
+    get:
+      tags: [Strategies]
+      operationId: getStrategy
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/StrategyId'}]
+      responses:
+        '200': {description: Current strategy and source version, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyDetail'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    patch:
+      tags: [Strategies]
+      operationId: updateStrategy
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/StrategyId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateStrategyRequest'}}}}
+      responses:
+        '200': {description: New immutable strategy version, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyUpdated'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/templates:
+    get:
+      tags: [Templates]
+      operationId: listTemplates
+      parameters: [{name: q, in: query, schema: {type: string}}, {name: riskLevel, in: query, schema: {type: string}}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
+      responses:
+        '200': {description: Public template page, content: {application/json: {schema: {$ref: '#/components/schemas/PageTemplate'}}}}
+  /api/v1/template-types:
+    get:
+      tags: [Templates]
+      operationId: listTemplateTypes
+      responses:
+        '200': {description: Active template types, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateType'}}}}}
+  /api/v1/templates/{templateId}:
+    get:
+      tags: [Templates]
+      operationId: getTemplate
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}]
+      responses:
+        '200': {description: Template, content: {application/json: {schema: {$ref: '#/components/schemas/Template'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/templates/{templateId}/clone:
+    post:
+      tags: [Templates]
+      operationId: cloneTemplate
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}]
+      responses:
+        '201': {description: Strategy created from template, content: {application/json: {schema: {$ref: '#/components/schemas/Strategy'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/templates/{templateId}/versions/{versionId}:
+    get:
+      tags: [Templates]
+      operationId: getTemplateVersion
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      responses:
+        '200': {description: Published template version, content: {application/json: {schema: {$ref: '#/components/schemas/Template'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/templates/{templateId}/versions/{versionId}/clone:
+    post:
+      tags: [Templates]
+      operationId: cloneTemplateVersion
+      security: [{bearerAuth: []}]
+      parameters:
+        - {'$ref': '#/components/parameters/TemplateId'}
+        - {'$ref': '#/components/parameters/TemplateVersionId'}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 200}}
+      responses:
+        '201': {description: Strategy created from template version, content: {application/json: {schema: {$ref: '#/components/schemas/Strategy'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/my/templates:
+    get:
+      tags: [Templates]
+      operationId: listMyTemplates
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Own template versions, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+    post:
+      tags: [Templates]
+      operationId: createMyTemplate
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionRequest'}}}}
+      responses:
+        '201': {description: Draft template, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/my/templates/{templateId}/versions:
+    post:
+      tags: [Templates]
+      operationId: createMyTemplateVersion
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionRequest'}}}}
+      responses:
+        '201': {description: Draft template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}
+  /api/v1/my/templates/{templateId}/versions/{versionId}/submit-review:
+    post:
+      tags: [Templates]
+      operationId: submitMyTemplateReview
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      responses:
+        '200': {description: Reviewing template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}
+        '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/admin/templates/reviews:
+    get:
+      tags: [AdminTemplates]
+      operationId: listAdminTemplateReviews
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Pending template reviews, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/templates/{templateId}/versions/{versionId}/approve:
+    post:
+      tags: [AdminTemplates]
+      operationId: approveAdminTemplate
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      responses:
+        '200': {description: Published template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/admin/templates/{templateId}/versions/{versionId}/reject:
+    post:
+      tags: [AdminTemplates]
+      operationId: rejectAdminTemplate
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReviewDecisionRequest'}}}}
+      responses:
+        '200': {description: Rejected template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}
+  /api/v1/admin/template-policy:
+    get:
+      tags: [AdminTemplates]
+      operationId: getAdminTemplatePolicy
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Current template policy, content: {application/json: {schema: {$ref: '#/components/schemas/TemplatePolicy'}}}}
+    post:
+      tags: [AdminTemplates]
+      operationId: createAdminTemplatePolicy
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplatePolicyRequest'}}}}
+      responses:
+        '201': {description: Draft template policy, content: {application/json: {schema: {$ref: '#/components/schemas/TemplatePolicy'}}}}
+  /api/v1/admin/template-policy/versions/{versionNo}/publish:
+    post:
+      tags: [AdminTemplates]
+      operationId: publishAdminTemplatePolicy
+      security: [{bearerAuth: []}]
+      parameters: [{name: versionNo, in: path, required: true, schema: {type: integer, minimum: 1}}]
+      responses:
+        '200': {description: Published template policy, content: {application/json: {schema: {$ref: '#/components/schemas/TemplatePolicy'}}}}
+  /api/v1/admin/template-types:
+    get:
+      tags: [AdminTemplates]
+      operationId: listAdminTemplateTypes
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Template types, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateType'}}}}}
+    post:
+      tags: [AdminTemplates]
+      operationId: createAdminTemplateType
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateTypeRequest'}}}}
+      responses:
+        '201': {description: Template type, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateType'}}}}
+  /api/v1/admin/template-types/{typeId}:
+    patch:
+      tags: [AdminTemplates]
+      operationId: updateAdminTemplateType
+      security: [{bearerAuth: []}]
+      parameters: [{name: typeId, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateTypeRequest'}}}}
+      responses:
+        '200': {description: Updated template type, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateType'}}}}
+  /api/v1/admin/template-types/{typeId}/disable:
+    post:
+      tags: [AdminTemplates]
+      operationId: disableAdminTemplateType
+      security: [{bearerAuth: []}]
+      parameters: [{name: typeId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Disabled template type, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateType'}}}}
+  /api/v1/backtests:
+    get:
+      tags: [Backtests]
+      operationId: listBacktests
+      security: [{bearerAuth: []}]
+      parameters: [{name: status, in: query, schema: {type: string}}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
+      responses:
+        '200': {description: Backtest page, content: {application/json: {schema: {$ref: '#/components/schemas/PageBacktest'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+    post:
+      tags: [Backtests]
+      operationId: createBacktest
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 200}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateBacktestRequest'}}}}
+      responses:
+        '202': {description: Accepted, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestAccepted'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/backtests/{runId}:
+    get:
+      tags: [Backtests]
+      operationId: getBacktest
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Backtest status, content: {application/json: {schema: {$ref: '#/components/schemas/Backtest'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/backtests/{runId}/result:
+    get:
+      tags: [Backtests]
+      operationId: getBacktestResult
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Versioned result, content: {application/json: {schema: {$ref: './schemas/backtest-result-v1.schema.json'}}}}
+        '202': {description: Result not ready, content: {application/json: {schema: {$ref: '#/components/schemas/Backtest'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/backtests/{runId}/events:
+    get:
+      tags: [Backtests]
+      operationId: streamBacktestEvents
+      summary: Stream resumable backtest events
+      description: >-
+        Web-only text/event-stream. The first frame is `event: snapshot` without
+        an event id; subsequent frames use the persisted sequence as the SSE id.
+        Clients reconnect with the last received id in `Last-Event-ID`. Access
+        tokens and the local development identity are request headers, never URL
+        query parameters. A connection error must not change the Run status.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {'$ref': '#/components/parameters/RunId'}
+        - {name: Last-Event-ID, in: header, description: Last persisted event sequence received by the client, schema: {type: string, pattern: '^[0-9]+$'}}
+      responses:
+        '200': {description: Resumable SSE event stream, content: {text/event-stream: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /internal/v1/backtests/{runId}/events:
+    post:
+      tags: [Backtests]
+      operationId: acceptInternalBacktestEvent
+      summary: 接收执行网关回测事件
+      description: 内部接口；生产环境必须叠加 mTLS、HMAC、时间戳、请求 ID 和 payload SHA-256 校验，不得暴露公网。
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BacktestEvent'}
+      responses:
+        '202': {description: 事件已接收或已幂等确认, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestEventAcceptance'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /internal/v1/backtests/{runId}/result:
+    post:
+      tags: [Backtests]
+      operationId: acceptInternalBacktestResult
+      summary: 接收执行网关结果摘要
+      description: 内部接口；结果仅允许 schema 1.0，payload checksum 校验通过后幂等持久化。
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestResultCallback'}}}}
+      responses:
+        '202': {description: 结果已接收或已幂等确认, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestResultAcceptance'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/backtests/{runId}/cancel:
+    post:
+      tags: [Backtests]
+      operationId: cancelBacktest
+      summary: Request cooperative cancellation of a backtest
+      description: 只记录取消意图并推进到 cancelling；Worker/Gateway 确认后才会进入 cancelled。重复取消幂等，终态再次取消返回 409。
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '202': {description: Cancellation accepted, content: {application/json: {schema: {$ref: '#/components/schemas/Backtest'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/backtests/{runId}/usage:
+    get:
+      tags: [Backtests]
+      operationId: getBacktestResourceUsage
+      summary: Get worker resource usage for a backtest
+      description: 资源用量由 Worker 结果或终态事件上报；尚未上报时仍返回 200，字段为 null。
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      responses:
+        '200': {description: Worker resource usage, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestResourceUsage'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/backtests/{runId}/trades:
+    get:
+      tags: [Backtests]
+      operationId: listBacktestTrades
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}, {name: symbol, in: query, schema: {type: string}}, {name: side, in: query, schema: {enum: [buy, sell]}}]
+      responses:
+        '200': {description: Trade page, content: {application/json: {schema: {$ref: '#/components/schemas/PageTrade'}}}}
+  /api/v1/datasets:
+    get:
+      tags: [MarketData]
+      operationId: listDatasets
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Authorized datasets, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetList'}}}}
+  /api/v1/datasets/{datasetId}/versions/{version}/quality:
+    get:
+      tags: [MarketData]
+      operationId: getDatasetQuality
+      security: [{bearerAuth: []}]
+      parameters: [{name: datasetId, in: path, required: true, schema: {type: string}}, {name: version, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Dataset quality, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetQuality'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/datasets:
+    get:
+      tags: [AdminMarketData]
+      operationId: listAdminDatasets
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Dataset catalog, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDatasetPage'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+    post:
+      tags: [AdminMarketData]
+      operationId: registerAdminDataset
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/DatasetAdminRequest'}}}
+      responses:
+        '200': {description: Registered dataset, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDataset'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/datasets/{datasetId}/versions/{version}/publish:
+    post:
+      tags: [AdminMarketData]
+      operationId: publishAdminDataset
+      security: [{bearerAuth: []}]
+      parameters: [{name: datasetId, in: path, required: true, schema: {type: string}}, {name: version, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/DatasetLifecycleRequest'}}}
+      responses:
+        '200': {description: Published dataset, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDataset'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/datasets/{datasetId}/versions/{version}/block:
+    post:
+      tags: [AdminMarketData]
+      operationId: blockAdminDataset
+      security: [{bearerAuth: []}]
+      parameters: [{name: datasetId, in: path, required: true, schema: {type: string}}, {name: version, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/DatasetLifecycleRequest'}}}
+      responses:
+        '200': {description: Blocked dataset, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDataset'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/datasets/{datasetId}/versions/{version}/withdraw:
+    post:
+      tags: [AdminMarketData]
+      operationId: withdrawAdminDataset
+      security: [{bearerAuth: []}]
+      parameters: [{name: datasetId, in: path, required: true, schema: {type: string}}, {name: version, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/DatasetLifecycleRequest'}}}
+      responses:
+        '200': {description: Withdrawn dataset, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDataset'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/entitlements/me:
+    get:
+      tags: [Entitlements]
+      operationId: getMyEntitlements
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Current category and limits, content: {application/json: {schema: {$ref: '#/components/schemas/Entitlement'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/entitlements/me/usage:
+    get:
+      tags: [Entitlements]
+      operationId: getMyBacktestQuotaUsage
+      summary: Get current backtest quota usage
+      description: 返回 UTC 自然日已占用次数和当前 HELD 并发槽位；额度上限来自 entitlements/me 的 limits。
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Current backtest quota usage, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestQuotaUsage'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+  /api/v1/points/account:
+    get:
+      tags: [Entitlements]
+      operationId: getPointsAccount
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Points account, content: {application/json: {schema: {$ref: '#/components/schemas/PointsAccount'}}}}
+  /api/v1/points/ledger:
+    get:
+      tags: [Entitlements]
+      operationId: listPointsLedger
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
+      responses:
+        '200': {description: Immutable ledger page, content: {application/json: {schema: {$ref: '#/components/schemas/PageLedgerEntry'}}}}
+  /api/v1/backtests/{runId}/artifacts/{name}:
+    get:
+      tags: [Backtests]
+      operationId: downloadBacktestArtifact
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}, {name: name, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200':
+          description: Authorized artifact content
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+            application/json: {schema: {type: string, format: binary}}
+            text/plain: {schema: {type: string, format: binary}}
+        '302': {description: Short-lived authorized redirect}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {description: Artifact is unknown or unavailable}
+        '410': {description: Artifact expired or revoked}
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
+      responses:
+        '200': {description: Notification page, content: {application/json: {schema: {$ref: '#/components/schemas/PageNotification'}}}}
+  /api/v1/admin/member-categories:
+    get:
+      tags: [Entitlements]
+      operationId: adminListMemberCategories
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Admin category list, content: {application/json: {schema: {type: object}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      operationId: adminListUsers
+      summary: List non-sensitive user summaries for administrators
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 320}}
+        - {name: status, in: query, schema: {type: string, enum: [active, disabled]}}
+        - {name: role, in: query, schema: {type: string, enum: [ADMIN]}}
+        - {name: mfa, in: query, schema: {type: string, enum: [enabled, disabled]}}
+        - {'$ref': '#/components/parameters/Cursor'}
+        - {'$ref': '#/components/parameters/PageSize'}
+      responses:
+        '200': {description: User summary page, content: {application/json: {schema: {$ref: '#/components/schemas/AdminUserPage'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/users/{userId}:
+    get:
+      tags: [Admin]
+      operationId: adminGetUser
+      summary: Read a non-sensitive administrator user detail
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '200': {description: User detail, content: {application/json: {schema: {$ref: '#/components/schemas/AdminUserDetail'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/admin/users/{userId}/status:
+    patch:
+      tags: [Admin]
+      operationId: adminChangeUserStatus
+      summary: Enable or disable a user with an audit reason
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminUserStatusRequest'}
+      responses:
+        '200': {description: Updated user detail, content: {application/json: {schema: {$ref: '#/components/schemas/AdminUserDetail'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/admin/users/{userId}/sessions/revoke:
+    post:
+      tags: [Admin]
+      operationId: adminRevokeUserSessions
+      summary: Revoke all active refresh sessions for a user
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminActionReasonRequest'}
+      responses:
+        '200': {description: Revocation result, content: {application/json: {schema: {$ref: '#/components/schemas/AdminUserSessionRevokeResponse'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/admin/users/{userId}/password-reset:
+    post:
+      tags: [Admin]
+      operationId: adminRequestUserPasswordReset
+      summary: Request a one-time password reset without returning a secret
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminPasswordResetRequest'}
+      responses:
+        '202': {description: Reset request accepted, content: {application/json: {schema: {$ref: '#/components/schemas/AdminActionAccepted'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/admin/users/{userId}/mfa-reset:
+    post:
+      tags: [Admin]
+      operationId: adminResetUserMfa
+      summary: Reset a user's MFA binding without returning secrets
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminActionReasonRequest'}
+      responses:
+        '202': {description: MFA reset accepted, content: {application/json: {schema: {$ref: '#/components/schemas/AdminActionAccepted'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/admin/overview:
+    get:
+      tags: [Admin]
+      operationId: getAdminOverview
+      summary: Read-only operations overview for administrators
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Operational metrics and non-sensitive service state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminOverview'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Overview dependencies unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/alerts:
+    get:
+      tags: [Admin]
+      operationId: getAdminAlerts
+      summary: Read-only actionable operations alerts for administrators
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Actionable alerts derived from the operations overview
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminAlerts'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Alert dependencies unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/entitlement-quality:
+    get:
+      tags: [Admin]
+      operationId: getAdminEntitlementQuality
+      summary: Read-only entitlement data quality checks for administrators
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Category, assignment, override and issue aggregates
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminEntitlementQuality'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Entitlement quality dependencies unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/backups/overview:
+    get:
+      tags: [Admin]
+      operationId: getAdminBackupOverview
+      summary: Read-only backup, storage and recovery-drill status for administrators
+      description: >-
+        Reads the PostgreSQL backup status projections populated by the
+        operations backup pipeline. This endpoint never starts a backup,
+        verifies files, or performs a restore.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Backup policy, recent snapshots, storage check, recovery drill and alerts
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminBackupOverview'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Backup status projections unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/lifecycle/overview:
+    get:
+      tags: [Admin]
+      operationId: getAdminLifecycleOverview
+      summary: Read-only lifecycle cleanup status for administrators
+      description: >-
+        Reads lifecycle cleanup projections populated by the operations
+        pipeline. This endpoint never deletes artifacts or changes retention policy.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Retention policy, cleanup run, artifact summary and alerts
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminLifecycleOverview'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Lifecycle status projections unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/points/grants:
+    post:
+      tags: [Entitlements]
+      operationId: adminGrantPoints
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminPointsGrantRequest'}}}}
+      responses:
+        '202': {description: Grant accepted, content: {application/json: {schema: {type: object}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/points/adjustments:
+    post:
+      tags: [Admin]
+      operationId: adminAdjustPoints
+      summary: Atomically grant or deduct available points for up to 100 users
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 160}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PointsAdminAdjustmentRequest'}
+      responses:
+        '201': {description: Adjustment batch applied, content: {application/json: {schema: {$ref: '#/components/schemas/PointsAdminAdjustmentBatch'}}}}
+        '200': {description: Idempotent replay, content: {application/json: {schema: {$ref: '#/components/schemas/PointsAdminAdjustmentBatch'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Invalid batch or insufficient balance, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/admin/points/pricing:
+    get:
+      tags: [Admin]
+      operationId: getAdminPointsPricing
+      summary: Read member-category backtest pricing rules
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Current pricing and draft versions grouped by member category
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AdminPointsPricingSummary'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Pricing policy unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/points/pricing/{categoryId}:
+    get:
+      tags: [Admin]
+      operationId: getAdminPointsPricingDetail
+      summary: Read one member-category backtest pricing rule
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 80}}
+      responses:
+        '200': {description: Category pricing, content: {application/json: {schema: {$ref: '#/components/schemas/AdminPointsPricingSummary'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Category does not exist, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/admin/points/pricing/{categoryId}/versions:
+    post:
+      tags: [Admin]
+      operationId: createAdminPointsPricingVersion
+      summary: Create a draft member-category backtest pricing version
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 80}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 160}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminPointsPricingRequest'}
+      responses:
+        '201': {description: Draft pricing version created, content: {application/json: {schema: {$ref: '#/components/schemas/AdminPointsPricingVersion'}}}}
+        '200': {description: Idempotent replay, content: {application/json: {schema: {$ref: '#/components/schemas/AdminPointsPricingVersion'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {description: Invalid pricing rule, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+        '500': {description: Pricing policy unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/admin/points/pricing/{categoryId}/versions/{policyVersionId}/publish:
+    post:
+      tags: [Admin]
+      operationId: publishAdminPointsPricingVersion
+      summary: Publish a draft member-category backtest pricing version
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 80}}
+        - {name: policyVersionId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 80}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 160}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminPointsPricingPublishRequest'}
+      responses:
+        '201': {description: Pricing version published, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryPolicyPublication'}}}}
+        '200': {description: Idempotent replay, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryPolicyPublication'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {description: Category or policy cannot be published, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+        '500': {description: Pricing policy unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/admin/audit-logs:
+    get:
+      tags: [Admin]
+      operationId: adminListAuditLogs
+      summary: Read-only administrator audit log query
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: resourceType, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Audit log page, content: {application/json: {schema: {$ref: '#/components/schemas/AdminAuditLogPage'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Audit log dependencies unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/categories/{categoryId}/policy-publications:
+    post:
+      tags: [Admin]
+      operationId: publishCategoryPolicy
+      summary: Publish an existing member-category policy version
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 160}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CategoryPolicyPublishRequest'}
+      responses:
+        '201': {description: Policy published, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryPolicyPublication'}}}}
+        '200': {description: Idempotent replay, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryPolicyPublication'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Category or policy cannot be published, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: HelixAccessToken
+  parameters:
+    Cursor: {name: cursor, in: query, schema: {type: string}}
+    PageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+    StrategyId: {name: strategyId, in: path, required: true, schema: {type: string}}
+    TemplateId: {name: templateId, in: path, required: true, schema: {type: string}}
+    TemplateVersionId: {name: versionId, in: path, required: true, schema: {type: string}}
+    RunId: {name: runId, in: path, required: true, schema: {type: string}}
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, checkedAt, version]
+      properties:
+        status:
+          type: string
+          enum: [UP]
+        checkedAt:
+          type: string
+          format: date-time
+        version:
+          type: string
+          example: 0.1.0
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 320
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, minLength: 3, maxLength: 320}
+        password: {type: string, format: password, minLength: 8, maxLength: 128}
+      description: Registration creates an unverified account and sends a one-time email verification link.
+    EmailVerificationRequiredResponse:
+      type: object
+      required: [status, email, userId]
+      properties:
+        status: {type: string, enum: [email_verification_required]}
+        email: {type: string, format: email}
+        userId: {type: string}
+    EmailVerificationRequest:
+      type: object
+      required: [token]
+      properties:
+        token: {type: string, minLength: 1, description: One-time opaque email verification token}
+    RefreshTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          description: Opaque rotating refresh token. Never place it in a URL or log.
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: {type: string, format: email}
+    PasswordResetCompletionRequest:
+      type: object
+      additionalProperties: false
+      required: [token, newPassword]
+      properties:
+        token: {type: string, minLength: 1, description: One-time opaque reset token}
+        newPassword: {type: string, format: password, minLength: 8, maxLength: 128}
+    PasswordChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [challengeId, newPassword]
+      properties:
+        challengeId: {type: string, minLength: 1}
+        newPassword: {type: string, format: password, minLength: 16, maxLength: 128}
+    WechatLoginRequest:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string, minLength: 1}
+        clientType: {enum: [MINI_PROGRAM, WEB]}
+    DeviceRegistrationRequest:
+      type: object
+      required: [platform, installationId, appVersion]
+      properties:
+        platform: {enum: [IOS, ANDROID, MINI_PROGRAM, WEB]}
+        installationId: {type: string}
+        pushToken: {type: [string, 'null']}
+        appVersion: {type: string}
+        notificationPermission: {type: string}
+    RegisteredDevice:
+      type: object
+      required: [deviceId, platform, installationId, appVersion, registeredAt, updatedAt]
+      properties:
+        deviceId: {type: string}
+        platform: {enum: [IOS, ANDROID, MINI_PROGRAM, WEB]}
+        installationId: {type: string}
+        appVersion: {type: string}
+        notificationPermission: {type: [string, 'null']}
+        registeredAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    SessionSummary:
+      type: object
+      required: [id, current, createdAt, expiresAt]
+      properties:
+        id: {type: string}
+        current: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+    MfaStatus:
+      type: object
+      required: [enabled, enabledAt]
+      properties:
+        enabled: {type: boolean}
+        enabledAt: {type: [string, 'null'], format: date-time}
+    SecurityOverview:
+      type: object
+      required: [currentSessionId, mfa, sessions, devices]
+      properties:
+        currentSessionId: {type: string}
+        mfa: {$ref: '#/components/schemas/MfaStatus'}
+        sessions: {type: array, items: {$ref: '#/components/schemas/SessionSummary'}}
+        devices: {type: array, items: {$ref: '#/components/schemas/RegisteredDevice'}}
+    PrivacyExportResponse:
+      type: object
+      required: [exportId, scope, status, expiresAt, downloadUrl]
+      properties:
+        exportId: {type: string}
+        scope: {type: string, enum: [identity_security_metadata_v1]}
+        status: {type: string, enum: [ready]}
+        expiresAt: {type: string, format: date-time}
+        downloadUrl: {type: string}
+    AuthSessionResponse:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresInSeconds, userId]
+      properties:
+        accessToken:
+          type: string
+          description: Short-lived bearer token. Do not place it in URLs.
+        refreshToken:
+          type: string
+          description: Opaque rotating refresh token. Store only in a protected client credential store.
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresInSeconds:
+          type: integer
+          minimum: 1
+          example: 900
+        userId:
+          type: string
+          description: Identifier of the authenticated user. Fetch the complete profile from GET /api/v1/me.
+    MfaChallengeResponse:
+      type: object
+      required: [status, challengeId, expiresAt]
+      properties:
+        status: {type: string, enum: [mfa_required]}
+        challengeId: {type: string}
+        expiresAt: {type: string, format: date-time}
+    PasswordChangeRequiredResponse:
+      type: object
+      required: [status, challengeId, expiresAt]
+      properties:
+        status: {type: string, enum: [password_change_required]}
+        challengeId: {type: string}
+        expiresAt: {type: string, format: date-time}
+    MfaChallengeVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challengeId, code]
+      properties:
+        challengeId: {type: string, minLength: 1}
+        code: {type: string, minLength: 1}
+    MfaCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {type: string, minLength: 1}
+    MfaSetupResponse:
+      type: object
+      required: [status, otpauthUri, expiresAt]
+      properties:
+        status: {type: string, enum: [pending]}
+        otpauthUri: {type: string}
+        expiresAt: {type: string, format: date-time}
+    MfaEnabledResponse:
+      type: object
+      required: [status, enabledAt, recoveryCodes]
+      properties:
+        status: {type: string, enum: [enabled]}
+        enabledAt: {type: string, format: date-time}
+        recoveryCodes:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items: {type: string}
+    CurrentUser:
+      type: object
+      required: [id, email, status, role, permissions, memberCategory]
+      properties:
+        id:
+          type: string
+          example: usr_01J00000000000000000000000
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum: [active, disabled]
+        role:
+          type: string
+          enum: [admin, user]
+        permissions:
+          type: array
+          items: {type: string}
+        memberCategory:
+          type: [string, 'null']
+    PageInfo:
+      type: object
+      required: [nextCursor, hasNext]
+      properties:
+        nextCursor: {type: [string, 'null']}
+        hasNext: {type: boolean}
+    AdminUserPage:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AdminUserSummary'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    AdminUserSummary:
+      type: object
+      required: [id, email, status, role, mfaEnabled, activeSessionCount, createdAt, lastActiveAt]
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+        status: {type: string, enum: [active, disabled]}
+        role: {type: [string, 'null']}
+        mfaEnabled: {type: boolean}
+        activeSessionCount: {type: integer, minimum: 0}
+        createdAt: {type: string, format: date-time}
+        lastActiveAt: {type: [string, 'null'], format: date-time}
+    AdminUserDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminUserSummary'}
+        - type: object
+          required: [devices, recentAudits]
+          properties:
+            devices: {type: array, items: {$ref: '#/components/schemas/AdminUserDeviceSummary'}}
+            recentAudits: {type: array, items: {$ref: '#/components/schemas/AdminUserAuditSummary'}}
+    AdminUserDeviceSummary:
+      type: object
+      required: [deviceId, platform, appVersion, registeredAt, updatedAt]
+      properties:
+        deviceId: {type: string}
+        platform: {type: string}
+        appVersion: {type: string}
+        registeredAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    AdminUserAuditSummary:
+      type: object
+      required: [action, outcome, occurredAt]
+      properties:
+        action: {type: string}
+        outcome: {type: string, enum: [SUCCESS, FAILED, DENIED]}
+        occurredAt: {type: string, format: date-time}
+        reason: {type: [string, 'null']}
+    AdminUserStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status: {type: string, enum: [active, disabled]}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    AdminActionReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    AdminPasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    AdminActionAccepted:
+      type: object
+      required: [accepted]
+      properties:
+        accepted: {type: boolean, enum: [true]}
+    AdminUserSessionRevokeResponse:
+      type: object
+      required: [revokedCount]
+      properties:
+        revokedCount: {type: integer, minimum: 0}
+    CreateStrategyRequest:
+      type: object
+      required: [name, code]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        description: {type: string, maxLength: 2000}
+        strategyType: {type: string, maxLength: 80}
+        code: {type: string, minLength: 1}
+        parameters: {type: object}
+    UpdateStrategyRequest:
+      type: object
+      required: [name, code]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 160}
+        description: {type: string, maxLength: 2000}
+        strategyType: {type: string, maxLength: 80}
+        code: {type: string, minLength: 1}
+        parameters: {type: object}
+    Strategy:
+      type: object
+      required: [id, name, status, currentVersionId, updatedAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        strategyType: {type: [string, 'null']}
+        status: {enum: [draft, active, archived]}
+        currentVersionId: {type: string}
+        updatedAt: {type: string, format: date-time}
+        lastTotalReturn: {type: [number, 'null']}
+        lastMaxDrawdown: {type: [number, 'null']}
+        lastAnnualizedReturn: {type: [number, 'null']}
+        lastBacktestAt: {type: [string, 'null'], format: date-time}
+    StrategyCreated:
+      type: object
+      required: [id, name, status, currentVersionId, versionNo, codeHash, createdAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        strategyType: {type: [string, 'null']}
+        status: {enum: [draft, active, archived]}
+        currentVersionId: {type: string}
+        versionNo: {type: integer, minimum: 1}
+        codeHash: {type: string}
+        createdAt: {type: string, format: date-time}
+    StrategyUpdated:
+      type: object
+      required: [id, name, status, currentVersionId, versionNo, codeHash, updatedAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        strategyType: {type: [string, 'null']}
+        status: {enum: [draft, active, archived]}
+        currentVersionId: {type: string}
+        versionNo: {type: integer, minimum: 1}
+        codeHash: {type: string}
+        updatedAt: {type: string, format: date-time}
+    StrategyDetail:
+      allOf:
+        - {$ref: '#/components/schemas/Strategy'}
+        - type: object
+          required: [versionNo, code, parameters, codeHash, updatedAt]
+          properties:
+            versionNo: {type: integer, minimum: 1}
+            code: {type: string}
+            parameters: {type: object}
+            codeHash: {type: string}
+            updatedAt: {type: string, format: date-time}
+    StrategyVersion:
+      type: object
+      required: [id, versionNo, status, codeHash, createdAt]
+      properties:
+        id: {type: string}
+        versionNo: {type: integer, minimum: 1}
+        status: {enum: [draft, published, archived]}
+        codeHash: {type: string}
+        templateVersionId: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+    StrategyCompileRequest:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string, minLength: 1}
+        entryPoint: {type: string, enum: [qwesdk_callback_v1, qwesdk_script_v1]}
+    StrategyCompileDiagnostic:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        line: {type: [integer, 'null']}
+    StrategyCompileResult:
+      type: object
+      required: [status, codeHash, entryPoint, symbols, diagnostics, message]
+      properties:
+        status: {type: string, enum: [success, error]}
+        codeHash: {type: [string, 'null']}
+        entryPoint: {type: string}
+        symbols: {type: array, items: {type: string}}
+        diagnostics: {type: array, items: {$ref: '#/components/schemas/StrategyCompileDiagnostic'}}
+        message: {type: string}
+    StrategyVersionList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/StrategyVersion'}}
+    PageStrategy:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Strategy'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    Template:
+      type: object
+      required: [id, name, version, status, riskLevel]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        version: {type: string}
+        status: {enum: [published, offline]}
+        riskLevel: {type: string}
+        language: {type: string, example: python}
+        sdkType: {type: string, example: qwesdk}
+        minimumSdkVersion: {type: string, example: 2.1.0}
+        codeHash: {type: string}
+        parameterSchema: {type: object}
+        clonePricePoints: {type: string}
+        authorId: {type: string}
+        tags: {type: array, items: {type: string}}
+    TemplateSubmissionRequest:
+      type: object
+      required: [name, typeId, tags, riskLevel, language, sdkType, minimumSdkVersion, code, parameterSchema, clonePricePoints]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 160}
+        description: {type: string, maxLength: 2000}
+        typeId: {type: string}
+        tags: {type: array, items: {type: string}}
+        riskLevel: {type: string}
+        language: {type: string}
+        sdkType: {type: string}
+        minimumSdkVersion: {type: string}
+        code: {type: string, minLength: 1, maxLength: 1000000}
+        parameterSchema: {type: object}
+        clonePricePoints: {type: string}
+    TemplateSubmissionResponse:
+      type: object
+      required: [templateId, templateVersionId, name, versionNo, status, publishFeePoints, clonePricePoints, tags, createdAt]
+      properties:
+        templateId: {type: string}
+        templateVersionId: {type: string}
+        name: {type: string}
+        versionNo: {type: integer}
+        status: {type: string}
+        publishFeePoints: {type: string}
+        clonePricePoints: {type: string}
+        tags: {type: array, items: {type: string}}
+        rejectionReason: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+    TemplateReviewRecord:
+      type: object
+      required: [templateId, templateVersionId, authorId, name, versionNo, status, publishFeePoints]
+      properties:
+        templateId: {type: string}
+        templateVersionId: {type: string}
+        authorId: {type: string}
+        name: {type: string}
+        versionNo: {type: integer}
+        status: {type: string}
+        publishFeePoints: {type: string}
+        rejectionReason: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        typeId: {type: string, nullable: true}
+        typeName: {type: string, nullable: true}
+        tags: {type: array, items: {type: string}}
+        riskNotice: {type: string, nullable: true}
+        applicableMarkets: {type: array, items: {type: string}}
+        applicableFrequency: {type: string, nullable: true}
+        dataRequirements: {type: string, nullable: true}
+        clonePricePoints: {type: string}
+        language: {type: string}
+        sdkType: {type: string}
+        minimumSdkVersion: {type: string}
+        riskLevel: {type: string}
+        codeHash: {type: string}
+        parameterSchema: {type: object}
+        code: {type: string}
+        qwesdkReportSummary: {type: object}
+        createdAt: {type: string, format: date-time}
+    TemplatePolicy:
+      type: object
+      required: [versionNo, publishFeePoints, clonePriceMin, clonePriceMax, maxTagCount, maxTagLength, status]
+      properties:
+        versionNo: {type: integer}
+        publishFeePoints: {type: string}
+        clonePriceMin: {type: string}
+        clonePriceMax: {type: string}
+        maxTagCount: {type: integer}
+        maxTagLength: {type: integer}
+        status: {type: string}
+        effectiveAt: {type: string, format: date-time, nullable: true}
+    TemplatePolicyRequest:
+      type: object
+      required: [publishFeePoints, clonePriceMin, clonePriceMax, maxTagCount, maxTagLength]
+      properties:
+        publishFeePoints: {type: string}
+        clonePriceMin: {type: string}
+        clonePriceMax: {type: string}
+        maxTagCount: {type: integer, minimum: 1}
+        maxTagLength: {type: integer, minimum: 1}
+    TemplateType:
+      type: object
+      required: [id, code, name, status, sortOrder]
+      properties:
+        id: {type: string}
+        code: {type: string}
+        name: {type: string}
+        description: {type: string, nullable: true}
+        status: {type: string}
+        sortOrder: {type: integer}
+    TemplateTypeRequest:
+      type: object
+      required: [code, name, sortOrder]
+      properties:
+        code: {type: string}
+        name: {type: string}
+        description: {type: string}
+        sortOrder: {type: integer}
+    ReviewDecisionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 1000}
+    PageTemplate:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Template'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    CreateBacktestRequest:
+      type: object
+      required: [strategyVersionId, parameters, dataset, dateRange, initialCapital, benchmark]
+      properties:
+        strategyVersionId: {type: string}
+        parameters: {type: object}
+        symbols: {type: array, maxItems: 200, items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'}, description: 可省略。省略时由策略中的 STOCK_POOL 或 select_stocks() 决定股票范围。}
+        dataset: {type: object, required: [id, version, manifestHash, adjustmentMode], properties: {id: {type: string, minLength: 1}, version: {type: string, minLength: 1}, manifestHash: {type: string, minLength: 1}, adjustmentMode: {type: string, minLength: 1}}}
+        dateRange: {type: object, required: [start, end], properties: {start: {type: string, format: date}, end: {type: string, format: date}}}
+        initialCapital: {type: number, exclusiveMinimum: 0}
+        benchmark: {type: string}
+        costModelVersionId: {type: string}
+        riskRuleSetVersionId: {type: string}
+        strategyEntryPoint: {enum: [qwesdk_callback_v1, qwesdk_script_v1], default: qwesdk_callback_v1}
+    BacktestAccepted:
+      type: object
+      required: [runId, status, submittedAt, quotedPoints, heldPoints, pricingPolicyVersion, pointsBalance]
+      properties:
+        runId: {type: string}
+        status: {enum: [created, submitting, queued]}
+        submittedAt: {type: string, format: date-time}
+        quotedPoints: {type: string}
+        heldPoints: {type: string}
+        availablePoints: {type: string}
+        pricingPolicyVersion: {type: integer}
+        quoteExpiresAt: {type: string, format: date-time}
+        pointsBalance: {type: object, additionalProperties: {type: string}}
+        parentRunId: {type: [string, 'null'], description: Parent run when this task was created by retry}
+        retryNo: {type: integer, minimum: 0, default: 0}
+    BacktestQuote:
+      type: object
+      required: [quotedPoints, availablePoints, heldPoints, policyVersion, createdAt, expiresAt]
+      properties:
+        quotedPoints: {type: string}
+        availablePoints: {type: string}
+        heldPoints: {type: string}
+        policyVersion: {type: integer}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        limits: {type: object}
+    BacktestBilling:
+      type: object
+      required: [runId, status, quotedPoints, actualPoints, releasedPoints, refundedPoints, reason]
+      properties:
+        runId: {type: string}
+        accountId: {type: [string, 'null']}
+        status: {type: string, enum: [SETTLED, REFUNDED]}
+        quotedPoints: {type: string}
+        actualPoints: {type: string}
+        releasedPoints: {type: string}
+        refundedPoints: {type: string}
+        reason: {type: string}
+        idempotencyKey: {type: string}
+        availableBalance: {type: [string, 'null']}
+        heldBalance: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+    Backtest:
+      type: object
+      required: [runId, status, createdAt]
+      properties:
+        runId: {type: string}
+        status: {enum: [created, submitting, queued, running, persisting, succeeded, cancelling, cancelled, failed, timed_out]}
+        progress: {type: integer, minimum: 0, maximum: 100}
+        currentStage: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+        errorCode: {type: [string, 'null']}
+        parentRunId: {type: [string, 'null']}
+        retryNo: {type: integer, minimum: 0}
+    BacktestEvent:
+      type: object
+      required: [eventId, runId, sequence, occurredAt, type, payload, payloadSha256]
+      properties:
+        eventId: {type: string}
+        runId: {type: string}
+        sequence: {type: integer, format: int64, minimum: 0}
+        occurredAt: {type: string, format: date-time}
+        type: {type: string, enum: [created, submitting, queued, running, progress, persisting, cancelling, succeeded, cancelled, failed, timed_out, log, error]}
+        payload: {type: object, additionalProperties: true}
+        payloadSha256: {type: string}
+    BacktestEventAcceptance:
+      type: object
+      required: [eventId, duplicate]
+      properties:
+        eventId: {type: string}
+        duplicate: {type: boolean}
+    BacktestResultCallback:
+      type: object
+      required: [resultId, runId, schemaVersion, status, generatedAt, summary, series, warnings, artifacts, runtime, payloadSha256]
+      properties:
+        resultId: {type: string}
+        runId: {type: string}
+        schemaVersion: {type: string, enum: ['1.0']}
+        status: {type: string, enum: [succeeded, failed]}
+        generatedAt: {type: string, format: date-time}
+        summary: {type: object, additionalProperties: true}
+        series: {type: object, additionalProperties: true}
+        warnings: {type: object, additionalProperties: true}
+        artifacts: {type: object, additionalProperties: true}
+        runtime: {type: object, additionalProperties: true}
+        errorCode: {type: string, nullable: true}
+        payloadSha256: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+    BacktestResultAcceptance:
+      type: object
+      required: [resultId, duplicate]
+      properties:
+        resultId: {type: string}
+        duplicate: {type: boolean}
+    BacktestReport:
+      type: object
+      required: [reportId, runId, format, status, sha256, generatedAt]
+      properties:
+        reportId: {type: string}
+        runId: {type: string}
+        format: {type: string, enum: [html]}
+        status: {type: string, enum: [READY, FAILED]}
+        content: {type: [string, 'null'], description: Sanitized HTML preview; no permanent storage URL}
+        sha256: {type: [string, 'null']}
+        errorMessage: {type: [string, 'null']}
+        generatedAt: {type: string, format: date-time}
+    BacktestQualityAlert:
+      type: object
+      required: [code, severity, message, symbols, dates]
+      properties:
+        code: {type: string}
+        severity: {type: string, enum: [info, warning, blocking]}
+        message: {type: string}
+        impact: {type: [string, 'null']}
+        symbols: {type: array, items: {type: string}}
+        dates: {type: array, items: {type: string, format: date}}
+    BacktestQualityReport:
+      type: object
+      required: [runId, executionStatus, qualityStatus, totalCount, warningCount, blockingCount, alerts]
+      properties:
+        runId: {type: string}
+        executionStatus: {type: string, enum: [succeeded, failed]}
+        qualityStatus: {type: string, enum: [passed, passed_with_warnings, blocked, unavailable]}
+        totalCount: {type: integer, minimum: 0}
+        warningCount: {type: integer, minimum: 0}
+        blockingCount: {type: integer, minimum: 0}
+        datasetVersion: {type: [string, 'null']}
+        manifestHash: {type: [string, 'null']}
+        alerts: {type: array, items: {$ref: '#/components/schemas/BacktestQualityAlert'}}
+    PageBacktest:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Backtest'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    Trade:
+      type: object
+      required: [tradeId, executedAt, symbol, side, quantity, price]
+      properties:
+        tradeId: {type: string}
+        orderId: {type: [string, 'null']}
+        executedAt: {type: string, format: date-time}
+        symbol: {type: string}
+        name: {type: [string, 'null']}
+        side: {enum: [buy, sell]}
+        positionEffect: {type: [string, 'null'], enum: [open, close, unknown, null]}
+        quantity: {type: number}
+        price: {type: number}
+        grossAmount: {type: [number, 'null']}
+        commission: {type: [number, 'null']}
+        tax: {type: [number, 'null']}
+        slippage: {type: [number, 'null']}
+        netCashFlow: {type: [number, 'null']}
+        realizedPnl: {type: [number, 'null']}
+    PageTrade:
+      type: object
+      required: [items, nextCursor, hasNext]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Trade'}}
+        nextCursor: {type: [string, 'null']}
+        hasNext: {type: boolean}
+    PositionSnapshot:
+      type: object
+      required: [date, items]
+      properties:
+        date: {type: string, format: date}
+        items:
+          type: array
+          items:
+            type: object
+            required: [symbol, quantity, marketValue]
+            properties:
+              symbol: {type: string}
+              name: {type: [string, 'null']}
+              quantity: {type: [number, 'null']}
+              marketValue: {type: [number, 'null']}
+              costBasis: {type: [number, 'null']}
+              unrealizedPnl: {type: [number, 'null']}
+              weight: {type: [number, 'null']}
+        capabilityMessage: {type: [string, 'null']}
+    LogEntry:
+      type: object
+      required: [sequence, occurredAt, level, stage, message]
+      properties:
+        sequence: {type: integer, minimum: 1}
+        occurredAt: {type: string, format: date-time}
+        level: {enum: [info, warning, error]}
+        stage: {type: string}
+        message: {type: string}
+    PageLog:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/LogEntry'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    CompareBacktestsRequest:
+      type: object
+      required: [leftRunId, rightRunId]
+      properties:
+        leftRunId: {type: string}
+        rightRunId: {type: string}
+    Comparison:
+      type: object
+      required: [left, right, comparabilityWarnings, parameterDiff, environmentDiff, series]
+      properties:
+        left: {$ref: '#/components/schemas/ComparisonSide'}
+        right: {$ref: '#/components/schemas/ComparisonSide'}
+        comparabilityWarnings: {type: array, items: {type: string}}
+        parameterDiff: {type: object, additionalProperties: {$ref: '#/components/schemas/ComparisonDiffValue'}}
+        environmentDiff: {type: object, additionalProperties: {$ref: '#/components/schemas/ComparisonDiffValue'}}
+        series:
+          type: object
+          properties:
+            equityCurve: {type: array, items: {$ref: '#/components/schemas/ComparisonSeriesPoint'}}
+            drawdownCurve: {type: array, items: {$ref: '#/components/schemas/ComparisonSeriesPoint'}}
+    ComparisonSide:
+      type: object
+      required: [runId, summary, parameters, environment]
+      properties:
+        runId: {type: string}
+        summary: {type: object}
+        parameters: {type: object}
+        environment: {type: object}
+    ComparisonDiffValue:
+      type: object
+      required: [left, right]
+      properties:
+        left: {}
+        right: {}
+    ComparisonSeriesPoint:
+      type: object
+      required: [date]
+      properties:
+        date: {type: string, format: date}
+        left: {}
+        right: {}
+    SimulatorAccountList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {type: object}}
+    Dataset:
+      type: object
+      required: [id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, storageMode]
+      properties:
+        id: {type: string}
+        version: {type: string}
+        manifestHash: {type: string}
+        adjustmentMode: {type: string}
+        storageMode: {enum: [immutable_table, current_view]}
+        coverageStart: {type: string, format: date}
+        coverageEnd: {type: string, format: date}
+        qualityStatus: {enum: [ready, warning, blocked]}
+        schemaVersion: {type: string, nullable: true}
+        componentCoverage: {type: object, additionalProperties: true, nullable: true}
+        latestCompleteTradingDate: {type: string, format: date, nullable: true}
+        commonBacktestEnd: {type: string, format: date, nullable: true}
+        pointInTime: {type: object, additionalProperties: true, nullable: true}
+    DatasetList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Dataset'}}
+    DatasetQuality:
+      type: object
+      required: [datasetId, version, qualityStatus, issues]
+      properties:
+        datasetId: {type: string}
+        version: {type: string}
+        qualityStatus: {enum: [passed, passed_with_warnings, blocked, withdrawn]}
+        manifestHash: {type: string}
+        schemaVersion: {type: string, nullable: true}
+        componentCoverage: {type: object, additionalProperties: true, nullable: true}
+        latestCompleteTradingDate: {type: string, format: date, nullable: true}
+        commonBacktestEnd: {type: string, format: date, nullable: true}
+        pointInTime: {type: object, additionalProperties: true, nullable: true}
+        issues: {type: array, items: {type: object}}
+    AdminDataset:
+      type: object
+      required: [id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, lifecycleStatus, storageMode]
+      properties:
+        id: {type: string}
+        version: {type: string}
+        manifestHash: {type: string}
+        adjustmentMode: {type: string}
+        storageMode: {enum: [immutable_table, current_view]}
+        coverageStart: {type: string, format: date}
+        coverageEnd: {type: string, format: date}
+        qualityStatus: {type: string}
+        lifecycleStatus: {enum: [registered, ready, blocked, withdrawn]}
+        sourceProvider: {type: string}
+        licenseType: {type: string, nullable: true}
+        market: {type: string, nullable: true}
+        frequency: {type: string, nullable: true}
+        timeZone: {type: string, nullable: true}
+        serviceStatus: {type: string}
+        generatedAt: {type: string, format: date-time, nullable: true}
+        qualityReportRef: {type: string, nullable: true}
+        pointInTimeSupport: {type: boolean}
+        schemaVersion: {type: string, nullable: true}
+        manifestJson: {type: object, additionalProperties: true, nullable: true}
+        componentCoverage: {type: object, additionalProperties: true, nullable: true}
+        latestCompleteTradingDate: {type: string, format: date, nullable: true}
+        commonBacktestEnd: {type: string, format: date, nullable: true}
+        pointInTime: {type: object, additionalProperties: true, nullable: true}
+        registeredAt: {type: string, format: date-time, nullable: true}
+        updatedAt: {type: string, format: date-time, nullable: true}
+    AdminDatasetPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AdminDataset'}}
+        total: {type: integer, format: int64}
+    DatasetAdminRequest:
+      type: object
+      required: [id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, storageMode]
+      properties:
+        id: {type: string, minLength: 1}
+        version: {type: string, minLength: 1}
+        manifestHash: {type: string, minLength: 1}
+        adjustmentMode: {type: string, minLength: 1}
+        storageMode: {enum: [immutable_table, current_view]}
+        coverageStart: {type: string, format: date}
+        coverageEnd: {type: string, format: date}
+        qualityStatus: {type: string}
+        sourceProvider: {type: string}
+        licenseType: {type: string}
+        market: {type: string}
+        frequency: {type: string}
+        timeZone: {type: string}
+        serviceStatus: {type: string}
+        generatedAt: {type: string, format: date-time}
+        qualityReportRef: {type: string}
+        pointInTimeSupport: {type: boolean}
+        schemaVersion: {type: string}
+        manifestJson: {type: object, additionalProperties: true}
+        componentCoverage: {type: object, additionalProperties: true}
+        latestCompleteTradingDate: {type: string, format: date}
+        commonBacktestEnd: {type: string, format: date}
+        pointInTime: {type: object, additionalProperties: true}
+    DatasetLifecycleRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    Entitlement:
+      type: object
+      required: [category, policyVersion, permissions, limits, pricing, overrides]
+      properties:
+        category:
+          $ref: '#/components/schemas/MemberCategory'
+        policyVersion: {type: integer}
+        permissions: {type: array, items: {type: string}}
+        limits: {type: object}
+        pricing: {type: object}
+        overrides:
+          type: array
+          items: {$ref: '#/components/schemas/EntitlementOverride'}
+    MemberCategory:
+      type: object
+      required: [code, name]
+      properties:
+        code: {type: string}
+        name: {type: string}
+    EntitlementOverride:
+      type: object
+      required: [scope, definition, startsAt, expiresAt]
+      properties:
+        scope: {type: string}
+        definition: {type: object}
+        startsAt: {type: string, format: date-time}
+        expiresAt: {type: [string, 'null'], format: date-time}
+    BacktestQuotaUsage:
+      type: object
+      required: [ownerId, usageDate, concurrentUsed, dailyUsed]
+      properties:
+        ownerId: {type: string}
+        usageDate: {type: string, format: date}
+        concurrentUsed: {type: integer, minimum: 0}
+        dailyUsed: {type: integer, minimum: 0}
+    BacktestResourceUsage:
+      type: object
+      required: [runId, ownerId, cpuSeconds, peakMemoryBytes, durationMs, outputBytes, sdkVersion, workerImageDigest, recordedAt]
+      properties:
+        runId: {type: string}
+        ownerId: {type: string}
+        cpuSeconds: {type: [number, 'null'], minimum: 0}
+        peakMemoryBytes: {type: [integer, 'null'], minimum: 0}
+        durationMs: {type: [integer, 'null'], minimum: 0}
+        outputBytes: {type: [integer, 'null'], minimum: 0}
+        sdkVersion: {type: [string, 'null']}
+        workerImageDigest: {type: [string, 'null']}
+        recordedAt: {type: [string, 'null'], format: date-time}
+    PointsAccount:
+      type: object
+      required: [accountId, currencyCode, availableBalance, heldBalance, expiredBalance]
+      properties:
+        accountId: {type: string}
+        currencyCode: {type: string}
+        availableBalance: {type: number}
+        heldBalance: {type: number}
+        expiredBalance: {type: number}
+    LedgerEntry:
+      type: object
+      required: [id, type, amount, createdAt]
+      properties:
+        id: {type: string}
+        type: {enum: [GRANT, ADMIN_ADJUSTMENT, HOLD, SETTLE, RELEASE, REFUND, EXPIRE]}
+        amount: {type: string}
+        availableDelta: {type: string}
+        heldDelta: {type: string}
+        createdAt: {type: string, format: date-time}
+    PageLedgerEntry:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/LedgerEntry'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    Notification:
+      type: object
+      required: [id, type, createdAt, read]
+      properties:
+        id: {type: string}
+        type: {type: string}
+        createdAt: {type: string, format: date-time}
+        read: {type: boolean}
+    PageNotification:
+      type: object
+      required: [items, page]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+        page: {$ref: '#/components/schemas/PageInfo'}
+    AdminPointsGrantRequest:
+      type: object
+      required: [reason, amount]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 1000}
+        amount: {type: string}
+        userIds: {type: array, items: {type: string}}
+        categoryCode: {type: [string, 'null']}
+    AdminOverview:
+      type: object
+      required: [generatedAt, runs, outbox, settlement, quality, services]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        runs: {$ref: '#/components/schemas/AdminOverviewRuns'}
+        outbox: {$ref: '#/components/schemas/AdminOverviewOutbox'}
+        settlement: {$ref: '#/components/schemas/AdminOverviewSettlement'}
+        quality: {$ref: '#/components/schemas/AdminOverviewQuality'}
+        services: {type: array, items: {$ref: '#/components/schemas/AdminOverviewService'}}
+    AdminOverviewRuns:
+      type: object
+      required: [total, queueWaiting, statusCounts, failedLast24h, timedOutLast24h]
+      properties:
+        total: {type: integer, minimum: 0}
+        queueWaiting: {type: integer, minimum: 0}
+        statusCounts: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        failedLast24h: {type: integer, minimum: 0}
+        timedOutLast24h: {type: integer, minimum: 0}
+    AdminOverviewOutbox:
+      type: object
+      required: [pending, failed, oldestPendingAt]
+      properties:
+        pending: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        oldestPendingAt: {type: [string, 'null'], format: date-time}
+    AdminOverviewSettlement:
+      type: object
+      required: [heldPoints, unreconciledRuns]
+      properties:
+        heldPoints: {type: number, minimum: 0}
+        unreconciledRuns: {type: integer, minimum: 0}
+    AdminOverviewQuality:
+      type: object
+      required: [failedResultsLast24h, warningResultsLast24h]
+      properties:
+        failedResultsLast24h: {type: integer, minimum: 0}
+        warningResultsLast24h: {type: integer, minimum: 0}
+    AdminOverviewService:
+      type: object
+      required: [name, status, reason]
+      properties:
+        name: {type: string, enum: [helix-api, execution-gateway, qwe-worker]}
+        status: {type: string, enum: [UP, DOWN, DISABLED, UNKNOWN]}
+        reason: {type: [string, 'null']}
+        queuedTasks: {type: [integer, 'null'], minimum: 0}
+        runningTasks: {type: [integer, 'null'], minimum: 0}
+        failedTasksLast24h: {type: [integer, 'null'], minimum: 0}
+    AdminAlerts:
+      type: object
+      required: [generatedAt, summary, alerts]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        summary: {$ref: '#/components/schemas/AdminAlertSummary'}
+        alerts: {type: array, items: {$ref: '#/components/schemas/AdminAlertItem'}}
+    AdminEntitlementQuality:
+      type: object
+      required: [generatedAt, categories, assignments, overrides, issues]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        categories: {$ref: '#/components/schemas/AdminEntitlementQualityCategories'}
+        assignments: {$ref: '#/components/schemas/AdminEntitlementQualityAssignments'}
+        overrides: {$ref: '#/components/schemas/AdminEntitlementQualityOverrides'}
+        issues: {type: array, items: {$ref: '#/components/schemas/AdminEntitlementQualityIssue'}}
+    AdminBackupOverview:
+      type: object
+      required: [generatedAt, policy, latestBackup, recentBackups, storage, latestRecoveryDrill, alerts, owner]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        policy: {$ref: '#/components/schemas/AdminBackupPolicy'}
+        latestBackup: {$ref: '#/components/schemas/AdminBackupSnapshot', nullable: true}
+        recentBackups: {type: array, items: {$ref: '#/components/schemas/AdminBackupSnapshot'}}
+        storage: {$ref: '#/components/schemas/AdminBackupStorage', nullable: true}
+        latestRecoveryDrill: {$ref: '#/components/schemas/AdminBackupRecoveryDrill', nullable: true}
+        alerts: {type: array, items: {$ref: '#/components/schemas/AdminBackupAlert'}}
+        owner: {$ref: '#/components/schemas/AdminBackupOwner', nullable: true}
+    AdminBackupPolicy:
+      type: object
+      required: [rpoMinutes, rtoMinutes, retentionDays]
+      properties:
+        rpoMinutes: {type: integer, minimum: 1}
+        rtoMinutes: {type: integer, minimum: 1}
+        retentionDays: {type: integer, minimum: 1}
+    AdminBackupSnapshot:
+      type: object
+      required: [id, completedAt, status, sizeBytes, checksumStatus, storage]
+      properties:
+        id: {type: string}
+        completedAt: {type: string, format: date-time}
+        status: {type: string}
+        sizeBytes: {type: integer, format: int64, minimum: 0}
+        checksumStatus: {type: string}
+        storage: {type: string}
+    AdminBackupStorage:
+      type: object
+      required: [status, lastCheckedAt, usedBytes, availableBytes, message]
+      properties:
+        status: {type: string}
+        lastCheckedAt: {type: string, format: date-time}
+        usedBytes: {type: integer, format: int64, minimum: 0}
+        availableBytes: {type: integer, format: int64, minimum: 0}
+        message: {type: [string, 'null']}
+    AdminBackupRecoveryDrill:
+      type: object
+      required: [id, completedAt, status, rtoMinutes, message]
+      properties:
+        id: {type: string}
+        completedAt: {type: string, format: date-time}
+        status: {type: string}
+        rtoMinutes: {type: [integer, 'null'], minimum: 0}
+        message: {type: [string, 'null']}
+    AdminBackupAlert:
+      type: object
+      required: [code, severity, title, description, source, recommendedAction]
+      properties:
+        code: {type: string}
+        severity: {type: string}
+        title: {type: string}
+        description: {type: string}
+        source: {type: string}
+        recommendedAction: {type: string}
+    AdminBackupOwner:
+      type: object
+      required: [team, contact]
+      properties:
+        team: {type: string}
+        contact: {type: [string, 'null']}
+    AdminLifecycleOverview:
+      type: object
+      required: [generatedAt, policy, latestCleanupRun, summary, recentArtifacts, alerts, owner]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        policy: {$ref: '#/components/schemas/AdminLifecyclePolicy'}
+        latestCleanupRun: {$ref: '#/components/schemas/AdminLifecycleCleanupRun', nullable: true}
+        summary: {$ref: '#/components/schemas/AdminLifecycleSummary'}
+        recentArtifacts: {type: array, items: {$ref: '#/components/schemas/AdminLifecycleArtifact'}}
+        alerts: {type: array, items: {$ref: '#/components/schemas/AdminLifecycleAlert'}}
+        owner: {$ref: '#/components/schemas/AdminLifecycleOwner', nullable: true}
+    AdminLifecyclePolicy:
+      type: object
+      required: [resultRetentionDays, logRetentionDays, reportRetentionDays, tempRetentionHours]
+      properties:
+        resultRetentionDays: {type: integer, minimum: 1}
+        logRetentionDays: {type: integer, minimum: 1}
+        reportRetentionDays: {type: integer, minimum: 1}
+        tempRetentionHours: {type: integer, minimum: 1}
+    AdminLifecycleCleanupRun:
+      type: object
+      required: [id, startedAt, completedAt, status, scannedCount, deletedCount, skippedCount, orphanCount, message]
+      properties:
+        id: {type: string}
+        startedAt: {type: string, format: date-time}
+        completedAt: {type: [string, 'null'], format: date-time}
+        status: {type: string, enum: [RUNNING, SUCCEEDED, FAILED]}
+        scannedCount: {type: integer, format: int64, minimum: 0}
+        deletedCount: {type: integer, format: int64, minimum: 0}
+        skippedCount: {type: integer, format: int64, minimum: 0}
+        orphanCount: {type: integer, format: int64, minimum: 0}
+        message: {type: [string, 'null']}
+    AdminLifecycleSummary:
+      type: object
+      required: [activeArtifacts, eligibleArtifacts, expiredArtifacts, orphanArtifacts, totalBytes]
+      properties:
+        activeArtifacts: {type: integer, format: int64, minimum: 0}
+        eligibleArtifacts: {type: integer, format: int64, minimum: 0}
+        expiredArtifacts: {type: integer, format: int64, minimum: 0}
+        orphanArtifacts: {type: integer, format: int64, minimum: 0}
+        totalBytes: {type: integer, format: int64, minimum: 0}
+    AdminLifecycleArtifact:
+      type: object
+      required: [id, type, status, createdAt, expiresAt, sizeBytes, runId, reason]
+      properties:
+        id: {type: string}
+        type: {type: string, enum: [result, log, report, temp]}
+        status: {type: string, enum: [ACTIVE, ELIGIBLE, EXPIRED, ORPHANED]}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: [string, 'null'], format: date-time}
+        sizeBytes: {type: integer, format: int64, minimum: 0}
+        runId: {type: [string, 'null']}
+        reason: {type: [string, 'null']}
+    AdminLifecycleAlert:
+      type: object
+      required: [code, severity, title, description, source, recommendedAction]
+      properties:
+        code: {type: string}
+        severity: {type: string, enum: [critical, warning, info]}
+        title: {type: string}
+        description: {type: string}
+        source: {type: string}
+        recommendedAction: {type: string}
+    AdminLifecycleOwner:
+      type: object
+      required: [team, contact]
+      properties:
+        team: {type: string}
+        contact: {type: [string, 'null']}
+    AdminAuditLogPage:
+      type: object
+      required: [generatedAt, total, items]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        total: {type: integer, minimum: 0}
+        items: {type: array, items: {$ref: '#/components/schemas/AdminAuditLogItem'}}
+    AdminAuditLogItem:
+      type: object
+      required: [id, occurredAt, action, resourceType, outcome, beforeSummary, afterSummary]
+      properties:
+        id: {type: string}
+        occurredAt: {type: string, format: date-time}
+        actorId: {type: [string, 'null']}
+        action: {type: string}
+        resourceType: {type: string}
+        resourceId: {type: [string, 'null']}
+        reason: {type: [string, 'null']}
+        outcome: {type: string, enum: [SUCCESS, FAILED, DENIED]}
+        traceId: {type: [string, 'null']}
+        beforeSummary: {type: string}
+        afterSummary: {type: string}
+    CategoryPolicyPublishRequest:
+      type: object
+      additionalProperties: false
+      required: [policyVersionId, reason]
+      properties:
+        policyVersionId: {type: string, minLength: 1, maxLength: 80}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    CategoryPolicyPublication:
+      type: object
+      required: [id, categoryId, policyVersionId, actorId, idempotencyKey, reason, categoryStatus, publishedAt, replayed]
+      properties:
+        id: {type: string}
+        categoryId: {type: string}
+        policyVersionId: {type: string}
+        previousPolicyVersionId: {type: [string, 'null']}
+        actorId: {type: string}
+        idempotencyKey: {type: string}
+        reason: {type: string}
+        categoryStatus: {type: string, enum: [active]}
+        publishedAt: {type: string, format: date-time}
+        replayed: {type: boolean}
+    PointsAdminAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, items]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/PointsAdminAdjustmentItem'}
+    PointsAdminAdjustmentItem:
+      type: object
+      additionalProperties: false
+      required: [userId, delta]
+      properties:
+        userId: {type: string, minLength: 1, maxLength: 80}
+        delta: {type: string, pattern: '^-?(0|[1-9][0-9]*)(\\.[0-9]{1,4})?$'}
+    PointsAdminAdjustmentBatch:
+      type: object
+      required: [id, actorId, idempotencyKey, reason, itemCount, grantTotal, deductTotal, createdAt, replayed]
+      properties:
+        id: {type: string}
+        actorId: {type: string}
+        idempotencyKey: {type: string}
+        reason: {type: string}
+        itemCount: {type: integer, minimum: 1, maximum: 100}
+        grantTotal: {type: string}
+        deductTotal: {type: string}
+        createdAt: {type: string, format: date-time}
+        replayed: {type: boolean}
+    AdminPointsPricingRule:
+      type: object
+      required: [basePoints, perDateDayPoints, perMillionCapitalPoints, minimumPoints, quoteTtlSeconds]
+      properties:
+        basePoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        perDateDayPoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        perMillionCapitalPoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        minimumPoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        quoteTtlSeconds: {type: integer, minimum: 1, maximum: 86400}
+    AdminPointsPricingVersion:
+      type: object
+      required: [policyVersionId, categoryId, versionNo, status, rule, createdAt, replayed]
+      properties:
+        policyVersionId: {type: string}
+        categoryId: {type: string}
+        versionNo: {type: integer, minimum: 1}
+        status: {type: string, enum: [draft, published]}
+        rule: {$ref: '#/components/schemas/AdminPointsPricingRule'}
+        createdAt: {type: string, format: date-time}
+        effectiveAt: {type: string, format: date-time, nullable: true}
+        replayed: {type: boolean}
+    AdminPointsPricingSummary:
+      type: object
+      required: [categoryId, categoryCode, categoryName, current, drafts]
+      properties:
+        categoryId: {type: string}
+        categoryCode: {type: string}
+        categoryName: {type: string}
+        current: {$ref: '#/components/schemas/AdminPointsPricingVersion', nullable: true}
+        drafts: {type: array, items: {$ref: '#/components/schemas/AdminPointsPricingVersion'}}
+    AdminPointsPricingRequest:
+      type: object
+      additionalProperties: false
+      required: [basePoints, perDateDayPoints, perMillionCapitalPoints, minimumPoints, quoteTtlSeconds, reason]
+      properties:
+        basePoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        perDateDayPoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        perMillionCapitalPoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        minimumPoints: {type: string, pattern: '^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$'}
+        quoteTtlSeconds: {type: integer, minimum: 1, maximum: 86400}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    AdminPointsPricingPublishRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    AdminEntitlementQualityCategories:
+      type: object
+      required: [active, draft, disabled, missingPolicy]
+      properties:
+        active: {type: integer, minimum: 0}
+        draft: {type: integer, minimum: 0}
+        disabled: {type: integer, minimum: 0}
+        missingPolicy: {type: integer, minimum: 0}
+    AdminEntitlementQualityAssignments:
+      type: object
+      required: [active, expired, usersWithoutActiveCategory]
+      properties:
+        active: {type: integer, minimum: 0}
+        expired: {type: integer, minimum: 0}
+        usersWithoutActiveCategory: {type: integer, minimum: 0}
+    AdminEntitlementQualityOverrides:
+      type: object
+      required: [active, expiringNext7Days]
+      properties:
+        active: {type: integer, minimum: 0}
+        expiringNext7Days: {type: integer, minimum: 0}
+    AdminEntitlementQualityIssue:
+      type: object
+      required: [code, severity, count, description]
+      properties:
+        code: {type: string}
+        severity: {type: string, enum: [critical, warning, info]}
+        count: {type: integer, minimum: 0}
+        description: {type: string}
+    AdminAlertSummary:
+      type: object
+      required: [critical, warning, info]
+      properties:
+        critical: {type: integer, minimum: 0}
+        warning: {type: integer, minimum: 0}
+        info: {type: integer, minimum: 0}
+    AdminAlertItem:
+      type: object
+      required: [code, severity, title, description, source, recommendedAction]
+      properties:
+        code: {type: string}
+        severity: {type: string, enum: [critical, warning, info]}
+        title: {type: string}
+        description: {type: string}
+        source: {type: string}
+        recommendedAction: {type: string}
+    ErrorResponse:
+      type: object
+      required: [code, message, traceId]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_FAILED
+        message:
+          type: string
+          example: 请求参数不符合要求
+        traceId:
+          type: string
+          example: trc_01J00000000000000000000000
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+    ErrorDetail:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          example: dateRange.start
+        code:
+          type: string
+          example: REQUIRED
+        message:
+          type: string
+          example: 开始日期不能为空
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AuthenticationError:
+      description: Authentication failed or session is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ForbiddenError:
+      description: Resource or operation is not permitted
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    NotFoundError:
+      description: Resource not found or not visible
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    ConflictError:
+      description: State or idempotency conflict
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}

@@ -152,6 +152,7 @@ class BacktestCatalogValidationTest {
                 "datasetId", "cn-stock-daily",
                 "releaseVersion", "2026-08-11",
                 "sourceType", "clickhouse",
+                "coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"),
                 "components", Map.of("daily", Map.of("tables", Map.of(
                         "none", "stock_daily_v1",
                         "qfq", "stock_daily_qfq_v1",
@@ -174,6 +175,30 @@ class BacktestCatalogValidationTest {
                 .containsEntry("storageMode", "immutable_table")
                 .containsEntry("manifest", manifest);
         assertThat((Map<String, Object>) dataset.get("manifest")).containsKey("components");
+    }
+
+    @Test
+    void rejectsCatalogManifestWithoutCoverageBeforeWritingRun() {
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(clickHouseManifest());
+        manifest.remove("coverage");
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new ObjectMapper()), "前复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        CreateBacktestRequest invalid = new CreateBacktestRequest(
+                "sv-1", request().parameters(),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11",
+                        ManifestHashing.sha256(manifest, new ObjectMapper()), "前复权"),
+                request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("coverage");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
     }
 
     @Test
@@ -281,6 +306,7 @@ class BacktestCatalogValidationTest {
                 "datasetId", "cn-stock-daily",
                 "releaseVersion", "2026-08-11",
                 "sourceType", "clickhouse",
+                "coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"),
                 "components", Map.of("daily", Map.of("tables", Map.of(
                         "none", "stock_daily_v1",
                         "qfq", "stock_daily_qfq_v1",

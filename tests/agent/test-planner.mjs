@@ -50,8 +50,10 @@ function ruleForPath(changedPath) {
   return null;
 }
 
-export function planSuites({ snapshot, profile, only = null, config }) {
-  const candidates = profileSuites(config, profile);
+export function planSuites({ snapshot, profile, only = null, config, scenarioId = null }) {
+  const scenario = scenarioId ? config.scenarios?.find((item) => item.id === scenarioId) : null;
+  const scenarioSuiteIds = scenario?.suites ? new Set(scenario.suites) : null;
+  const candidates = profileSuites(config, profile).filter((suite) => !scenarioSuiteIds || scenarioSuiteIds.has(suite.id));
   const candidateIds = new Set(candidates.map((suite) => suite.id));
   const reasons = {};
 
@@ -96,7 +98,25 @@ export function planSuites({ snapshot, profile, only = null, config }) {
     addSuite(selected, reasons, 'static', '变更感知模式始终执行静态检查');
   }
 
-  if (selected.size === (candidateIds.has('static') ? 1 : 0) && unknownChanges.length > 0) {
+  const strictBusinessProfile = profile === 'release' || profile === 'full';
+  if (strictBusinessProfile && candidateIds.has('business-api')) {
+    addSuite(selected, reasons, 'business-api', 'release/full 始终执行真实业务验收门禁');
+  }
+  if (strictBusinessProfile && candidateIds.has('runtime-integrity')) {
+    addSuite(selected, reasons, 'runtime-integrity', 'release/full 始终确认运行服务健康且版本可核对');
+  }
+  if (strictBusinessProfile && candidateIds.has('admin-user-api')) {
+    addSuite(selected, reasons, 'admin-user-api', 'release/full 始终验证管理员权限和用户管理入口');
+  }
+
+  const alwaysSelectedCount = [
+    candidateIds.has('static') ? 'static' : null,
+    strictBusinessProfile && candidateIds.has('business-api') ? 'business-api' : null,
+    strictBusinessProfile && candidateIds.has('runtime-integrity') ? 'runtime-integrity' : null,
+    strictBusinessProfile && candidateIds.has('admin-user-api') ? 'admin-user-api' : null
+  ].filter(Boolean).length;
+
+  if (selected.size === alwaysSelectedCount && unknownChanges.length > 0) {
     return {
       mode: 'profile-fallback',
       selectedSuiteIds: candidates.map((suite) => suite.id),

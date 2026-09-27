@@ -19,12 +19,12 @@
 ### Task 1: Java service baseline
 
 **Files:**
-- Create: `backend-java/pom.xml`
-- Create: `backend-java/src/main/java/com/helix/quant/HelixApplication.java`
-- Create: `backend-java/src/main/java/com/helix/quant/system/HealthController.java`
-- Create: `backend-java/src/main/resources/application.yml`
-- Create: `backend-java/src/main/resources/application-test.yml`
-- Create: `backend-java/src/test/java/com/helix/quant/system/HealthControllerTest.java`
+- Create: `backend/pom.xml`
+- Create: `backend/src/main/java/com/helix/quant/HelixApplication.java`
+- Create: `backend/src/main/java/com/helix/quant/system/HealthController.java`
+- Create: `backend/src/main/resources/application.yml`
+- Create: `backend/src/main/resources/application-test.yml`
+- Create: `backend/src/test/java/com/helix/quant/system/HealthControllerTest.java`
 
 **Interfaces:**
 - Produces `GET /health/live` with `{status:"UP",checkedAt,version}`.
@@ -41,9 +41,9 @@ Steps:
 ### Task 2: Flyway and local configuration
 
 **Files:**
-- Create: `backend-java/src/main/resources/db/migration/V001__baseline.sql`
-- Modify: `backend-java/src/main/resources/application.yml`
-- Create: `backend-java/README.md`
+- Create: `backend/src/main/resources/db/migration/V001__baseline.sql`
+- Modify: `backend/src/main/resources/application.yml`
+- Create: `backend/README.md`
 
 **Interfaces:**
 - Uses `HELIX_DB_URL`, `HELIX_DB_USERNAME`, `HELIX_DB_PASSWORD`.
@@ -88,4 +88,3 @@ Steps:
 2. Record unavailable prerequisites explicitly, especially Java 21 or PostgreSQL.
 3. Review the diff for legacy route or business-model changes.
 4. Commit only verified R0 changes.
-

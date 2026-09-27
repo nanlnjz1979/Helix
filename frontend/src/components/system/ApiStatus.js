@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { healthClient } from '../../services/helixApi';
+import { typedHealthClient } from '../../services/typedHelixApi';
 
 const initialState = { status: 'loading' };
 
-function ApiStatus({ client = healthClient }) {
+function ApiStatus({ client = typedHealthClient }) {
   const [state, setState] = useState(initialState);
 
   useEffect(() => {
@@ -40,4 +40,3 @@ function ApiStatus({ client = healthClient }) {
 }
 
 export default ApiStatus;
-

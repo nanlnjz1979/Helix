@@ -55,6 +55,42 @@ export function analyzeFailure({ suite, stdout = '', stderr = '', error = null }
       ['检查后端/API 是否启动', '执行健康检查并确认数据库处于 ready 状态']
     );
   }
+  if (/runtime_stale|runtime version|运行服务版本|版本.*不匹配|服务版本.*旧/i.test(lower)) {
+    return makeDiagnosis(
+      'RUNTIME_STALE',
+      0.99,
+      `${context} 连接到的运行服务版本与预期不一致`,
+      text,
+      ['重启当前 API 服务', '确认 HELIX_EXPECTED_API_VERSION 与服务实际版本一致', '重新运行 runtime-integrity']
+    );
+  }
+  if (/business_fixture_missing|no strategies|no published strategy|no ready dataset|no available points|没有策略|没有 published|没有 ready 数据集|没有可用积分/i.test(lower)) {
+    return makeDiagnosis(
+      'BUSINESS_FIXTURE_MISSING',
+      0.98,
+      `${context} 的业务测试数据或测试账号前置条件不完整`,
+      text,
+      ['检查专用测试账号是否存在', '准备 published 策略、ready 数据集和可用积分', '不要用生产账号替代测试账号']
+    );
+  }
+  if (/permission_regression|normal user can access|越权|普通用户.*管理员/i.test(lower)) {
+    return makeDiagnosis(
+      'PERMISSION_REGRESSION',
+      0.99,
+      `${context} 发现权限隔离回归`,
+      text,
+      ['确认普通用户访问管理员接口必须返回 401 或 403', '检查权限计算和管理员路由守卫', '查看对应接口审计日志']
+    );
+  }
+  if (/product_defect|user-management|user management|admin\/users|用户管理/i.test(lower)) {
+    return makeDiagnosis(
+      'PRODUCT_DEFECT',
+      0.9,
+      `${context} 的用户管理业务接口或页面契约不满足预期`,
+      text,
+      ['确认后端是否实现 /api/v1/admin/users', '确认前端 baseURL 与后端 API 前缀一致', '检查用户列表响应是否包含 users 或 items 数组']
+    );
+  }
   if (
     /incompatible types|compilation failure|compilation error|cannot find symbol|ts\d{4}|typescript error|编译失败|编译错误/i.test(
       lower

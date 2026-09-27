@@ -1,606 +1,326 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Table, Button, Modal, Form, Input, Select, message, Typography, InputNumber, DatePicker, Popconfirm, Switch, Space, Divider, Card, Tag, Row, Col } from 'antd';
-import { EditOutlined, DeleteOutlined, PlusOutlined, UserOutlined, EyeOutlined, LockOutlined, FilterOutlined, ReloadOutlined } from '@ant-design/icons';
-import api from '../services/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Switch, Table, Tag, Typography, message
+} from 'antd';
+import {
+  EyeOutlined, LeftOutlined, LockOutlined, ReloadOutlined, RightOutlined, SafetyOutlined, SearchOutlined, StopOutlined, UnlockOutlined
+} from '@ant-design/icons';
+import { typedAdminClient } from '../services/typedHelixApi';
 
-const { Title, Text, Paragraph } = Typography;
-const { Option } = Select;
-const { Search } = Input;
-const { RangePicker } = DatePicker;
+const { Title, Text } = Typography;
 
-const AdminUsers = () => {
+const initialQuery = { q: '', status: undefined, role: undefined, mfa: undefined, cursor: undefined, pageSize: 50 };
+
+const MEMBER_CATEGORY_LABELS = {
+  ADMIN: '管理员',
+  STRATEGY_USER: '一般用户',
+  QUANT_RESEARCHER: '量化研究员',
+  USER: '一般用户'
+};
+
+export function memberCategoryLabel(value) {
+  if (!value) return '未分配';
+  return MEMBER_CATEGORY_LABELS[value] || value;
+}
+
+function errorMessage(error) {
+  const status = error?.response?.status;
+  if (status === 403) return '没有用户管理权限';
+  if (status === 404) return '用户不存在';
+  if (status === 409) return '该管理员账号受保护，操作未执行';
+  return '用户管理暂时不可用';
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString() : '暂无';
+}
+
+export default function AdminUsers() {
+  const [query, setQuery] = useState(initialQuery);
+  const [draftQuery, setDraftQuery] = useState('');
   const [users, setUsers] = useState([]);
+  const [page, setPage] = useState({ nextCursor: null, hasNext: false });
+  const [pageNumber, setPageNumber] = useState(1);
+  const [cursorHistory, setCursorHistory] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
-  const [isDetailModalVisible, setIsDetailModalVisible] = useState(false);
-  const [isResetPasswordModalVisible, setIsResetPasswordModalVisible] = useState(false);
-  const [isFilterVisible, setIsFilterVisible] = useState(false);
-  const [currentUser, setCurrentUser] = useState(null);
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
-  const [searchText, setSearchText] = useState('');
-  const [filters, setFilters] = useState({
-    role: undefined,
-    balanceRange: [0, 1000000],
-    registrationDate: undefined
-  });
-  const [form] = Form.useForm();
-  const [deleteUserId, setDeleteUserId] = useState(null);
+  const [error, setError] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [action, setAction] = useState(null);
+  const [reason, setReason] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
 
-  const fetchUsers = useCallback(async () => {
+  const loadUsers = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      
-      // 构建查询参数
-      const params = {};
-      if (searchText) params.search = searchText;
-      if (filters.role) params.role = filters.role;
-      if (filters.balanceRange) {
-        params.minBalance = filters.balanceRange[0];
-        params.maxBalance = filters.balanceRange[1];
-      }
-      if (filters.registrationDate) {
-        params.startDate = filters.registrationDate[0].format('YYYY-MM-DD');
-        params.endDate = filters.registrationDate[1].format('YYYY-MM-DD');
-      }
-      
-      const response = await api.get('/admin/users', {
-        params
-      });
-      // 后端返回的是包含users数组的对象，需要正确提取
-      setUsers(response.data.users || []);
-    } catch (error) {
-      console.error('获取用户列表失败:', error);
-      message.error('获取用户列表失败');
-      setUsers([]); // 发生错误时设置为空数组
+      const response = await typedAdminClient.listUsers(query);
+      setUsers(response?.items || []);
+      setPage(response?.page || { nextCursor: null, hasNext: false });
+    } catch (requestError) {
+      setUsers([]);
+      setPage({ nextCursor: null, hasNext: false });
+      setError(requestError);
     } finally {
       setLoading(false);
     }
-  }, [searchText, filters]);
+  }, [query]);
 
-  // 获取用户列表
   useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
+    loadUsers();
+  }, [loadUsers]);
 
-  // 处理搜索
-  const handleSearch = (value) => {
-    setSearchText(value);
-    fetchUsers();
+  const resetPagination = (update) => {
+    setPageNumber(1);
+    setCursorHistory([]);
+    setQuery(current => ({ ...current, ...update, cursor: undefined }));
   };
 
-  // 处理筛选
-  const handleFilter = (values) => {
-    setFilters({
-      ...filters,
-      ...values
-    });
-    fetchUsers();
-    setIsFilterVisible(false);
+  const goToNextPage = () => {
+    if (!page.hasNext || !page.nextCursor || loading) return;
+    setCursorHistory(current => [...current, page.nextCursor]);
+    setPageNumber(current => current + 1);
+    setQuery(current => ({ ...current, cursor: page.nextCursor }));
   };
 
-  // 重置筛选
-  const resetFilters = () => {
-    setFilters({
-      role: undefined,
-      balanceRange: [0, 1000000],
-      registrationDate: undefined
-    });
-    setSearchText('');
-    fetchUsers();
+  const goToPreviousPage = () => {
+    if (pageNumber <= 1 || loading) return;
+    const previousCursor = pageNumber === 2 ? undefined : cursorHistory[pageNumber - 3];
+    setCursorHistory(current => current.slice(0, Math.max(0, pageNumber - 2)));
+    setPageNumber(current => current - 1);
+    setQuery(current => ({ ...current, cursor: previousCursor }));
   };
 
-  // 显示用户详情
-  const showUserDetail = (user) => {
-    setCurrentUser(user);
-    setIsDetailModalVisible(true);
-  };
-
-  // 显示重置密码模态框
-  const showResetPasswordModal = (user) => {
-    setCurrentUser(user);
-    setIsResetPasswordModalVisible(true);
-  };
-
-  // 处理重置密码
-  const handleResetPassword = async () => {
+  const showDetail = async (user) => {
+    setDetailLoading(true);
     try {
-      await api.post(`/admin/users/${currentUser._id}/reset-password`);
-      message.success('密码已重置，新密码已发送到用户邮箱');
-      setIsResetPasswordModalVisible(false);
-    } catch (error) {
-      console.error('重置密码失败:', error);
-      message.error('重置密码失败');
+      setDetail(await typedAdminClient.getUser(user.id));
+    } catch (requestError) {
+      message.error(errorMessage(requestError));
+    } finally {
+      setDetailLoading(false);
     }
   };
 
-  // 处理批量删除
-  const handleBatchDelete = async () => {
-    try {
-      await api.post('/admin/users/batch-delete', { userIds: selectedRowKeys });
-      message.success('批量删除成功');
-      setSelectedRowKeys([]);
-      fetchUsers();
-    } catch (error) {
-      console.error('批量删除失败:', error);
-      message.error('批量删除失败');
+  const openAction = (type, user, nextStatus) => {
+    setAction({ type, user, nextStatus });
+    setReason('');
+  };
+
+  const closeAction = () => {
+    if (!actionLoading) {
+      setAction(null);
+      setReason('');
     }
   };
 
-  // 处理用户状态切换
-  const handleStatusChange = async (userId, status) => {
-    try {
-      // 使用现有的updateUser路由来更新用户状态
-      await api.put(`/admin/users/${userId}`, { active: status });
-      message.success(status ? '用户已启用' : '用户已禁用');
-      fetchUsers();
-    } catch (error) {
-      console.error('修改用户状态失败:', error);
-      message.error('修改用户状态失败');
+  const runAction = async () => {
+    const normalizedReason = reason.trim();
+    if (!normalizedReason) {
+      message.error('请输入操作理由');
+      return;
     }
-  };
-
-  // 显示编辑用户模态框
-  const showModal = (user = null) => {
-    setCurrentUser(user);
-    if (user) {
-      form.setFieldsValue({
-        username: user.username,
-        email: user.email,
-        role: user.role
-      });
-    } else {
-      form.resetFields();
-    }
-    setIsModalVisible(true);
-  };
-
-  // 处理表单提交
-  const handleOk = async () => {
+    setActionLoading(true);
     try {
-      const values = await form.validateFields();
-      
-      if (currentUser) {
-        // 更新用户
-        await api.put(`/admin/users/${currentUser._id}/role`, { role: values.role });
-        message.success('用户更新成功');
+      if (action.type === 'status') {
+        await typedAdminClient.changeUserStatus(action.user.id, {
+          status: action.nextStatus,
+          reason: normalizedReason
+        });
+        message.success(action.nextStatus === 'active' ? '用户已启用' : '用户已禁用');
+      } else if (action.type === 'sessions') {
+        const result = await typedAdminClient.revokeUserSessions(action.user.id, normalizedReason);
+        message.success(`已撤销 ${result.revokedCount} 个活跃会话`);
+      } else if (action.type === 'mfa') {
+        await typedAdminClient.resetUserMfa(action.user.id, normalizedReason);
+        message.success('MFA 重置请求已受理');
       } else {
-        // 创建用户（这里只是示例，实际创建用户应使用注册API）
-        message.info('请使用注册页面创建新用户');
+        await typedAdminClient.requestUserPasswordReset(action.user.id, normalizedReason);
+        message.success('密码重置请求已受理');
       }
-      
-      setIsModalVisible(false);
-      fetchUsers();
-    } catch (error) {
-      console.error('操作失败:', error);
-      message.error('操作失败');
+      setAction(null);
+      setReason('');
+      await loadUsers();
+    } catch (requestError) {
+      message.error(errorMessage(requestError));
+    } finally {
+      setActionLoading(false);
     }
   };
 
-  // 显示删除确认模态框
-  const showDeleteConfirm = (userId) => {
-    setDeleteUserId(userId);
-    setIsDeleteModalVisible(true);
-  };
-
-  // 处理删除用户
-  const handleDelete = async () => {
-    try {
-      await api.delete(`/admin/users/${deleteUserId}`);
-      message.success('用户删除成功');
-      setIsDeleteModalVisible(false);
-      fetchUsers();
-    } catch (error) {
-      console.error('删除用户失败:', error);
-      message.error('删除用户失败');
-    }
-  };
-
-  // 表格列配置
   const columns = [
     {
-      title: '用户名',
-      dataIndex: 'username',
-      key: 'username',
-      sorter: (a, b) => a.username.localeCompare(b.username),
-      render: (text, record) => (
-        <Space>
-          <UserOutlined />
-          <span>{text}</span>
-        </Space>
-      )
+      title: '邮箱', dataIndex: 'email', key: 'email', ellipsis: true,
+      render: (value, record) => <Space direction="vertical" size={0}><Text strong>{value}</Text><Text type="secondary">{record.id}</Text></Space>
     },
     {
-      title: '邮箱',
-      dataIndex: 'email',
-      key: 'email',
-      ellipsis: true
+      title: '状态', dataIndex: 'status', key: 'status',
+      render: value => <Tag color={value === 'active' ? 'green' : 'default'}>{value === 'active' ? '启用' : '禁用'}</Tag>
     },
     {
-      title: '角色',
-      dataIndex: 'role',
-      key: 'role',
-      filters: [
-        { text: '管理员', value: 'admin' },
-        { text: '普通用户', value: 'user' }
-      ],
-      onFilter: (value, record) => record.role === value,
-      render: role => (
-        <Tag color={role === 'admin' ? 'green' : 'blue'}>
-          {role === 'admin' ? '管理员' : '普通用户'}
-        </Tag>
-      )
+      title: '人员类别', dataIndex: 'role', key: 'role',
+      render: value => value === 'ADMIN'
+        ? <Tag color="gold">管理员</Tag>
+        : <Tag>{memberCategoryLabel(value)}</Tag>
     },
     {
-      title: '账户余额',
-      dataIndex: 'balance',
-      key: 'balance',
-      sorter: (a, b) => a.balance - b.balance,
-      render: balance => `¥${balance.toLocaleString()}`
+      title: 'MFA', dataIndex: 'mfaEnabled', key: 'mfaEnabled',
+      render: value => <Tag color={value ? 'green' : 'default'}>{value ? '已启用' : '未启用'}</Tag>
     },
+    { title: '活跃会话', dataIndex: 'activeSessionCount', key: 'activeSessionCount' },
+    { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', render: formatDate },
+    { title: '最后登录', dataIndex: 'lastActiveAt', key: 'lastActiveAt', render: formatDate },
     {
-      title: '交易总额',
-      dataIndex: 'tradingVolume',
-      key: 'tradingVolume',
-      sorter: (a, b) => a.tradingVolume - b.tradingVolume,
-      render: volume => volume ? `¥${volume.toLocaleString()}` : '¥0'
-    },
-    {
-      title: '注册时间',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      sorter: (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
-      render: date => new Date(date).toLocaleString()
-    },
-    {
-      title: '最后登录',
-      dataIndex: 'lastLogin',
-      key: 'lastLogin',
-      sorter: (a, b) => new Date(a.lastLogin) - new Date(b.lastLogin),
-      render: date => date ? new Date(date).toLocaleString() : '从未登录'
-    },
-    {
-      title: '状态',
-      dataIndex: 'active',
-      key: 'active',
-      filters: [
-        { text: '活跃', value: true },
-        { text: '非活跃', value: false }
-      ],
-      onFilter: (value, record) => record.active === value,
-      render: (active, record) => (
-        record.role === 'admin' ? (
-          <Tag color="default">管理员</Tag>
-        ) : (
-          <Switch
-            checked={active}
-            onChange={(checked) => handleStatusChange(record._id, checked)}
-            checkedChildren="启用"
-            unCheckedChildren="禁用"
-          />
-        )
-      )
-    },
-    {
-      title: '操作',
-      key: 'action',
+      title: '操作', key: 'actions', width: 360,
       render: (_, record) => (
-        <Space size="middle">
-          <Button
-            type="link"
-            icon={<EyeOutlined />}
-            onClick={() => showUserDetail(record)}
-          >
-            详情
-          </Button>
-          <Button
-            type="link"
-            icon={<EditOutlined />}
-            onClick={() => showModal(record)}
-            disabled={record.role === 'admin' && localStorage.getItem('username') === record.username}
-          >
-            编辑角色
-          </Button>
-          <Button
-            type="link"
-            icon={<LockOutlined />}
-            onClick={() => showResetPasswordModal(record)}
-            disabled={record.role === 'admin'}
-          >
-            重置密码
-          </Button>
-          <Popconfirm
-            title="确定要删除此用户吗？"
-            description="此操作不可撤销，删除后用户数据将无法恢复。"
-            onConfirm={() => showDeleteConfirm(record._id)}
-            okText="确定"
-            cancelText="取消"
-            placement="left"
-          >
-            <Button
-              type="link"
-              danger
-              icon={<DeleteOutlined />}
-              disabled={record.role === 'admin'}
-            >
-              删除
-            </Button>
-          </Popconfirm>
+        <Space wrap>
+          <Button size="small" icon={<EyeOutlined />} onClick={() => showDetail(record)}>查看详情</Button>
+          <Button size="small" icon={<StopOutlined />} onClick={() => openAction('sessions', record)}>撤销会话</Button>
+          <Button size="small" icon={<LockOutlined />} onClick={() => openAction('password', record)}>发起密码重置</Button>
+          <Button size="small" icon={<SafetyOutlined />} onClick={() => openAction('mfa', record)}>重置 MFA</Button>
+          <Switch
+            aria-label={`${record.email} 状态`}
+            checked={record.status === 'active'}
+            checkedChildren={<UnlockOutlined />}
+            unCheckedChildren={<LockOutlined />}
+            onChange={checked => openAction('status', record, checked ? 'active' : 'disabled')}
+          />
         </Space>
       )
     }
   ];
 
-  // 行选择配置
-  const rowSelection = {
-    selectedRowKeys,
-    onChange: (newSelectedRowKeys) => {
-      setSelectedRowKeys(newSelectedRowKeys);
-    },
-    getCheckboxProps: (record) => ({
-      disabled: record.role === 'admin',
-    }),
-  };
-
   return (
     <div>
-      <Title level={4}>用户管理</Title>
-      
-      {/* 搜索和筛选区域 */}
-      <Card style={{ marginBottom: 16 }}>
-        <Row gutter={16} align="middle">
-          <Col flex="auto">
-            <Search
-              placeholder="搜索用户名或邮箱"
-              allowClear
-              enterButton="搜索"
-              size="middle"
-              onSearch={handleSearch}
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-            />
-          </Col>
-          <Col>
-            <Button
-              type="default"
-              icon={<FilterOutlined />}
-              onClick={() => setIsFilterVisible(true)}
-            >
-              高级筛选
-            </Button>
-          </Col>
-          <Col>
-            <Button
-              type="default"
-              icon={<ReloadOutlined />}
-              onClick={resetFilters}
-            >
-              重置
-            </Button>
-          </Col>
-        </Row>
+      <Space align="center" style={{ marginBottom: 16 }}>
+        <Title level={4} style={{ margin: 0 }}>用户管理</Title>
+        <Button icon={<ReloadOutlined />} onClick={loadUsers} loading={loading}>刷新</Button>
+      </Space>
+
+      <Card size="small" style={{ marginBottom: 16 }}>
+        <Space wrap>
+          <Input.Search
+            allowClear
+            value={draftQuery}
+            onChange={event => setDraftQuery(event.target.value)}
+            onSearch={value => resetPagination({ q: value.trim() })}
+            placeholder="搜索邮箱或用户 ID"
+            enterButton={<><SearchOutlined /> 搜索</>}
+            style={{ width: 280 }}
+          />
+          <Select
+            allowClear
+            placeholder="状态"
+            value={query.status}
+            onChange={value => resetPagination({ status: value })}
+            options={[{ value: 'active', label: '启用' }, { value: 'disabled', label: '禁用' }]}
+            style={{ width: 120 }}
+          />
+          <Select
+            allowClear
+            placeholder="人员类别"
+            value={query.role}
+            onChange={value => resetPagination({ role: value })}
+            options={[
+              { value: 'ADMIN', label: '管理员' },
+              { value: 'STRATEGY_USER', label: '一般用户' },
+              { value: 'QUANT_RESEARCHER', label: '量化研究员' }
+            ]}
+            style={{ width: 130 }}
+          />
+          <Select
+            allowClear
+            placeholder="MFA"
+            value={query.mfa}
+            onChange={value => resetPagination({ mfa: value })}
+            options={[{ value: 'enabled', label: 'MFA 已启用' }, { value: 'disabled', label: 'MFA 未启用' }]}
+            style={{ width: 150 }}
+          />
+          <Button onClick={() => { setDraftQuery(''); resetPagination(initialQuery); }}>重置筛选</Button>
+        </Space>
       </Card>
 
-      {/* 批量操作区域 */}
-      <div style={{ marginBottom: 16 }}>
-        <Space>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => showModal()}
-          >
-            添加用户
-          </Button>
-          <Button
-            type="danger"
-            disabled={selectedRowKeys.length === 0}
-            onClick={handleBatchDelete}
-          >
-            批量删除 ({selectedRowKeys.length})
-          </Button>
-        </Space>
-      </div>
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          message={errorMessage(error)}
+          action={<Button size="small" onClick={loadUsers}>重试</Button>}
+          style={{ marginBottom: 16 }}
+        />
+      )}
 
       <Table
+        rowKey="id"
+        loading={loading}
         columns={columns}
         dataSource={users}
-        rowKey="_id"
-        loading={loading}
-        pagination={{
-          pageSize: 10,
-          showSizeChanger: true,
-          showTotal: (total) => `共 ${total} 个用户`
-        }}
-        rowSelection={rowSelection}
-        scroll={{ x: 1200 }}
-        locale={{
-          emptyText: loading ? '加载中...' : '暂无用户数据'
-        }}
+        pagination={false}
+        scroll={{ x: 1350 }}
+        locale={{ emptyText: error ? '暂无用户数据' : '暂无用户' }}
       />
+      <Space align="center" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+        <Text type="secondary">第 {pageNumber} 页 · 每页 {query.pageSize} 条</Text>
+        <Button
+          icon={<LeftOutlined />}
+          disabled={pageNumber === 1 || loading}
+          onClick={goToPreviousPage}
+        >上一页</Button>
+        <Button
+          icon={<RightOutlined />}
+          disabled={!page.hasNext || loading}
+          onClick={goToNextPage}
+        >下一页</Button>
+      </Space>
 
-      {/* 编辑用户模态框 */}
       <Modal
-        title={currentUser ? '编辑用户角色' : '添加用户'}
-        open={isModalVisible}
-        onOk={handleOk}
-        onCancel={() => setIsModalVisible(false)}
-        width={500}
-      >
-        <Form
-          form={form}
-          layout="vertical"
-        >
-          {currentUser ? (
-            <>
-              <Form.Item label="用户名" name="username" disabled>
-                <Input placeholder="用户名" />
-              </Form.Item>
-              <Form.Item label="邮箱" name="email" disabled>
-                <Input placeholder="邮箱" />
-              </Form.Item>
-            </>
-          ) : (
-            <>
-              <Form.Item
-                label="用户名"
-                name="username"
-                rules={[{ required: true, message: '请输入用户名' }]}
-              >
-                <Input placeholder="用户名" />
-              </Form.Item>
-              <Form.Item
-                label="邮箱"
-                name="email"
-                rules={[{ required: true, message: '请输入邮箱' }]}
-              >
-                <Input placeholder="邮箱" />
-              </Form.Item>
-              <Form.Item
-                label="初始密码"
-                name="password"
-                rules={[{ required: true, message: '请设置初始密码' }]}
-              >
-                <Input.Password placeholder="初始密码" />
-              </Form.Item>
-            </>
-          )}
-          <Form.Item
-            label="角色"
-            name="role"
-            rules={[{ required: true, message: '请选择角色' }]}
-          >
-            <Select placeholder="请选择角色">
-              <Option value="user">普通用户</Option>
-              <Option value="admin">管理员</Option>
-            </Select>
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* 删除确认模态框 */}
-      <Modal
-        title="确认删除"
-        open={isDeleteModalVisible}
-        onOk={handleDelete}
-        onCancel={() => setIsDeleteModalVisible(false)}
+        open={Boolean(action)}
+        title={action?.type === 'status' ? (action.nextStatus === 'active' ? '启用用户' : '禁用用户') : action?.type === 'sessions' ? '撤销全部活跃会话' : action?.type === 'mfa' ? '重置 MFA' : '发起密码重置'}
+        onCancel={closeAction}
+        onOk={runAction}
         okText="确认"
         cancelText="取消"
-        okType="danger"
+        confirmLoading={actionLoading}
       >
-        <p>确定要删除此用户吗？此操作不可撤销，删除后用户数据将无法恢复。</p>
+        <Text type="secondary">{action?.user?.email}</Text>
+        <Input.TextArea
+          autoFocus
+          value={reason}
+          onChange={event => setReason(event.target.value)}
+          placeholder="操作理由"
+          maxLength={500}
+          showCount
+          rows={4}
+          style={{ marginTop: 12 }}
+        />
       </Modal>
 
-      {/* 用户详情模态框 */}
       <Modal
+        open={Boolean(detail)}
         title="用户详情"
-        open={isDetailModalVisible}
-        onCancel={() => setIsDetailModalVisible(false)}
-        width={600}
-        footer={[
-          <Button key="close" onClick={() => setIsDetailModalVisible(false)}>
-            关闭
-          </Button>
-        ]}
+        onCancel={() => setDetail(null)}
+        footer={<Button onClick={() => setDetail(null)}>关闭</Button>}
+        confirmLoading={detailLoading}
       >
-        {currentUser && (
-          <div>
-            <div style={{ marginBottom: 16 }}>
-              <Paragraph>
-                <Text strong>用户名：</Text>
-                {currentUser.username}
-              </Paragraph>
-              <Paragraph>
-                <Text strong>邮箱：</Text>
-                {currentUser.email}
-              </Paragraph>
-              <Paragraph>
-                <Text strong>角色：</Text>
-                <Tag color={currentUser.role === 'admin' ? 'green' : 'blue'}>
-                  {currentUser.role === 'admin' ? '管理员' : '普通用户'}
-                </Tag>
-              </Paragraph>
-              <Paragraph>
-                <Text strong>账户余额：</Text>
-                ¥{currentUser.balance.toLocaleString()}
-              </Paragraph>
-              <Paragraph>
-                <Text strong>交易总额：</Text>
-                ¥{currentUser.tradingVolume ? currentUser.tradingVolume.toLocaleString() : '0'}
-              </Paragraph>
+        {detail && <>
+          <Descriptions column={1} size="small" bordered>
+            <Descriptions.Item label="邮箱">{detail.email}</Descriptions.Item>
+            <Descriptions.Item label="用户 ID">{detail.id}</Descriptions.Item>
+            <Descriptions.Item label="状态">{detail.status === 'active' ? '启用' : '禁用'}</Descriptions.Item>
+            <Descriptions.Item label="人员类别">{memberCategoryLabel(detail.role)}</Descriptions.Item>
+            <Descriptions.Item label="MFA">{detail.mfaEnabled ? '已启用' : '未启用'}</Descriptions.Item>
+            <Descriptions.Item label="活跃会话">{detail.activeSessionCount}</Descriptions.Item>
+            <Descriptions.Item label="最后登录">{formatDate(detail.lastActiveAt)}</Descriptions.Item>
+            <Descriptions.Item label="设备">{detail.devices?.length || 0}</Descriptions.Item>
+          </Descriptions>
+          <Typography.Title level={5}>最近审计</Typography.Title>
+          {detail.recentAudits?.length ? detail.recentAudits.map((item, index) => (
+            <div key={`${item.action}-${index}`} style={{ marginBottom: 8 }}>
+              <Text>{item.action}</Text><Text type="secondary"> · {item.outcome} · {formatDate(item.occurredAt)}</Text>
             </div>
-            <Divider />
-            <div>
-              <Paragraph>
-                <Text strong>注册时间：</Text>
-                {new Date(currentUser.createdAt).toLocaleString()}
-              </Paragraph>
-              <Paragraph>
-                <Text strong>最后登录：</Text>
-                {currentUser.lastLogin ? new Date(currentUser.lastLogin).toLocaleString() : '从未登录'}
-              </Paragraph>
-              <Paragraph>
-                <Text strong>状态：</Text>
-                {currentUser.active ? (
-                  <Tag color="green">活跃</Tag>
-                ) : (
-                  <Tag color="red">禁用</Tag>
-                )}
-              </Paragraph>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* 重置密码模态框 */}
-      <Modal
-        title="重置密码"
-        open={isResetPasswordModalVisible}
-        onOk={handleResetPassword}
-        onCancel={() => setIsResetPasswordModalVisible(false)}
-        okText="确认重置"
-        cancelText="取消"
-        okType="primary"
-      >
-        <p>确定要重置用户 "{currentUser?.username}" 的密码吗？</p>
-        <p style={{ color: '#faad14', marginTop: 8 }}>重置后，系统将生成随机密码并发送到用户邮箱。</p>
-      </Modal>
-
-      {/* 筛选条件模态框 */}
-      <Modal
-        title="高级筛选"
-        open={isFilterVisible}
-        onOk={() => {
-          const values = form.getFieldsValue();
-          handleFilter(values);
-        }}
-        onCancel={() => setIsFilterVisible(false)}
-        width={500}
-      >
-        <Form form={form} layout="vertical">
-          <Form.Item name="role" label="角色">
-            <Select placeholder="选择角色">
-              <Option value="admin">管理员</Option>
-              <Option value="user">普通用户</Option>
-            </Select>
-          </Form.Item>
-          <Form.Item label="余额范围">
-            <Space>
-              <Form.Item name="minBalance" noStyle>
-                <InputNumber placeholder="最小余额" min={0} style={{ width: 120 }} />
-              </Form.Item>
-              <span>至</span>
-              <Form.Item name="maxBalance" noStyle>
-                <InputNumber placeholder="最大余额" min={0} style={{ width: 120 }} />
-              </Form.Item>
-            </Space>
-          </Form.Item>
-          <Form.Item name="registrationDate" label="注册日期范围">
-            <RangePicker style={{ width: '100%' }} />
-          </Form.Item>
-        </Form>
+          )) : <Text type="secondary">暂无审计记录</Text>}
+        </>}
       </Modal>
     </div>
   );
-};
-
-export default AdminUsers;
+}

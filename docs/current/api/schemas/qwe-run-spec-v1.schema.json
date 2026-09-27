@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helix.example/schemas/qwe-run-spec-v1.schema.json",
+  "title": "QWe RunSpec v1",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "code"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "runId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"},
+    "code": {"type": "string", "minLength": 1, "maxLength": 2097152},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wallSeconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600},
+        "cpuSeconds": {"type": "integer", "exclusiveMinimum": 0, "maximum": 3600},
+        "memoryBytes": {"type": "integer", "exclusiveMinimum": 0, "maximum": 4294967296},
+        "maxOutputBytes": {"type": "integer", "exclusiveMinimum": 0, "maximum": 16777216},
+        "maxProcesses": {"type": "integer", "exclusiveMinimum": 0, "maximum": 256}
+      }
+    }
+  }
+}

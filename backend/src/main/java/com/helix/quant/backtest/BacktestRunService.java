@@ -12,12 +12,17 @@ import com.helix.quant.entitlement.PointsHold;
 import com.helix.quant.entitlement.PointsInsufficientException;
 import com.helix.quant.entitlement.PointsLedgerRepository;
 import com.helix.quant.entitlement.BacktestQuotaService;
+import com.helix.quant.strategy.StrategyCompileResult;
+import com.helix.quant.strategy.StrategyCompiler;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -29,7 +34,9 @@ import java.util.regex.Pattern;
 public class BacktestRunService {
     private static final int DEFAULT_PAGE_SIZE = 50;
     private static final int MAX_PAGE_SIZE = 200;
+    private static final int MAX_SYMBOLS = 200;
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
     private static final Set<String> REQUIRED_ADJUSTMENT_TABLES = Set.of("none", "qfq", "hfq");
 
     private final BacktestRunRepository repository;
@@ -41,6 +48,7 @@ public class BacktestRunService {
     private final PointsLedgerRepository pointsLedger;
     private final BacktestQuotaService quotaService;
     private final ObjectMapper objectMapper;
+    private StrategyCompiler strategyCompiler;
 
     public BacktestRunService(BacktestRunRepository repository, ObjectMapper objectMapper) {
         this(repository, null, null, null, null, null, null, null, objectMapper);
@@ -78,6 +86,11 @@ public class BacktestRunService {
         this.pointsLedger = pointsLedger;
         this.quotaService = quotaService;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    public void setStrategyCompiler(StrategyCompiler strategyCompiler) {
+        this.strategyCompiler = strategyCompiler;
     }
 
     public BacktestRunService(BacktestRunRepository repository,
@@ -189,6 +202,7 @@ public class BacktestRunService {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("strategyVersionId", request.strategyVersionId());
         snapshot.put("parameters", copyParameters(request.parameters()));
+        snapshot.put("symbols", normalizeSymbols(request.symbols()));
         Map<String, Object> dataset = new LinkedHashMap<>();
         dataset.put("id", request.dataset().id());
         dataset.put("version", request.dataset().version());
@@ -325,6 +339,7 @@ public class BacktestRunService {
                             .collect(java.util.stream.Collectors.toMap(entry -> (String) entry.getKey(),
                                     Map.Entry::getValue))
                             : Map.of(),
+                    symbolsFromSnapshot(snapshot.get("symbols")),
                     new CreateBacktestRequest.Dataset(
                             String.valueOf(dataset.get("id")),
                             String.valueOf(dataset.get("version")),
@@ -347,6 +362,20 @@ public class BacktestRunService {
 
     private String nullableString(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    private List<String> symbolsFromSnapshot(Object value) {
+        if (!(value instanceof List<?> rawSymbols)) {
+            throw new BacktestValidationException("原回测快照缺少 symbols");
+        }
+        List<String> symbols = new ArrayList<>();
+        for (Object symbol : rawSymbols) {
+            if (!(symbol instanceof String)) {
+                throw new BacktestValidationException("原回测快照 symbols 格式不合法");
+            }
+            symbols.add((String) symbol);
+        }
+        return normalizeSymbols(symbols);
     }
 
     private BacktestQuote zeroQuote() {
@@ -395,6 +424,7 @@ public class BacktestRunService {
         if (request == null || request.strategyVersionId() == null || request.strategyVersionId().isBlank()) {
             throw new BacktestValidationException("strategyVersionId 不能为空");
         }
+        normalizeSymbols(request.symbols());
         if (request.dataset() == null || request.dataset().id() == null || request.dataset().id().isBlank()
                 || request.dataset().version() == null || request.dataset().version().isBlank()
                 || request.dataset().manifestHash() == null || request.dataset().manifestHash().isBlank()
@@ -413,6 +443,27 @@ public class BacktestRunService {
         }
         normalizeAdjustmentMode(request.dataset().adjustmentMode());
         normalizeStrategyEntryPoint(request.strategyEntryPoint());
+    }
+
+    private List<String> normalizeSymbols(List<String> symbols) {
+        if (symbols == null || symbols.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (String symbol : symbols) {
+            if (symbol == null) {
+                throw new BacktestValidationException("symbols 包含无效股票代码");
+            }
+            String value = symbol.trim();
+            if (!SAFE_SYMBOL.matcher(value).matches()) {
+                throw new BacktestValidationException("symbols 包含无效股票代码");
+            }
+            normalized.add(value);
+            if (normalized.size() > MAX_SYMBOLS) {
+                throw new BacktestValidationException("symbols 数量不能超过 " + MAX_SYMBOLS);
+            }
+        }
+        return List.copyOf(normalized);
     }
 
     private Map<String, Object> copyParameters(Map<String, Object> parameters) {
@@ -449,6 +500,17 @@ public class BacktestRunService {
         if (releaseVersion != null && !datasetVersion.version().equals(String.valueOf(releaseVersion))) {
             throw new BacktestValidationException("dataset Manifest releaseVersion 与目录不一致");
         }
+        Object coverageValue = manifest.get("coverage");
+        if (!(coverageValue instanceof Map<?, ?> coverage)) {
+            throw new BacktestValidationException("dataset Manifest 缺少 coverage");
+        }
+        java.time.LocalDate manifestStart = parseManifestDate(coverage.get("start"), "coverage.start");
+        java.time.LocalDate manifestEnd = parseManifestDate(coverage.get("end"), "coverage.end");
+        if (manifestStart.isAfter(manifestEnd)
+                || !manifestStart.equals(datasetVersion.coverageStart())
+                || !manifestEnd.equals(datasetVersion.coverageEnd())) {
+            throw new BacktestValidationException("dataset Manifest coverage 与目录不一致");
+        }
         Object componentsValue = manifest.get("components");
         if (!(componentsValue instanceof Map<?, ?> components)) {
             throw new BacktestValidationException("dataset Manifest 缺少 components");
@@ -473,6 +535,17 @@ public class BacktestRunService {
         }
     }
 
+    private java.time.LocalDate parseManifestDate(Object value, String field) {
+        if (!(value instanceof String text) || text.isBlank()) {
+            throw new BacktestValidationException("dataset Manifest " + field + " 不能为空");
+        }
+        try {
+            return java.time.LocalDate.parse(text.trim());
+        } catch (java.time.format.DateTimeParseException exception) {
+            throw new BacktestValidationException("dataset Manifest " + field + " 格式不合法");
+        }
+    }
+
     private void validateStrategySource(StrategyVersionRecord strategyVersion, String entryPoint) {
         String code = strategyVersion.code();
         if (code == null || code.isBlank()) {
@@ -483,6 +556,21 @@ public class BacktestRunService {
         }
         if (strategyVersion.codeHash() == null || !strategyVersion.codeHash().equals(sha256(code))) {
             throw new BacktestValidationException("策略源码 codeHash 与目录不一致");
+        }
+        if (strategyCompiler != null && strategyCompiler.available()) {
+            StrategyCompileResult compiled;
+            try {
+                compiled = strategyCompiler.compile(code, entryPoint);
+            } catch (RuntimeException exception) {
+                throw new BacktestValidationException("策略源码编译未通过");
+            }
+            if (compiled == null || !"success".equals(compiled.status())) {
+                String message = compiled == null || compiled.message() == null || compiled.message().isBlank()
+                        ? "策略源码编译未通过"
+                        : compiled.message();
+                throw new BacktestValidationException(message);
+            }
+            return;
         }
         if ("qwesdk_script_v1".equals(entryPoint)
                 && (!code.contains("main(") || !code.contains("runtime"))) {
@@ -534,9 +622,9 @@ public class BacktestRunService {
         return Map.of(
                 "wallSeconds", 300,
                 "cpuSeconds", 300,
-                "memoryBytes", 1073741824,
+                "memoryBytes", 4294967296L,
                 "maxOutputBytes", 1048576,
-                "maxProcesses", 32);
+                "maxProcesses", 128);
     }
 
     private String sha256(String value) {

@@ -8,6 +8,9 @@ test('passes only approved runtime variables and explicit overrides to child pro
     HOME: '/tmp/home',
     HELIX_API_BASE_URL: 'http://localhost:8080',
     HELIX_API_TIMEOUT_MS: '2500',
+    HELIX_BUSINESS_EMAIL: 'qa@example.com',
+    HELIX_BUSINESS_PASSWORD: 'business-secret',
+    HELIX_BUSINESS_START_DATE: '2024-01-01',
     HELIX_LOAD_TIMEOUT_MS: '3000',
     HELIX_LOAD_MAX_P95_MS: '750',
     HELIX_LOAD_MAX_ERROR_RATE: '0.05',
@@ -22,6 +25,9 @@ test('passes only approved runtime variables and explicit overrides to child pro
   assert.equal(childEnv.PATH, '/bin');
   assert.equal(childEnv.HELIX_API_BASE_URL, 'http://localhost:8080');
   assert.equal(childEnv.HELIX_API_TIMEOUT_MS, '2500');
+  assert.equal(childEnv.HELIX_BUSINESS_EMAIL, 'qa@example.com');
+  assert.equal(childEnv.HELIX_BUSINESS_PASSWORD, 'business-secret');
+  assert.equal(childEnv.HELIX_BUSINESS_START_DATE, '2024-01-01');
   assert.equal(childEnv.HELIX_LOAD_TIMEOUT_MS, '3000');
   assert.equal(childEnv.HELIX_LOAD_MAX_P95_MS, '750');
   assert.equal(childEnv.HELIX_LOAD_MAX_ERROR_RATE, '0.05');

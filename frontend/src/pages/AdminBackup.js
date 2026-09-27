@@ -1,195 +1,126 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Card, Tabs, Button, Table, Tag, message, Space, Statistic, Row, Col, Modal, Form, Select } from 'antd';
-import { CloudUploadOutlined, CloudDownloadOutlined, SafetyCertificateOutlined, DatabaseOutlined, ReloadOutlined } from '@ant-design/icons';
-import api from '../services/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Card, Col, Descriptions, Empty, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { DatabaseOutlined, ReloadOutlined } from '@ant-design/icons';
+import { typedAdminClient } from '../services/typedHelixApi';
 
-const { TabPane } = Tabs;
+const { Title, Text } = Typography;
 
-const AdminBackup = () => {
-  const [loading, setLoading] = useState(false);
-  const [backups, setBackups] = useState([]);
-  const [selectedBackup, setSelectedBackup] = useState(null);
-  const [verifyLoading, setVerifyLoading] = useState(false);
-  const [restoreLoading, setRestoreLoading] = useState(false);
-  const [restoreModalVisible, setRestoreModalVisible] = useState(false);
-  const [restoreForm] = Form.useForm();
+const statusColor = (status) => ({
+  SUCCEEDED: 'green', VERIFIED: 'green', HEALTHY: 'green', PASSED: 'green',
+  RUNNING: 'blue', PENDING: 'gold', DEGRADED: 'orange', FAILED: 'red', UNKNOWN: 'default'
+}[status] || 'default');
 
-  const fetchBackups = async () => {
+const formatDate = (value) => value ? new Date(value).toLocaleString() : '--';
+const formatBytes = (value) => {
+  if (value === null || value === undefined) return '--';
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+};
+
+function StatusTag({ value }) {
+  return value ? <Tag color={statusColor(value)}>{value}</Tag> : <Text type="secondary">--</Text>;
+}
+
+export default function AdminBackup() {
+  const [state, setState] = useState({ loading: true, data: null, error: null });
+  const load = useCallback(async () => {
+    setState(previous => ({ ...previous, loading: true, error: null }));
     try {
-      setLoading(true);
-      const resp = await api.get('/admin/backup/list');
-      const list = resp.data?.data || [];
-      setBackups(list);
-      if (list.length > 0 && !selectedBackup) {
-        setSelectedBackup(list[0]);
-      }
-    } catch (e) {
-      message.error('获取备份列表失败');
-    } finally {
-      setLoading(false);
+      setState({ loading: false, data: await typedAdminClient.getBackupOverview(), error: null });
+    } catch (error) {
+      setState({ loading: false, data: null, error });
     }
-  };
-
-  const runBackup = async () => {
-    try {
-      setLoading(true);
-      const resp = await api.post('/admin/backup/run');
-      const item = resp.data?.data;
-      message.success('备份执行成功');
-      await fetchBackups();
-      setSelectedBackup({ id: item.id, dir: item.path, manifest: item.manifest, totalSize: Object.values(item.manifest.sizes || {}).reduce((a, b) => a + b, 0) });
-    } catch (e) {
-      message.error(e?.response?.data?.message || '备份执行失败');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const verifyBackup = async (record) => {
-    try {
-      setVerifyLoading(true);
-      const resp = await api.post('/admin/backup/verify', { id: record.id });
-      const result = resp.data?.data || {};
-      const fail = Object.values(result).filter(r => !r.ok);
-      if (fail.length === 0) {
-        message.success('校验成功：所有文件一致');
-      } else {
-        message.warning(`校验完成：${fail.length} 个文件不一致`);
-      }
-    } catch (e) {
-      message.error('校验失败');
-    } finally {
-      setVerifyLoading(false);
-    }
-  };
-
-  const openRestore = (record) => {
-    setSelectedBackup(record);
-    restoreForm.resetFields();
-    const models = record?.manifest?.models || [];
-    restoreForm.setFieldsValue({ models, mode: 'replace' });
-    setRestoreModalVisible(true);
-  };
-
-  const doRestore = async () => {
-    try {
-      const values = await restoreForm.validateFields();
-      setRestoreLoading(true);
-      await api.post('/admin/backup/restore', { id: selectedBackup.id, models: values.models, mode: values.mode });
-      message.success('恢复执行成功');
-      setRestoreModalVisible(false);
-    } catch (e) {
-      message.error(e?.response?.data?.message || '恢复执行失败');
-    } finally {
-      setRestoreLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchBackups();
   }, []);
 
+  useEffect(() => { load(); }, [load]);
+
+  if (state.loading && !state.data) return <div aria-live="polite">正在加载备份状态</div>;
+  if (state.error?.response?.status === 403) {
+    return <Alert type="error" showIcon message="没有备份状态权限" description="请联系系统管理员开通 ADMIN_BACKUP_READ 权限。" action={<Button onClick={load}>重试</Button>} />;
+  }
+  if (state.error && !state.data) {
+    return <Alert type="error" showIcon message="备份状态暂时不可用" description="备份投影服务未返回数据，请稍后重试。" action={<Button onClick={load}>重试</Button>} />;
+  }
+  if (!state.data) return <Empty description="暂无备份状态" />;
+
+  const { policy, latestBackup, recentBackups = [], storage, latestRecoveryDrill, alerts = [], owner } = state.data;
   const columns = [
-    { title: '版本ID', dataIndex: 'id', key: 'id' },
-    { title: '创建时间', key: 'createdAt', render: (_, r) => r.manifest?.createdAt ? new Date(r.manifest.createdAt).toLocaleString() : '-' },
-    { title: '模型数', key: 'models', render: (_, r) => r.manifest?.models?.length || 0 },
-    { title: '总大小', key: 'size', render: (_, r) => `${(r.totalSize / (1024*1024)).toFixed(2)} MB` },
-    { title: '存储', key: 'storage', render: (_, r) => <Tag color="blue">本地</Tag> },
-    {
-      title: '操作',
-      key: 'action',
-      render: (_, record) => (
-        <Space>
-          <Button size="small" icon={<SafetyCertificateOutlined />} onClick={() => verifyBackup(record)} loading={verifyLoading}>校验</Button>
-          <Button size="small" type="primary" icon={<CloudDownloadOutlined />} onClick={() => openRestore(record)}>恢复</Button>
-        </Space>
-      )
-    }
+    { title: '备份 ID', dataIndex: 'id', key: 'id' },
+    { title: '完成时间', dataIndex: 'completedAt', key: 'completedAt', render: formatDate },
+    { title: '状态', dataIndex: 'status', key: 'status', render: value => <StatusTag value={value} /> },
+    { title: '校验', dataIndex: 'checksumStatus', key: 'checksumStatus', render: value => <StatusTag value={value} /> },
+    { title: '大小', dataIndex: 'sizeBytes', key: 'sizeBytes', render: formatBytes },
+    { title: '存储', dataIndex: 'storage', key: 'storage' }
+  ];
+  const alertColumns = [
+    { title: '级别', dataIndex: 'severity', key: 'severity', render: value => <StatusTag value={value} /> },
+    { title: '告警', dataIndex: 'title', key: 'title' },
+    { title: '说明', dataIndex: 'description', key: 'description' },
+    { title: '建议', dataIndex: 'recommendedAction', key: 'recommendedAction' }
   ];
 
-  const totalBackups = backups.length;
-  const totalSize = useMemo(() => backups.reduce((acc, r) => acc + (r.totalSize || 0), 0), [backups]);
-
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>数据备份与恢复</h2>
-        <Space>
-          <Button type="primary" icon={<CloudUploadOutlined />} onClick={runBackup} loading={loading}>运行全量备份</Button>
-          <Button icon={<ReloadOutlined />} onClick={fetchBackups} disabled={loading}>刷新</Button>
-        </Space>
+    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <Title level={3} style={{ margin: 0 }}>数据备份与恢复</Title>
+          <Text type="secondary">只读展示备份、存储和恢复演练状态，不直接执行高风险操作</Text>
+        </div>
+        <Button icon={<ReloadOutlined />} onClick={load} loading={state.loading}>刷新</Button>
       </div>
 
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={6}>
-          <Card>
-            <Statistic title="备份版本数" value={totalBackups} prefix={<DatabaseOutlined />} />
+      <Row gutter={[16, 16]}>
+        <Col xs={24} sm={8}><Card><Statistic title="RPO" value={policy?.rpoMinutes ?? '--'} suffix="分钟" /></Card></Col>
+        <Col xs={24} sm={8}><Card><Statistic title="RTO" value={policy?.rtoMinutes ?? '--'} suffix="分钟" /></Card></Col>
+        <Col xs={24} sm={8}><Card><Statistic title="保留期" value={policy?.retentionDays ?? '--'} suffix="天" /></Card></Col>
+      </Row>
+
+      <Card title="最近备份" extra={<DatabaseOutlined />}>
+        {latestBackup ? (
+          <Descriptions column={{ xs: 1, sm: 2, md: 3 }} bordered size="small">
+            <Descriptions.Item label="备份 ID">{latestBackup.id}</Descriptions.Item>
+            <Descriptions.Item label="完成时间">{formatDate(latestBackup.completedAt)}</Descriptions.Item>
+            <Descriptions.Item label="状态"><StatusTag value={latestBackup.status} /></Descriptions.Item>
+            <Descriptions.Item label="校验"><StatusTag value={latestBackup.checksumStatus} /></Descriptions.Item>
+            <Descriptions.Item label="大小">{formatBytes(latestBackup.sizeBytes)}</Descriptions.Item>
+            <Descriptions.Item label="存储">{latestBackup.storage || '--'}</Descriptions.Item>
+          </Descriptions>
+        ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无备份记录" />}
+      </Card>
+
+      <Card title="备份历史">
+        <Table rowKey="id" size="small" pagination={{ pageSize: 8 }} dataSource={recentBackups} columns={columns} locale={{ emptyText: '暂无备份记录' }} />
+      </Card>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={12}>
+          <Card title="存储检查">
+            {storage ? <Descriptions column={1} size="small">
+              <Descriptions.Item label="状态"><StatusTag value={storage.status} /></Descriptions.Item>
+              <Descriptions.Item label="检查时间">{formatDate(storage.lastCheckedAt)}</Descriptions.Item>
+              <Descriptions.Item label="已用空间">{formatBytes(storage.usedBytes)}</Descriptions.Item>
+              <Descriptions.Item label="可用空间">{formatBytes(storage.availableBytes)}</Descriptions.Item>
+              {storage.message && <Descriptions.Item label="说明">{storage.message}</Descriptions.Item>}
+            </Descriptions> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无存储检查" />}
           </Card>
         </Col>
-        <Col span={6}>
-          <Card>
-            <Statistic title="累计备份大小" value={(totalSize / (1024*1024)).toFixed(2)} suffix="MB" />
-          </Card>
-        </Col>
-        <Col span={12}>
-          <Card>
-            <Space>
-              <Tag color="green">全量备份</Tag>
-              <Tag color="gold">差异备份（规划中）</Tag>
-              <Tag color="blue">增量备份（规划中）</Tag>
-            </Space>
+        <Col xs={24} md={12}>
+          <Card title="最近恢复演练">
+            {latestRecoveryDrill ? <Descriptions column={1} size="small">
+              <Descriptions.Item label="演练 ID">{latestRecoveryDrill.id}</Descriptions.Item>
+              <Descriptions.Item label="完成时间">{formatDate(latestRecoveryDrill.completedAt)}</Descriptions.Item>
+              <Descriptions.Item label="状态"><StatusTag value={latestRecoveryDrill.status} /></Descriptions.Item>
+              <Descriptions.Item label="实际 RTO">{latestRecoveryDrill.rtoMinutes ?? '--'} 分钟</Descriptions.Item>
+              {latestRecoveryDrill.message && <Descriptions.Item label="说明">{latestRecoveryDrill.message}</Descriptions.Item>}
+            </Descriptions> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无恢复演练" />}
           </Card>
         </Col>
       </Row>
 
-      <Card>
-        <Tabs defaultActiveKey="overview">
-          <TabPane tab="概览" key="overview">
-            <Table columns={columns} dataSource={backups} rowKey="id" pagination={{ pageSize: 8 }} loading={loading} />
-          </TabPane>
-          <TabPane tab="备份任务" key="jobs">
-            <p>备份频率与策略将在后续版本开放配置（RPO/RTO、生命周期管理、加密策略）。</p>
-            <p>当前支持：一键全量备份、版本列表、哈希校验、选择模型恢复。</p>
-          </TabPane>
-          <TabPane tab="恢复管理" key="restore">
-            <p>在概览列表中选择某个版本点击“恢复”以执行恢复操作。</p>
-            <p>恢复流程：替换模式（默认）将清空对应集合后再导入备份数据。</p>
-          </TabPane>
-          <TabPane tab="存储与策略" key="storage">
-            <p>存储介质规划：本地NAS（7天）、云端对象存储（≥7天历史与异地副本）。</p>
-            <p>加密与合规：传输采用TLS，静态文件采用AES-256（后续可选启用KMS对接）。</p>
-          </TabPane>
-          <TabPane tab="告警与审计" key="alerts">
-            <p>后续将提供备份失败、存储空间阈值、恢复测试指标的告警与审计界面。</p>
-          </TabPane>
-        </Tabs>
-      </Card>
-
-      <Modal
-        title="恢复选项"
-        open={restoreModalVisible}
-        onCancel={() => setRestoreModalVisible(false)}
-        onOk={doRestore}
-        confirmLoading={restoreLoading}
-      >
-        <Form form={restoreForm} layout="vertical">
-          <Form.Item name="models" label="选择恢复的数据集合" rules={[{ required: true, message: '至少选择一个集合' }]}> 
-            <Select mode="multiple" placeholder="请选择集合">
-              {(selectedBackup?.manifest?.models || []).map(m => (
-                <Select.Option value={m} key={m}>{m}</Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          <Form.Item name="mode" label="恢复模式">
-            <Select>
-              <Select.Option value="replace">替换（清空集合后导入）</Select.Option>
-              <Select.Option value="append">追加（不清空集合）</Select.Option>
-            </Select>
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
+      <Card title="备份告警"><Table rowKey="code" size="small" pagination={false} dataSource={alerts} columns={alertColumns} locale={{ emptyText: '当前没有备份告警' }} /></Card>
+      <Card title="负责人">{owner ? <Descriptions column={1} size="small"><Descriptions.Item label="团队">{owner.team}</Descriptions.Item><Descriptions.Item label="联系">{owner.contact || '--'}</Descriptions.Item></Descriptions> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无负责人信息" />}</Card>
+    </Space>
   );
-};
-
-export default AdminBackup;
+}

@@ -5,6 +5,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -113,6 +115,14 @@ public class AdminDatasetService {
                 "Manifest sourceType 必须为 clickhouse");
         requireMatches(manifest, "datasetId", request.id(), "Manifest datasetId 与数据集 ID 不一致");
         requireMatches(manifest, "releaseVersion", request.version(), "Manifest releaseVersion 与数据集版本不一致");
+        Object coverageValue = manifest.get("coverage");
+        require(coverageValue instanceof Map<?, ?>, "ClickHouse Manifest 缺少 coverage");
+        Map<String, Object> coverage = castMap(coverageValue, "coverage");
+        LocalDate manifestStart = parseManifestDate(coverage.get("start"), "coverage.start");
+        LocalDate manifestEnd = parseManifestDate(coverage.get("end"), "coverage.end");
+        require(!manifestStart.isAfter(manifestEnd), "ClickHouse Manifest coverage 日期范围不合法");
+        require(request.coverageStart().equals(manifestStart) && request.coverageEnd().equals(manifestEnd),
+                "Manifest coverage 必须与数据集覆盖日期一致");
 
         Object componentsValue = manifest.get("components");
         require(componentsValue instanceof Map<?, ?>, "ClickHouse Manifest 缺少 components");
@@ -141,6 +151,16 @@ public class AdminDatasetService {
 
     private String textValue(Object value) {
         return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private LocalDate parseManifestDate(Object value, String field) {
+        require(value instanceof String && !((String) value).isBlank(),
+                "ClickHouse Manifest " + field + " 不能为空");
+        try {
+            return LocalDate.parse(((String) value).trim());
+        } catch (DateTimeParseException exception) {
+            throw new AdminDatasetValidationException("ClickHouse Manifest " + field + " 格式不合法");
+        }
     }
 
     private Map<String, Object> castMap(Object value, String field) {

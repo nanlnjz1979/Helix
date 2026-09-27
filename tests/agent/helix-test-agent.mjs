@@ -3,17 +3,22 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkEnvironment } from './preflight-checker.mjs';
 import { diagnoseResults } from './failure-analyzer.mjs';
+import { createEventBus } from './event-bus.mjs';
 import { buildChildEnv } from './process-env.mjs';
 import { scanProject } from './project-scanner.mjs';
 import { writeAgentReport } from './report-generator.mjs';
 import { planSuites } from './test-planner.mjs';
+import { redactText } from './redaction.mjs';
+import { createScenarioRegistry } from './scenario-registry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const VALID_PROFILES = new Set(['quick', 'release', 'full']);
+const VALID_PROFILES = new Set(['quick', 'business', 'admin', 'release', 'full']);
+const VALID_ROLES = new Set(['anonymous', 'user', 'admin']);
+const SCENARIOS = createScenarioRegistry();
 
 export class ArgumentError extends Error {}
 
@@ -24,6 +29,9 @@ export function parseArgs(argv) {
   let changedOnly = false;
   let diagnose = false;
   let help = false;
+  let scenario = null;
+  let role = null;
+  let evidenceDir = null;
 
   for (const value of argv) {
     if (value === '--help' || value === '-h') {
@@ -44,6 +52,22 @@ export function parseArgs(argv) {
       only = new Set(ids);
       continue;
     }
+    if (value.startsWith('--scenario=')) {
+      scenario = value.slice('--scenario='.length).trim();
+      if (!scenario || !SCENARIOS.get(scenario)) throw new ArgumentError(`Unknown scenario: ${scenario || '(empty)'}`);
+      continue;
+    }
+    if (value.startsWith('--role=')) {
+      role = value.slice('--role='.length).trim();
+      if (!VALID_ROLES.has(role)) throw new ArgumentError(`Unknown role: ${role || '(empty)'}`);
+      continue;
+    }
+    if (value.startsWith('--evidence-dir=')) {
+      const raw = value.slice('--evidence-dir='.length).trim();
+      if (!raw || /^https?:\/\//i.test(raw)) throw new ArgumentError('--evidence-dir must be a local directory');
+      evidenceDir = path.resolve(raw);
+      continue;
+    }
     if (value.startsWith('-')) {
       throw new ArgumentError(`Unknown option: ${value}`);
     }
@@ -53,19 +77,27 @@ export function parseArgs(argv) {
   }
 
   if (!VALID_PROFILES.has(profile)) {
-    throw new ArgumentError(`Unknown profile: ${profile}. Expected quick, release or full.`);
+    throw new ArgumentError(`Unknown profile: ${profile}. Expected quick, business, admin, release or full.`);
   }
-  return { profile, only, changedOnly, diagnose, help };
+  return { profile, only, changedOnly, diagnose, help, scenario, role, evidenceDir };
 }
 
 export function printHelp(log = console.log) {
-  log(`Usage: ./tests/run-test-agent.sh [quick|release|full] [options]
+  log(`Usage: ./tests/run-test-agent.sh [quick|business|release|full] [options]
 
 Options:
   --changed-only       select suites from the current Git changes
   --only=a,b           execute only the named suites
+  --scenario=id        execute one registered investigation scenario
+  --role=anonymous|user|admin
+                       set the requested authentication role context
+  --evidence-dir=path  write this run's evidence below a local directory
   --diagnose           generate local rule-based failure diagnosis
   --help               show this help
+
+Profiles:
+  business             strict real API business acceptance
+  admin                administrator and user-management acceptance
 `);
 }
 
@@ -118,48 +150,94 @@ function copyRunnerLogs(root, reportRoot, result) {
   return normalized;
 }
 
-export function runReleaseGate({ root, profile, suiteIds, reportRoot }) {
+export async function runReleaseGate({
+  root,
+  profile,
+  suiteIds,
+  reportRoot,
+  onOutput = () => {},
+  signal
+}) {
   const gateRoot = path.join(reportRoot, 'release-gate');
   fs.mkdirSync(gateRoot, { recursive: true });
   const runner = path.join(root, 'tests/runner/run-release-gate.mjs');
   const args = [runner, profile];
   if (suiteIds.length > 0) args.push(`--only=${suiteIds.join(',')}`);
-  const child = spawnSync(process.execPath, args, {
-    cwd: root,
-    env: buildChildEnv(process.env, {
-      HELIX_RELEASE_GATE_REPORT_ROOT: gateRoot
-    }),
-    encoding: 'utf8',
-    timeout: 15 * 60 * 1000,
-    maxBuffer: 20 * 1024 * 1024
+  const childResult = await new Promise((resolve) => {
+    let settled = false;
+    let stdout = '';
+    let stderr = '';
+    const child = spawn(process.execPath, args, {
+      cwd: root,
+      env: buildChildEnv(process.env, {
+        HELIX_RELEASE_GATE_REPORT_ROOT: gateRoot
+      }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      signal
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      child.kill('SIGTERM');
+      settled = true;
+      resolve({
+        status: null,
+        signal: 'SIGTERM',
+        timedOut: true,
+        stdout,
+        stderr,
+        error: new Error('release gate exceeded 15 minute timeout')
+      });
+    }, 15 * 60 * 1000);
+    child.stdout.on('data', (chunk) => {
+      const text = chunk.toString();
+      stdout += text;
+      onOutput({ stream: 'stdout', text: redactText(text) });
+    });
+    child.stderr.on('data', (chunk) => {
+      const text = chunk.toString();
+      stderr += text;
+      onOutput({ stream: 'stderr', text: redactText(text) });
+    });
+    child.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status: null, stdout, stderr, error });
+    });
+    child.on('close', (status, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, signal, stdout, stderr });
+    });
   });
   const runnerDirectory = latestRunDirectory(gateRoot);
   const summaryPath = runnerDirectory ? path.join(runnerDirectory, 'summary.json') : null;
 
   if (!summaryPath || !fs.existsSync(summaryPath)) {
     return {
-      status: child.status === 0 ? 1 : child.status,
-      stdout: child.stdout || '',
-      stderr: child.stderr || '',
+      status: childResult.status === 0 ? 1 : childResult.status,
+      stdout: childResult.stdout || '',
+      stderr: childResult.stderr || '',
       results: [{
         id: 'release-gate',
         label: 'Release gate runner',
         status: 'FAILED',
         critical: true,
-        exitCode: child.status,
+        exitCode: childResult.status,
         durationMs: 0,
-        stdoutText: child.stdout || '',
-        stderrText: child.stderr || '',
-        error: child.error ? child.error.message : 'release gate summary.json 未生成'
+        stdoutText: childResult.stdout || '',
+        stderrText: childResult.stderr || '',
+        error: childResult.error ? childResult.error.message : 'release gate summary.json 未生成'
       }]
     };
   }
 
   const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
   return {
-    status: child.status,
-    stdout: child.stdout || '',
-    stderr: child.stderr || '',
+    status: childResult.status,
+    stdout: childResult.stdout || '',
+    stderr: childResult.stderr || '',
     results: summary.results.map((result) => copyRunnerLogs(root, reportRoot, result))
   };
 }
@@ -203,6 +281,10 @@ const defaults = {
 
 export async function main(argv = process.argv.slice(2), injected = {}) {
   const dependencies = { ...defaults, ...injected };
+  const eventBus = createEventBus({
+    onEvent: dependencies.emitEvent || (() => {})
+  });
+  const emitEvent = eventBus.emit;
   let options;
   try {
     options = parseArgs(argv);
@@ -219,35 +301,75 @@ export async function main(argv = process.argv.slice(2), injected = {}) {
     }
 
     const runId = dependencies.runId || createRunId();
-    const reportRoot = dependencies.createReportRoot(dependencies.root, runId);
+    emitEvent({ type: 'run-created', runId });
+    const reportRoot = options.evidenceDir
+      ? path.join(options.evidenceDir, runId)
+      : dependencies.createReportRoot(dependencies.root, runId);
+    fs.mkdirSync(reportRoot, { recursive: true });
     const startedAt = Date.now();
     const snapshot = await dependencies.scanProject({ root: dependencies.root });
     const planningSnapshot = options.changedOnly
       ? snapshot
       : { ...snapshot, changes: [], hasChanges: false };
+    const planningConfig = options.scenario
+      ? { ...config, scenarios: [SCENARIOS.validate(options.scenario)] }
+      : config;
     const plan = dependencies.planSuites({
       snapshot: planningSnapshot,
       profile: options.profile,
       only: options.only,
-      config
+      config: planningConfig,
+      scenarioId: options.scenario
     });
     if (plan.selectedSuiteIds.length === 0) {
       throw new ArgumentError(`No suites selected for profile ${options.profile}.`);
     }
+    emitEvent({
+      type: 'plan-ready',
+      runId,
+      profile: options.profile,
+      scenario: options.scenario,
+      role: options.role,
+      evidenceDir: options.evidenceDir,
+      suiteIds: plan.selectedSuiteIds,
+      mode: plan.mode
+    });
+    dependencies.log(`[agent] run ${runId}`);
+    dependencies.log(`[agent] profile=${options.profile}; suites=${plan.selectedSuiteIds.join(', ')}`);
 
     const environment = dependencies.checkEnvironment({
       root: dependencies.root,
       profile: options.profile,
+      scenario: options.scenario,
+      role: options.role,
+      evidenceDir: options.evidenceDir,
       suites: plan.suites,
       env: process.env
     });
+    emitEvent({
+      type: 'environment-finished',
+      runId,
+      status: environment.status,
+      missing: environment.missing,
+      criticalMissing: environment.criticalMissing
+    });
+    dependencies.log(`[agent] environment=${environment.status}`);
+    for (const message of environment.criticalMissing || []) {
+      dependencies.log(`[blocked] ${message}`);
+    }
     const gate = environment.status === 'BLOCKED'
       ? { results: blockedResults(plan, environment), status: 1 }
       : await dependencies.runReleaseGate({
         root: dependencies.root,
         profile: options.profile,
         suiteIds: plan.selectedSuiteIds,
-        reportRoot
+        reportRoot,
+        signal: dependencies.signal,
+        onOutput: ({ stream, text }) => {
+          const normalized = text.trimEnd();
+          if (normalized) dependencies.log(`[${stream}] ${normalized}`);
+          emitEvent({ type: 'output', runId, stream, text });
+        }
       });
     const results = gate.results || [];
     const diagnoses = options.diagnose
@@ -256,6 +378,9 @@ export async function main(argv = process.argv.slice(2), injected = {}) {
     const metadata = {
       runId,
       profile: options.profile,
+      scenario: options.scenario,
+      role: options.role,
+      evidenceDir: options.evidenceDir,
       mode: plan.mode,
       commit: snapshot.commit,
       startedAt: new Date(startedAt).toISOString(),
@@ -271,15 +396,32 @@ export async function main(argv = process.argv.slice(2), injected = {}) {
       results,
       diagnoses
     });
+    emitEvent({
+      type: 'run-finished',
+      runId,
+      status: determineExitCode({ environment, results }) === 0 ? 'PASSED' : 'FAILED',
+      counts: {
+        passed: results.filter((result) => result.status === 'PASSED').length,
+        failed: results.filter((result) => result.status === 'FAILED').length,
+        skipped: results.filter((result) => result.status === 'SKIPPED').length,
+        blocked: results.filter((result) => result.status === 'BLOCKED').length
+      },
+      reportRoot
+    });
+    eventBus.close();
     dependencies.log(`Report: ${path.relative(dependencies.root, reportRoot)}`);
-    dependencies.log(`Passed: ${results.filter((result) => result.status === 'PASSED').length}; Failed: ${results.filter((result) => result.status === 'FAILED').length}; Skipped: ${results.filter((result) => result.status === 'SKIPPED').length}`);
+    dependencies.log(`Passed: ${results.filter((result) => result.status === 'PASSED').length}; Failed: ${results.filter((result) => result.status === 'FAILED').length}; Skipped: ${results.filter((result) => result.status === 'SKIPPED').length}; Blocked: ${results.filter((result) => result.status === 'BLOCKED').length}`);
     return determineExitCode({ environment, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof ArgumentError) {
+      emitEvent({ type: 'run-failed', error: message });
+      eventBus.close();
       dependencies.error(message);
       return 2;
     }
+    emitEvent({ type: 'run-failed', error: message });
+    eventBus.close();
     dependencies.error(`Test Agent failed: ${message}`);
     return 3;
   }

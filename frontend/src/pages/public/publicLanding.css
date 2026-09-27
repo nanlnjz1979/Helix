@@ -1,0 +1,151 @@
+.public-page {
+  --portal-bg: #0b1114;
+  --portal-surface: #111a1e;
+  --portal-surface-raised: #162329;
+  --portal-border: #26353a;
+  --portal-text: #edf5f3;
+  --portal-muted: #9aacae;
+  --portal-faint: #687c80;
+  --portal-accent: #7de3c1;
+  --portal-accent-strong: #27c69b;
+  --portal-warning: #f0b86e;
+  --portal-danger: #f18b85;
+  background: var(--portal-bg);
+  color: var(--portal-text);
+  position: relative;
+  overflow: hidden;
+}
+
+.public-page::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 520px;
+  pointer-events: none;
+  background: #102526;
+  opacity: .38;
+}
+
+.public-page .public-header {
+  height: 64px;
+  padding: 0 56px;
+  background: rgba(11, 17, 20, .96);
+  border-bottom: 1px solid var(--portal-border);
+}
+
+.public-page .helix-brand { color: var(--portal-text); }
+.public-page .helix-mark {
+  background: var(--portal-accent);
+  color: #0b1114;
+  border-radius: 4px;
+}
+
+.public-page .public-header a {
+  color: var(--portal-muted);
+}
+
+.public-page .public-header a:hover { color: var(--portal-accent); }
+
+.public-page .public-outline {
+  color: var(--portal-text);
+  background: transparent;
+  border-color: var(--portal-border);
+}
+
+.public-page .public-outline:hover {
+  color: var(--portal-accent);
+  border-color: var(--portal-accent);
+}
+
+.public-page .public-primary {
+  color: #071311;
+  background: var(--portal-accent);
+  border-color: var(--portal-accent);
+}
+
+.public-page .public-primary:hover { background: #a1efd7; border-color: #a1efd7; }
+
+.public-page .landing-hero {
+  position: relative;
+  max-width: 1344px;
+  padding: 96px 48px 82px;
+  gap: 72px;
+}
+
+.public-page .version-pill {
+  color: var(--portal-accent);
+  background: rgba(125, 227, 193, .08);
+  border-color: rgba(125, 227, 193, .34);
+  border-radius: 4px;
+}
+
+.public-page .version-pill i { background: var(--portal-accent); }
+.public-page .hero-copy h1 { letter-spacing: 0; font-weight: 650; }
+.public-page .hero-copy p { color: var(--portal-muted); max-width: 510px; }
+.public-page .hero-copy > small { color: var(--portal-faint); }
+.public-page .landing-preview {
+  background: var(--portal-surface);
+  border-color: var(--portal-border);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .28);
+}
+
+.public-page .preview-bar { background: #0e171a; border-color: var(--portal-border); }
+.public-page .preview-bar b { color: var(--portal-faint); background: #172126; }
+.public-page .preview-body { background: var(--portal-surface); }
+.public-page .preview-kpi,.public-page .preview-chart { background: var(--portal-surface-raised); border-color: var(--portal-border); }
+.public-page .preview-kpi small,.public-page .chart-title,.public-page .preview-task span { color: var(--portal-muted); }
+.public-page .preview-task { border-color: var(--portal-border); }
+.public-page .preview-kpi strong { color: var(--portal-text); }
+.public-page .preview-kpi strong.teal,.public-page .teal { color: var(--portal-accent); }
+.public-page .preview-kpi strong.blue,.public-page .blue { color: #8fc4ff; }
+.public-page .green { color: #8ed8a8; }
+.public-page .red { color: var(--portal-danger); }
+.public-page .chart-line { background: none; position: relative; }
+.public-page .chart-line::before {
+  content: '';
+  position: absolute;
+  inset: 8px 2px;
+  border-top: 2px solid var(--portal-accent);
+  transform: skewY(-8deg) translateY(15px);
+  opacity: .95;
+}
+
+.public-page .proof-strip {
+  position: relative;
+  border-color: var(--portal-border);
+  background: #0e171a;
+}
+.public-page .proof-strip div { border-color: var(--portal-border); }
+.public-page .proof-strip b { color: var(--portal-accent); }
+.public-page .proof-strip span { color: var(--portal-muted); }
+.public-page .public-section { position: relative; }
+.public-page .section-heading h2,.public-page .feature-band h2 { color: var(--portal-text); }
+.public-page .section-heading p { color: var(--portal-muted); }
+.public-page .template-table-wrap { border-color: var(--portal-border); background: var(--portal-surface); }
+.public-page .template-table-wrap th { color: var(--portal-faint); background: #0e171a; }
+.public-page .template-table-wrap td { border-color: var(--portal-border); }
+.public-page .template-table-wrap tbody tr:hover { background: var(--portal-surface-raised); }
+.public-page .template-name,.public-page .link-button { color: var(--portal-accent); }
+.public-page .risk.low { color: #9bddae; background: rgba(90, 170, 117, .14); }
+.public-page .risk.medium { color: var(--portal-warning); background: rgba(240, 184, 110, .12); }
+.public-page .positive { color: #9bddae; }
+.public-page .negative { color: var(--portal-danger); }
+.public-page .template-table-wrap code { color: var(--portal-text); background: #202e33; }
+.public-page .table-note { color: var(--portal-muted); background: #0e171a; border-color: var(--portal-border); }
+.public-page .feature-band { background: #0e171a; border-color: var(--portal-border); }
+.public-page .feature-grid article { background: var(--portal-surface); border-color: var(--portal-border); }
+.public-page .feature-grid strong { color: var(--portal-accent); }
+.public-page .feature-grid p { color: var(--portal-muted); }
+.public-page .public-footer { color: var(--portal-faint); border-color: var(--portal-border); background: var(--portal-bg); }
+.public-page .portal-evidence-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 600px; margin-top: 28px; }
+.public-page .portal-evidence-row span { display: flex; flex-direction: column; gap: 5px; padding: 12px; background: rgba(17, 26, 30, .9); border: 1px solid var(--portal-border); border-radius: 4px; }
+.public-page .portal-evidence-row b { color: var(--portal-text); font-size: 12px; }
+.public-page .portal-evidence-row small { color: var(--portal-faint); font-size: 10px; }
+
+@media (max-width: 800px) {
+  .public-page .public-header { padding: 0 18px; }
+  .public-page .landing-hero { padding: 56px 20px 48px; }
+  .public-page .hero-copy h1 { font-size: 36px; }
+  .public-page .proof-strip { background: #0e171a; }
+  .public-page .portal-evidence-row { grid-template-columns: 1fr; }
+}

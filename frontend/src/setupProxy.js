@@ -11,12 +11,4 @@ module.exports = function(app) {
       pathRewrite: (path, request) => `${request.baseUrl}${path}`,
     })
   );
-
-  app.use(
-    '/api',
-    createProxyMiddleware({
-      target: process.env.HELIX_LEGACY_API_TARGET || 'http://localhost:5001',
-      changeOrigin: true,
-    })
-  );
 };

@@ -4,6 +4,7 @@ import { ArrowUpOutlined, ArrowDownOutlined, PlayCircleOutlined, StopOutlined, S
 import ReactECharts from 'echarts-for-react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import api from '../services/api';
+import { compileArtifact as toCompileArtifact, compileLogLines, compileStrategy } from '../services/strategyCompile';
 import Editor from '@monaco-editor/react';
 
 const { TabPane } = Tabs;
@@ -110,85 +111,49 @@ const BacktestResult = () => {
     }
   };
 
-  // 启动编译
-  const startCompile = () => {
+  // 编译当前编辑器里的代码，不执行策略。
+  const startCompile = async () => {
+    if (!strategyId) return;
+    const controller = new AbortController();
+    compileSourceRef.current = controller;
+    setCompiling(true);
+    setCompileStatus('running');
+    setCompileLogs(['开始编译当前编辑器中的代码...']);
+    setCompileArtifact(null);
     try {
-      setCompiling(true);
-      setCompileStatus('running');
-      setCompileLogs(['开始编译...']);
-      
-      // 构建SSE连接URL
-      const compileUrl = `http://localhost:5000/api/strategies/${strategyId}/compile`;
-      const token = localStorage.getItem('token');
-      const fullUrl = `${compileUrl}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-      
-      // 创建EventSource连接
-      const es = new EventSource(fullUrl);
-      compileSourceRef.current = es;
-      
-      // 监听编译日志
-      es.addEventListener('message', (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.message) {
-            setCompileLogs(prev => [data.message, ...prev]);
-          }
-        } catch (parseError) {
-          // 直接作为字符串处理
-          setCompileLogs(prev => [e.data, ...prev]);
-        }
-      });
-      
-      // 监听编译结果
-      es.addEventListener('done', (e) => {
-        try {
-          const final = JSON.parse(e.data);
-          setCompiling(false);
-          
-          if (final.status === 'success') {
-            setCompileStatus('success');
-            setCompileLogs(prev => ['编译成功', ...prev]);
-            if (final.artifact) {
-              setCompileArtifact(final.artifact);
-            }
-          } else {
-            setCompileStatus('error');
-            setCompileLogs(prev => [`编译失败: ${final.message || '未知错误'}`, ...prev]);
-          }
-        } catch (parseError) {
-          setCompiling(false);
-          setCompileStatus('error');
-          setCompileLogs(prev => ['编译结果解析失败', ...prev]);
-        }
-        
-        es.close();
-        compileSourceRef.current = null;
-      });
-      
-      // 监听错误
-      es.onerror = () => {
-        setCompiling(false);
+      const result = await compileStrategy(strategyId, strategy?.code, { signal: controller.signal });
+      if (compileSourceRef.current !== controller) return;
+      const lines = compileLogLines(result);
+      setCompileLogs(lines.length > 0 ? lines : ['编译完成']);
+      if (result.status === 'success') {
+        setCompileStatus('success');
+        setCompileArtifact(toCompileArtifact(result));
+      } else {
         setCompileStatus('error');
-        setCompileLogs(prev => ['编译连接或服务错误', ...prev]);
-        es.close();
-        compileSourceRef.current = null;
-      };
+      }
     } catch (error) {
-      setCompiling(false);
+      if (error?.name === 'CanceledError' || error?.name === 'AbortError' || error?.code === 'ERR_CANCELED') return;
+      if (compileSourceRef.current !== controller) return;
+      const msg = error?.response?.data?.message || error?.message || '未知错误';
       setCompileStatus('error');
-      setCompileLogs(prev => [`无法启动编译: ${error.message}`, ...prev]);
+      setCompileLogs(prev => [...prev, `编译失败: ${msg}`]);
+    } finally {
+      if (compileSourceRef.current === controller) {
+        compileSourceRef.current = null;
+        setCompiling(false);
+      }
     }
   };
   
   // 停止编译
   const stopCompile = () => {
-    const es = compileSourceRef.current;
-    if (es) {
-      es.close();
+    const controller = compileSourceRef.current;
+    if (controller) {
+      controller.abort();
       compileSourceRef.current = null;
       setCompiling(false);
       setCompileStatus('idle');
-      setCompileLogs(prev => ['已停止编译', ...prev]);
+      setCompileLogs(prev => [...prev, '已停止编译']);
     }
   };
   
@@ -216,7 +181,7 @@ const BacktestResult = () => {
       setBacktestLogs(prev => [`回测任务已启动，任务ID: ${jobId}`, ...prev]);
       
       // 2. 构建SSE连接URL
-      const streamUrl = `http://localhost:5000/api/backtest/stream/${jobId}`;
+      const streamUrl = `/api/v1/backtests/${jobId}/events`;
       const token = localStorage.getItem('token');
       const fullUrl = `${streamUrl}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
       

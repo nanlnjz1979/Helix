@@ -86,6 +86,26 @@ test('returns zero for help without reading project files', async () => {
   assert.equal(scanned, false);
 });
 
+test('accepts the business profile', async () => {
+  const dependencies = makeFixtureDependencies(() => []);
+  const lines = [];
+  dependencies.log = (line) => lines.push(line);
+
+  assert.equal(await main(['business', '--help'], dependencies), 0);
+  assert.match(lines.join('\n'), /business/);
+});
+
+test('parses registered scenario, role and evidence directory options', async () => {
+  const dependencies = makeFixtureDependencies(() => []);
+  const parsed = (await import('./helix-test-agent.mjs')).parseArgs([
+    'business', '--scenario=backtest-lifecycle', '--role=user', '--evidence-dir=/tmp/agent-evidence'
+  ]);
+  assert.equal(parsed.scenario, 'backtest-lifecycle');
+  assert.equal(parsed.role, 'user');
+  assert.equal(parsed.evidenceDir, '/tmp/agent-evidence');
+  assert.equal(dependencies.root, '/fixture');
+});
+
 test('reports profile fallback mode for unknown-only changed runs', async () => {
   const dependencies = makeFixtureDependencies(() => [{
     id: 'static',
@@ -113,4 +133,20 @@ test('reports profile fallback mode for unknown-only changed runs', async () => 
   assert.equal(exitCode, 0);
   const summary = JSON.parse(fs.readFileSync(path.join(dependencies.reportRoot, 'summary.json'), 'utf8'));
   assert.equal(summary.mode, 'profile-fallback');
+});
+
+test('reports blocked prerequisites separately from failed suites', async () => {
+  const dependencies = makeFixtureDependencies(() => []);
+  const lines = [];
+  dependencies.checkEnvironment = () => ({
+    status: 'BLOCKED',
+    checks: [],
+    missing: ['required'],
+    invalid: [],
+    criticalMissing: ['required']
+  });
+  dependencies.log = (line) => lines.push(line);
+
+  assert.equal(await main(['quick'], dependencies), 1);
+  assert.match(lines.join('\n'), /Blocked: 2/);
 });

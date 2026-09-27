@@ -61,3 +61,20 @@ test('extracts likely source files from a failed test', () => {
 
   assert.deepEqual(diagnosis.likelyFiles, ['BacktestRunService.java']);
 });
+
+test('classifies stale runtime and missing business fixtures', () => {
+  assert.equal(
+    analyzeFailure({
+      suite: { id: 'runtime-integrity', label: 'Runtime' },
+      stderr: 'failureCode=RUNTIME_STALE runtime version 0.1.0 expected 0.2.0'
+    }).category,
+    'RUNTIME_STALE'
+  );
+  assert.equal(
+    analyzeFailure({
+      suite: { id: 'business-api', label: 'Business' },
+      stderr: 'failureCode=BUSINESS_FIXTURE_MISSING business account has no strategies'
+    }).category,
+    'BUSINESS_FIXTURE_MISSING'
+  );
+});

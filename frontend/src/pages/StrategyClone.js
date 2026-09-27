@@ -1,154 +1,116 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { Card, List, Input, Spin, Button, message, Descriptions, Image, TreeSelect, Space } from 'antd';
-import { CopyOutlined, ArrowLeftOutlined } from '@ant-design/icons';
-import templateAPI from '../services/templateAPI';
-import api from '../services/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Input,
+  List,
+  Select,
+  Space,
+  Spin,
+  Tag,
+  message
+} from 'antd';
+import { ArrowLeftOutlined, CopyOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import categoryAPI from '../services/categoryAPI';
+import { typedTemplateClient } from '../services/typedHelixApi';
 
 const { Search } = Input;
-const { TreeNode } = TreeSelect;
+
+const riskLabels = {
+  low: '低风险',
+  medium: '中风险',
+  high: '高风险'
+};
+
+const riskColor = {
+  low: 'green',
+  medium: 'orange',
+  high: 'red'
+};
+
+const errorMessage = (error) => error?.message || '未知错误';
 
 const StrategyClone = () => {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [listError, setListError] = useState(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState(null);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [strategyTypes, setStrategyTypes] = useState([]);
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [detailError, setDetailError] = useState(null);
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [strategyName, setStrategyName] = useState('');
+  const [riskLevel, setRiskLevel] = useState('all');
+  const [cloning, setCloning] = useState(false);
+  const [cloneError, setCloneError] = useState(null);
 
-  const getCurrentUsername = () => {
-    try {
-      const raw = localStorage.getItem('user') || sessionStorage.getItem('user');
-      if (!raw) return '用户';
-      const obj = JSON.parse(raw);
-      return obj.username || obj.name || obj.email || '用户';
-    } catch (e) {
-      return '用户';
-    }
-  };
-
-  const buildTreeNodes = useCallback((treeData) => {
-    if (!treeData || !Array.isArray(treeData)) {
-      return null;
-    }
-    return treeData.map(node => {
-      const nodeId = node.id || node._id;
-      if (node.children && node.children.length > 0) {
-        return (
-          <TreeNode key={nodeId} value={nodeId} title={node.name}>
-            {buildTreeNodes(node.children)}
-          </TreeNode>
-        );
-      }
-      return <TreeNode key={nodeId} value={nodeId} title={node.name} />;
-    });
-  }, []);
-
-  const fetchCategories = useCallback(async () => {
-    try {
-      const response = await categoryAPI.getCategoryTree();
-      let categoriesData = null;
-      if (response && response.data && Array.isArray(response.data)) {
-        categoriesData = response.data;
-      } else if (Array.isArray(response)) {
-        categoriesData = response;
-      } else if (response && typeof response === 'object') {
-        if (Array.isArray(response.tree)) {
-          categoriesData = response.tree;
-        } else if (Array.isArray(response.categories)) {
-          categoriesData = response.categories;
-        }
-      }
-      setStrategyTypes(categoriesData || []);
-    } catch (error) {
-      console.error('获取策略类型失败:', error);
-      message.error('获取策略类型失败：' + (error.response?.data?.message || error.message));
-      setStrategyTypes([]);
-    }
-  }, []);
-
-  const fetchTemplates = useCallback(async (keyword = searchKeyword) => {
+  const fetchTemplates = useCallback(async (keyword = searchKeyword, risk = riskLevel) => {
     setLoading(true);
+    setListError(null);
+    const query = { pageSize: 50 };
+    if (keyword) query.q = keyword;
+    if (risk && risk !== 'all') query.riskLevel = risk;
+
     try {
-      const data = await templateAPI.getTemplates({
-        pageSize: 50,
-        keyword,
-        category: categoryFilter === 'all' ? undefined : categoryFilter,
-      });
-      const list = Array.isArray(data?.templates) ? data.templates : [];
-      setTemplates(list);
+      const response = await typedTemplateClient.list(query);
+      setTemplates(Array.isArray(response?.items) ? response.items : []);
     } catch (error) {
       console.error('获取模板列表失败:', error);
-      message.error('获取模板列表失败: ' + (error.message || '未知错误'));
       setTemplates([]);
+      setListError(error);
     } finally {
       setLoading(false);
     }
-  }, [categoryFilter, searchKeyword]);
+  }, [riskLevel, searchKeyword]);
 
-  const fetchTemplateDetail = async (id) => {
+  const fetchTemplateDetail = useCallback(async (id) => {
     if (!id) return;
     setLoadingDetail(true);
+    setDetailError(null);
     try {
-      const detail = await templateAPI.getTemplateDetail(id);
+      const detail = await typedTemplateClient.get(id);
       setSelectedTemplate(detail);
     } catch (error) {
       console.error('获取模板详情失败:', error);
-      message.error('获取模板详情失败: ' + (error.response?.data?.message || error.message));
       setSelectedTemplate(null);
+      setDetailError(error);
     } finally {
       setLoadingDetail(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (selectedTemplate) {
-      const username = getCurrentUsername();
-      const now = new Date();
-      const pad = (n) => n.toString().padStart(2, '0');
-      const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-      setStrategyName(`${selectedTemplate.name}+${username}+${ts}`);
-    }
-  }, [selectedTemplate]);
-
-  useEffect(() => {
-    fetchCategories();
-    fetchTemplates();
-  }, [fetchCategories, fetchTemplates]);
-
-  useEffect(() => {
-    // 当分类或搜索关键词变化时刷新列表
     fetchTemplates();
   }, [fetchTemplates]);
 
   const onSelectTemplate = (id) => {
     setSelectedTemplateId(id);
+    setCloneError(null);
     fetchTemplateDetail(id);
   };
 
   const handleClone = async () => {
-    if (!selectedTemplateId) {
-      message.warning('请先选择一个模板进行预览');
-      return;
-    }
+    if (!selectedTemplateId) return;
+    setCloning(true);
+    setCloneError(null);
     try {
-      const response = await api.post(`/strategies/clone-from-template/${selectedTemplateId}`, { name: strategyName });
-      const created = response.data?.strategy;
-      if (!created) {
-        throw new Error('服务器未返回创建的策略');
-      }
+      const created = await typedTemplateClient.clone(selectedTemplateId);
+      if (!created?.id) throw new Error('服务器未返回创建的策略');
       message.success('策略克隆成功');
-      navigate('/strategy');
+      navigate('/my-strategies');
     } catch (error) {
       console.error('克隆策略失败:', error);
-      message.error('克隆策略失败: ' + (error.response?.data?.message || error.message));
+      setCloneError(error);
+    } finally {
+      setCloning(false);
     }
   };
+
+  const renderRisk = (value) => (
+    <Tag color={riskColor[value] || 'default'}>{riskLabels[value] || value || '-'}</Tag>
+  );
 
   return (
     <div>
@@ -162,56 +124,65 @@ const StrategyClone = () => {
       <Card style={{ marginBottom: 16 }}>
         <Space wrap>
           <Search
-            placeholder="搜索模板名称/描述"
+            placeholder="搜索模板名称"
             allowClear
             enterButton
-            onSearch={(value) => {
-              setSearchKeyword(value);
-              fetchTemplates(value);
-            }}
+            onSearch={setSearchKeyword}
           />
-          <TreeSelect
-            placeholder="选择分类"
-            allowClear
-            style={{ width: 220 }}
-            value={categoryFilter}
-            onChange={(value) => setCategoryFilter(value || 'all')}
-            treeDefaultExpandAll
-          >
-            <TreeNode key="all" value="all" title="全部" />
-            {strategyTypes && buildTreeNodes(strategyTypes)}
-          </TreeSelect>
+          <Select
+            aria-label="风险等级"
+            placeholder="按风险等级筛选"
+            style={{ width: 180 }}
+            value={riskLevel}
+            onChange={setRiskLevel}
+            options={[
+              { value: 'all', label: '全部风险等级' },
+              { value: 'low', label: '低风险' },
+              { value: 'medium', label: '中风险' },
+              { value: 'high', label: '高风险' }
+            ]}
+          />
         </Space>
       </Card>
 
-      <div style={{ display: 'flex', gap: 16 }}>
-        <Card title="模板列表" style={{ flex: 1 }} bodyStyle={{ padding: 0 }}>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+        <Card title="模板列表" style={{ flex: '1 1 360px' }}>
           {loading ? (
             <div style={{ padding: 24, textAlign: 'center' }}>
               <Spin />
             </div>
+          ) : listError ? (
+            <Alert
+              type="error"
+              showIcon
+              message="模板列表加载失败"
+              description={errorMessage(listError)}
+              action={<Button aria-label="重试" onClick={() => fetchTemplates()}>重试</Button>}
+            />
           ) : (
             <List
               itemLayout="horizontal"
               dataSource={templates}
-              locale={{ emptyText: '暂无模板' }}
+              locale={{ emptyText: <span>暂无可用模板</span> }}
               renderItem={(item) => (
                 <List.Item
-                  key={item._id}
-                  style={{ cursor: 'pointer', paddingLeft: 16, paddingRight: 16 }}
-                  onClick={() => onSelectTemplate(item._id)}
+                  key={item.id}
+                  style={{
+                    cursor: 'pointer',
+                    paddingLeft: 0,
+                    paddingRight: 0,
+                    background: item.id === selectedTemplateId ? '#f0f5ff' : undefined
+                  }}
+                  onClick={() => onSelectTemplate(item.id)}
                 >
                   <List.Item.Meta
-                    avatar={item.thumbnail ? (
-                      <Image src={item.thumbnail} width={48} height={48} style={{ objectFit: 'cover' }} preview={false} />
-                    ) : null}
                     title={
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                         <span>{item.name}</span>
-                        <span style={{ color: '#999', fontSize: 12 }}>{item.category?.name || '未分类'}</span>
+                        {renderRisk(item.riskLevel)}
                       </div>
                     }
-                    description={item.description}
+                    description={`${item.language || '-'} / ${item.sdkType || '-'} / v${item.version}`}
                   />
                 </List.Item>
               )}
@@ -219,39 +190,47 @@ const StrategyClone = () => {
           )}
         </Card>
 
-        <Card title="模板预览" style={{ flex: 1 }}>
+        <Card title="模板预览" style={{ flex: '1 1 360px' }}>
           {loadingDetail ? (
             <div style={{ padding: 24, textAlign: 'center' }}>
               <Spin />
             </div>
+          ) : detailError ? (
+            <Alert
+              type="error"
+              showIcon
+              message="模板详情加载失败"
+              description={errorMessage(detailError)}
+              action={<Button aria-label="重试" onClick={() => fetchTemplateDetail(selectedTemplateId)}>重试</Button>}
+            />
           ) : selectedTemplate ? (
             <>
-              {selectedTemplate.thumbnail && (
-                <div style={{ textAlign: 'center', marginBottom: 16 }}>
-                  <Image src={selectedTemplate.thumbnail} width={240} height={135} style={{ objectFit: 'cover' }} preview={false} />
-                </div>
-              )}
               <Descriptions column={1} size="small" bordered>
                 <Descriptions.Item label="名称">{selectedTemplate.name}</Descriptions.Item>
-                <Descriptions.Item label="描述">{selectedTemplate.description}</Descriptions.Item>
-                <Descriptions.Item label="分类">{selectedTemplate.category?.name || '未分类'}</Descriptions.Item>
-                <Descriptions.Item label="版本">{selectedTemplate.version || '1.0.0'}</Descriptions.Item>
-                <Descriptions.Item label="来源">{selectedTemplate.source || '-'}</Descriptions.Item>
-                <Descriptions.Item label="作者">{selectedTemplate.author?.username || '-'}</Descriptions.Item>
-                <Descriptions.Item label="风险等级">{selectedTemplate.riskLevel || '-'}</Descriptions.Item>
-                <Descriptions.Item label="状态">{selectedTemplate.status || '-'}</Descriptions.Item>
-                <Descriptions.Item label="克隆后策略名称">{strategyName || '-'}</Descriptions.Item>
+                <Descriptions.Item label="版本">{selectedTemplate.version}</Descriptions.Item>
+                <Descriptions.Item label="风险等级">{renderRisk(selectedTemplate.riskLevel)}</Descriptions.Item>
+                <Descriptions.Item label="开发语言">{selectedTemplate.language || '-'}</Descriptions.Item>
+                <Descriptions.Item label="SDK 类型">{selectedTemplate.sdkType || '-'}</Descriptions.Item>
+                <Descriptions.Item label="最低 SDK 版本">{selectedTemplate.minimumSdkVersion || '-'}</Descriptions.Item>
+                <Descriptions.Item label="状态">{selectedTemplate.status}</Descriptions.Item>
               </Descriptions>
-              <div style={{ marginTop: 12 }}>
-                <Input
-                  placeholder="请输入克隆后策略名称"
-                  value={strategyName}
-                  onChange={(e) => setStrategyName(e.target.value)}
+              {cloneError && (
+                <Alert
+                  style={{ marginTop: 16 }}
+                  type="error"
+                  showIcon
+                  message="策略克隆失败"
+                  description={errorMessage(cloneError)}
                 />
-                <div style={{ color: '#999', marginTop: 4 }}>默认命名：模板名 + 用户名 + 日期时间</div>
-              </div>
+              )}
               <div style={{ marginTop: 16, textAlign: 'right' }}>
-                <Button type="primary" icon={<CopyOutlined />} onClick={handleClone}>
+                <Button
+                  type="primary"
+                  aria-label="克隆为策略"
+                  icon={<CopyOutlined />}
+                  loading={cloning}
+                  onClick={handleClone}
+                >
                   克隆为策略
                 </Button>
               </div>

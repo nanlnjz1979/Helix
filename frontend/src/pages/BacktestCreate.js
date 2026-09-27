@@ -1,0 +1,397 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Select, Space, Tag, message } from 'antd';
+import { ArrowLeftOutlined, CalculatorOutlined, PlayCircleOutlined, ReloadOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  typedBacktestClient,
+  typedDatasetClient,
+  typedStrategyClient
+} from '../services/typedHelixApi';
+
+const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
+const DEFAULT_END = dayjs().startOf('day');
+
+export function buildBacktestRequest(values, dataset) {
+  let parameters = values.parameters || {};
+  if (typeof parameters === 'string') parameters = JSON.parse(parameters || '{}');
+  if (!parameters || Array.isArray(parameters) || typeof parameters !== 'object') {
+    throw new Error('策略参数必须是 JSON 对象');
+  }
+  const [start, end] = values.dateRange;
+  return {
+    strategyVersionId: values.strategyVersionId,
+    parameters,
+    dataset: {
+      id: dataset.id,
+      version: dataset.version,
+      manifestHash: dataset.manifestHash,
+      adjustmentMode: dataset.adjustmentMode
+    },
+    dateRange: { start: start.format('YYYY-MM-DD'), end: end.format('YYYY-MM-DD') },
+    initialCapital: String(values.initialCapital),
+    benchmark: values.benchmark,
+    costModelVersionId: values.costModelVersionId || null,
+    riskRuleSetVersionId: values.riskRuleSetVersionId || null,
+    strategyEntryPoint: values.strategyEntryPoint || 'qwesdk_callback_v1'
+  };
+}
+
+export function normalizeDateRangeForDataset(dateRange, dataset) {
+  if (!Array.isArray(dateRange) || dateRange.length !== 2
+      || !dataset?.coverageStart || !dataset?.coverageEnd) {
+    return dateRange;
+  }
+  const coverageStart = dayjs(dataset.coverageStart).startOf('day');
+  const coverageEnd = dayjs(dataset.coverageEnd).endOf('day');
+  if (!coverageStart.isValid() || !coverageEnd.isValid()) return dateRange;
+
+  const currentStart = dayjs(dateRange[0]);
+  const currentEnd = dayjs(dateRange[1]);
+  if (!currentStart.isValid() || !currentEnd.isValid()) {
+    return [coverageStart, coverageEnd];
+  }
+
+  const normalizedStart = currentStart.isBefore(coverageStart) ? coverageStart : currentStart;
+  const normalizedEnd = currentEnd.isAfter(coverageEnd) ? coverageEnd : currentEnd;
+  return normalizedStart.isAfter(normalizedEnd)
+    ? [coverageStart, coverageEnd]
+    : [normalizedStart, normalizedEnd];
+}
+
+export function getBacktestActionError(error, fallback) {
+  const data = error?.response?.data || {};
+  return {
+    message: data.message || data.code || error?.message || fallback,
+    code: data.code || ''
+  };
+}
+
+function renderActionError(detail) {
+  return (
+    <Space direction="vertical">
+      <span>{detail.message}</span>
+      {detail.code && <code>{detail.code}</code>}
+    </Space>
+  );
+}
+
+export default function BacktestCreate() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { strategyId: routeStrategyId } = useParams();
+  const [form] = Form.useForm();
+  const [strategies, setStrategies] = useState([]);
+  const [datasets, setDatasets] = useState([]);
+  const [versionsByStrategy, setVersionsByStrategy] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedRun, setSubmittedRun] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [datasetAccessError, setDatasetAccessError] = useState('');
+  const [datasetLoadError, setDatasetLoadError] = useState('');
+  const [quote, setQuote] = useState(null);
+  const [pointsError, setPointsError] = useState('');
+  const [quoteError, setQuoteError] = useState(null);
+  const [submitError, setSubmitError] = useState(null);
+  const [selectedStrategyId, setSelectedStrategyId] = useState(null);
+  const [selectedDatasetId, setSelectedDatasetId] = useState(null);
+  const [selectedDatasetVersion, setSelectedDatasetVersion] = useState(null);
+  const [catalogRetryKey, setCatalogRetryKey] = useState(0);
+
+  const loadCatalogs = useCallback(async (isActive) => {
+    setLoading(true);
+    setLoadError('');
+    setDatasetAccessError('');
+    setDatasetLoadError('');
+    try {
+      const [strategyResult, datasetResult] = await Promise.allSettled([
+        typedStrategyClient.list(),
+        typedDatasetClient.listReady()
+      ]);
+      const strategyError = strategyResult.status === 'rejected' ? strategyResult.reason : null;
+      const datasetError = datasetResult.status === 'rejected' ? datasetResult.reason : null;
+      if (strategyError) {
+        setLoadError(strategyError?.response?.data?.message
+          || strategyError?.response?.data?.code
+          || strategyError?.message
+          || '策略目录加载失败');
+      }
+      if (datasetError) {
+        const code = datasetError?.response?.data?.code;
+        const datasetMessage = datasetError?.response?.data?.message
+          || datasetError?.response?.data?.code
+          || datasetError?.message
+          || '数据集目录加载失败';
+        setDatasetLoadError(datasetMessage);
+        if (code === 'DATASET_ACCESS_DENIED') {
+          setDatasetAccessError(datasetError?.response?.data?.message
+            || datasetError?.message
+            || '当前账号没有访问该数据集的授权');
+        } else if (!strategyError) {
+          setLoadError(datasetMessage);
+        }
+      }
+      const nextStrategies = strategyResult.status === 'fulfilled' && Array.isArray(strategyResult.value?.items)
+        ? strategyResult.value.items : [];
+      const nextDatasets = datasetResult.status === 'fulfilled' && Array.isArray(datasetResult.value?.items)
+        ? datasetResult.value.items : [];
+      const versionEntries = strategyError ? [] : await Promise.all(nextStrategies.map(async (strategy) => {
+        const versions = await typedStrategyClient.listVersions(strategy.id);
+        return [strategy.id, Array.isArray(versions?.items)
+          ? versions.items.filter((version) => version.status === 'draft' || version.status === 'published')
+          : []];
+      }));
+      if (!isActive()) return;
+      setStrategies(nextStrategies);
+      setDatasets(nextDatasets);
+      const nextVersionsByStrategy = Object.fromEntries(versionEntries);
+      setVersionsByStrategy(nextVersionsByStrategy);
+      const requestedStrategyId = routeStrategyId || location.state?.strategyId;
+      if (requestedStrategyId && nextStrategies.some((strategy) => strategy.id === requestedStrategyId)) {
+        setSelectedStrategyId(requestedStrategyId);
+        const runnableVersions = nextVersionsByStrategy[requestedStrategyId] || [];
+        form.setFieldsValue({
+          strategyId: requestedStrategyId,
+          ...(runnableVersions.length === 1 ? { strategyVersionId: runnableVersions[0].id } : {})
+        });
+      }
+    } catch (error) {
+      if (!isActive()) return;
+      setLoadError(error?.response?.data?.message
+        || error?.response?.data?.code
+        || error?.message
+        || '目录加载失败');
+    } finally {
+      if (isActive()) setLoading(false);
+    }
+  }, [form, location.state?.strategyId, routeStrategyId]);
+
+  useEffect(() => {
+    let active = true;
+    loadCatalogs(() => active);
+    return () => { active = false; };
+  }, [catalogRetryKey, loadCatalogs]);
+
+  const runnableVersions = useMemo(
+    () => Object.values(versionsByStrategy).flat(),
+    [versionsByStrategy]
+  );
+  const selectedStrategyVersions = selectedStrategyId
+    ? versionsByStrategy[selectedStrategyId] || []
+    : [];
+  const selectedDataset = useMemo(
+    () => datasets.find((dataset) => dataset.id === selectedDatasetId
+      && dataset.version === selectedDatasetVersion),
+    [datasets, selectedDatasetId, selectedDatasetVersion]
+  );
+  const canSubmit = selectedStrategyId
+    ? selectedStrategyVersions.length > 0
+    : runnableVersions.length > 0;
+
+  const handleQuote = async () => {
+    let values;
+    try {
+      values = await form.validateFields();
+    } catch (error) {
+      setQuoteError(null);
+      setPointsError('请先补全回测输入后获取报价');
+      return;
+    }
+    let request;
+    try {
+      const dataset = datasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
+      if (!dataset) throw new Error('请选择有效的数据集版本');
+      request = buildBacktestRequest(values, dataset);
+    } catch (error) {
+      setQuoteError(null);
+      setPointsError('请先补全回测输入后获取报价');
+      message.error(error?.message || '报价获取失败');
+      return;
+    }
+    setQuote(null);
+    setQuoteError(null);
+    setPointsError('');
+    setSubmitting(true);
+    try {
+      const response = await typedBacktestClient.quoteRun(request);
+      setQuote(response);
+    } catch (error) {
+      const detail = getBacktestActionError(error, '报价获取失败');
+      if (detail.code === 'POINTS_INSUFFICIENT') {
+        setPointsError(detail.message);
+      } else {
+        setQuoteError(detail);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleStrategyChange = (strategyId) => {
+    setSelectedStrategyId(strategyId || null);
+    form.setFieldValue('strategyVersionId', undefined);
+    if (strategyId && versionsByStrategy[strategyId]?.length === 1) {
+      form.setFieldValue('strategyVersionId', versionsByStrategy[strategyId][0].id);
+    }
+  };
+
+  const handleSubmit = async (values) => {
+    const dataset = datasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
+    if (!dataset) {
+      message.error('请选择有效的数据集版本');
+      return;
+    }
+    let request;
+    try {
+      request = buildBacktestRequest(values, dataset);
+    } catch (error) {
+      message.error(error.message || '策略参数必须是合法 JSON 对象');
+      return;
+    }
+    setSubmitError(null);
+    setPointsError('');
+    setQuote(null);
+    setSubmitting(true);
+    try {
+      const serverQuote = await typedBacktestClient.quoteRun(request);
+      setQuote(serverQuote);
+      const response = await typedBacktestClient.createRun(
+        request,
+        `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      );
+      setQuote({ ...serverQuote, ...response });
+      setSubmittedRun(response);
+      if (!response?.runId) throw new Error('回测创建响应缺少 runId');
+      message.success('回测任务已提交');
+      navigate(`/backtests/${encodeURIComponent(response.runId)}`);
+    } catch (error) {
+      const detail = getBacktestActionError(error, '回测提交失败');
+      if (detail.code === 'POINTS_INSUFFICIENT') {
+        setPointsError(detail.message);
+      } else {
+        setSubmitError(detail);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: 980, margin: '0 auto' }}>
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space>
+          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/my-strategies')}>返回策略</Button>
+          <Button icon={<UnorderedListOutlined />} onClick={() => navigate('/backtests')}>运行列表</Button>
+        </Space>
+        <Card title="创建回测任务" extra={<Tag color="blue">Java API</Tag>}>
+          {loadError && <Alert
+            type="error"
+            showIcon
+            message="回测目录加载失败"
+            description={loadError}
+            action={<Button size="small" icon={<ReloadOutlined />} onClick={() => setCatalogRetryKey((value) => value + 1)}>重试目录</Button>}
+            style={{ marginBottom: 16 }}
+          />}
+          {datasetAccessError && <Alert
+            type="error"
+            showIcon
+            message="数据集权限不足"
+            description={datasetAccessError}
+            action={<Button size="small" icon={<ReloadOutlined />} onClick={() => setCatalogRetryKey((value) => value + 1)}>重试目录</Button>}
+            style={{ marginBottom: 16 }}
+          />}
+          {pointsError && <Alert type="error" showIcon message="积分不足" description={pointsError} style={{ marginBottom: 16 }} />}
+          {quoteError && <Alert type="error" showIcon message="积分报价失败" description={renderActionError(quoteError)} style={{ marginBottom: 16 }} />}
+          {submitError && <Alert type="error" showIcon message="回测提交失败" description={renderActionError(submitError)} style={{ marginBottom: 16 }} />}
+          {quote && <Alert type="info" showIcon message="服务端积分报价" description={<Space direction="vertical"><span>本次报价：<strong>{quote.quotedPoints ?? '--'}</strong> 积分</span><span>可用：{quote.pointsBalance?.availablePoints ?? quote.availablePoints ?? '--'}，冻结：{quote.pointsBalance?.heldPoints ?? quote.heldPoints ?? '--'}，规则版本：{quote.pricingPolicyVersion ?? quote.policyVersion ?? '--'}</span></Space>} style={{ marginBottom: 16 }} />}
+          {!loading && !loadError && runnableVersions.length === 0 && (
+            <Alert type="warning" showIcon message="暂无可运行的策略版本" description="请先创建或编辑一个策略版本，保存后即可发起回测。" style={{ marginBottom: 16 }} />
+          )}
+          {!loading && datasets.length === 0 && !datasetAccessError && !datasetLoadError && (
+            <Alert type="warning" showIcon message="暂无可用数据集版本" description="策略版本可以直接回测；当前缺少 ready 数据集。请先接入 stockdata 数据集目录并发布 ready 版本。" style={{ marginBottom: 16 }} />
+          )}
+          <Form
+            form={form}
+            layout="vertical"
+            disabled={loading}
+            initialValues={{ dateRange: [DEFAULT_START, DEFAULT_END], initialCapital: 100000, benchmark: '000300.SH' }}
+            onValuesChange={() => {
+              setQuote(null);
+              setPointsError('');
+              setQuoteError(null);
+              setSubmitError(null);
+            }}
+            onFinish={handleSubmit}
+          >
+            <Form.Item label="策略" name="strategyId" rules={[{ required: true, message: '请选择策略' }]}>
+              <Select placeholder="选择策略" onChange={handleStrategyChange} options={strategies.map((strategy) => ({ label: strategy.name, value: strategy.id }))} />
+            </Form.Item>
+            <Form.Item label="策略版本" name="strategyVersionId" rules={[{ required: true, message: '请选择策略版本' }]}>
+              <Select
+                placeholder="选择版本"
+                disabled={Boolean(selectedStrategyId && selectedStrategyVersions.length === 0)}
+                options={(selectedStrategyId ? versionsByStrategy[selectedStrategyId] || [] : runnableVersions)
+                  .map((version) => ({
+                    label: `v${version.versionNo} · ${version.status === 'draft' ? '草稿' : '已发布'} · ${version.codeHash}`,
+                    value: version.id
+                  }))}
+              />
+            </Form.Item>
+            <Form.Item label="数据集" name="datasetId" rules={[{ required: true, message: '请选择数据集' }]}>
+              <Select disabled={!datasets.length} placeholder="选择 ready 数据集" onChange={(id) => {
+                setSelectedDatasetId(id || null);
+                const item = datasets.find((dataset) => dataset.id === id);
+                setSelectedDatasetVersion(item?.version || null);
+                form.setFieldValue('datasetVersion', item?.version);
+                form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
+              }} options={[...new Map(datasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: `${dataset.id} · ${dataset.adjustmentMode}`, value: dataset.id }))} />
+            </Form.Item>
+            <Form.Item label="数据集版本" name="datasetVersion" rules={[{ required: true, message: '请选择数据集版本' }]}> 
+              <Select disabled={!datasets.length} placeholder="选择版本" onChange={(version) => {
+                setSelectedDatasetVersion(version || null);
+                const item = datasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
+                form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
+              }} options={datasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: `${dataset.version} · ${dataset.coverageStart} 至 ${dataset.coverageEnd}`, value: dataset.version }))} />
+            </Form.Item>
+            <Form.Item label="回测区间" name="dateRange" rules={[{ required: true, message: '请选择回测区间' }]}> 
+              <DatePicker.RangePicker
+                style={{ width: '100%' }}
+                disabledDate={(current) => {
+                  if (!current || !selectedDataset) return false;
+                  const start = dayjs(selectedDataset.coverageStart);
+                  const end = dayjs(selectedDataset.coverageEnd);
+                  return current.isBefore(start, 'day') || current.isAfter(end, 'day');
+                }}
+              />
+            </Form.Item>
+            <Form.Item label="策略入口" name="strategyEntryPoint" initialValue="qwesdk_callback_v1">
+              <Select options={[
+                { label: 'QWeSDK callback（initialize / handle_data）', value: 'qwesdk_callback_v1' },
+                { label: 'QWeSDK script（main(runtime)）', value: 'qwesdk_script_v1' }
+              ]} />
+            </Form.Item>
+            <Form.Item label="初始资金" name="initialCapital" rules={[{ required: true, message: '请输入初始资金' }]}>
+              <InputNumber min={1} precision={2} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item label="基准" name="benchmark" rules={[{ required: true, message: '请输入基准' }]}> 
+              <Input placeholder="例如 000300.SH" />
+            </Form.Item>
+            <Form.Item label="策略参数" name="parameters">
+              <Input.TextArea rows={3} placeholder="JSON 对象，例如 {&quot;window&quot;: 20}" onChange={(event) => {
+                try { form.setFieldValue('parameters', JSON.parse(event.target.value || '{}')); } catch { /* wait for valid JSON */ }
+              }} />
+            </Form.Item>
+            <Space>
+              <Button icon={<CalculatorOutlined />} loading={submitting} disabled={!canSubmit} onClick={handleQuote}>获取积分报价</Button>
+              <Button type="primary" htmlType="submit" icon={<PlayCircleOutlined />} loading={submitting} disabled={!canSubmit}>提交回测</Button>
+            </Space>
+          </Form>
+          {submittedRun && (
+            <Alert type="success" showIcon style={{ marginTop: 20 }} message="回测任务已创建" description={<Space direction="vertical"><span>任务 ID：<code>{submittedRun.runId}</code>，状态：{submittedRun.status}。</span><Button onClick={() => navigate(`/backtests/${encodeURIComponent(submittedRun.runId)}`)}>查看运行详情</Button></Space>} />
+          )}
+        </Card>
+      </Space>
+    </div>
+  );
+}
