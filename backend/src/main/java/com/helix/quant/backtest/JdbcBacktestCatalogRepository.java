@@ -24,7 +24,8 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
     @Override
     public Optional<StrategyVersionRecord> findStrategyVersion(String strategyVersionId) {
         return jdbc.query(
-                "SELECT sv.id, sv.strategy_id, s.owner_id AS strategy_owner_id, sv.version_no, sv.code_hash, "
+                "SELECT sv.id, sv.strategy_id, s.owner_id AS strategy_owner_id, s.name AS strategy_name, "
+                        + "sv.version_no, sv.code_hash, "
                         + "sv.status, sv.parameter_schema, sv.template_version_id, sv.code "
                         + "FROM strategy_versions sv JOIN strategies s ON s.id = sv.strategy_id WHERE sv.id = ?",
                 this::mapStrategy, strategyVersionId).stream().findFirst();
@@ -52,7 +53,7 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
         return new StrategyVersionRecord(rs.getString("id"), rs.getString("strategy_id"),
                 rs.getString("strategy_owner_id"), rs.getInt("version_no"), rs.getString("code_hash"), rs.getString("status"),
                 readSchema(rs.getString("parameter_schema")), rs.getString("template_version_id"),
-                rs.getString("code"));
+                rs.getString("code"), rs.getString("strategy_name"));
     }
 
     private TemplateVersionRecord mapTemplate(ResultSet rs, int rowNum) throws SQLException {

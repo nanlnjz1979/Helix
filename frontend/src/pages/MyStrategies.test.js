@@ -2,7 +2,7 @@ import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import MyStrategies from './MyStrategies';
+import MyStrategies, { sortStrategies } from './MyStrategies';
 import { typedStrategyClient } from '../services/typedHelixApi';
 
 jest.mock('../services/typedHelixApi', () => ({
@@ -24,10 +24,36 @@ describe('MyStrategies workspace', () => {
     render(<MemoryRouter><MyStrategies /></MemoryRouter>);
 
     expect(await screen.findByText('均线策略')).toBeInTheDocument();
-    expect(screen.getByText('已启用')).toBeInTheDocument();
-    expect(screen.getByText('sv_1')).toBeInTheDocument();
+    expect(screen.getAllByText('已启用').length).toBeGreaterThan(0);
+    expect(screen.queryByText('sv_1')).not.toBeInTheDocument();
     expect(screen.getAllByText('--')).toHaveLength(5);
+    expect(screen.getByText('共 1 个策略')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '回测结果' })).toBeDisabled();
     expect(typedStrategyClient.list).toHaveBeenCalledWith();
+  });
+
+  test('opens the latest successful result from its strategy card', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: [{
+        id: 'st_1',
+        name: '均线策略',
+        status: 'active',
+        lastSuccessfulRunId: 'bt_latest'
+      }]
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/my-strategies']}>
+        <Routes>
+          <Route path="*" element={<><MyStrategies /><LocationProbe /></>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const resultButton = await screen.findByRole('button', { name: '回测结果' });
+    expect(resultButton).toBeEnabled();
+    fireEvent.click(resultButton);
+    expect(screen.getByTestId('location')).toHaveTextContent('/backtests/bt_latest/result');
   });
 
   test('shows a forbidden error with retry instead of converting it to an empty state', async () => {
@@ -65,12 +91,13 @@ describe('MyStrategies workspace', () => {
     expect(screen.getByText(/503/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /重试$/ }));
     expect(await screen.findByText('均线策略')).toBeInTheDocument();
-    expect(screen.getByText('已归档')).toBeInTheDocument();
+    expect(screen.getAllByText('已归档').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: '运行回测' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/backtest');
 
-    fireEvent.click(screen.getByRole('button', { name: '查看策略' }));
+    expect(screen.queryByRole('button', { name: '查看策略' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '查看策略 均线策略' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/strategy/edit/st_1');
   });
 
@@ -96,10 +123,51 @@ describe('MyStrategies workspace', () => {
     const expectedTime = new Date('2026-09-27T10:25:03Z').toLocaleString('zh-CN', {
       year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
     });
+    const expectedUpdated = new Date('2026-09-27T09:56:37Z').toLocaleString('zh-CN', {
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
+    });
     expect(await screen.findByText('30.99%')).toBeInTheDocument();
     expect(screen.getByText('-4.53%')).toBeInTheDocument();
     expect(screen.getAllByText('--')).toHaveLength(1);
     expect(screen.getByText(expectedTime)).toBeInTheDocument();
+    expect(screen.getByText(expectedUpdated)).toBeInTheDocument();
+  });
+
+  test('filters by status and paginates beyond nine strategies', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: Array.from({ length: 11 }, (_, index) => ({
+        id: `st_${index}`,
+        name: `策略 ${index + 1}`,
+        description: '测试策略',
+        status: index < 2 ? 'active' : 'draft',
+        strategyType: 'movingAverage',
+        currentVersionId: `sv_${index}`,
+        updatedAt: `2026-09-${String(30 - index).padStart(2, '0')}T10:00:00Z`
+      }))
+    });
+
+    render(<MemoryRouter><MyStrategies /></MemoryRouter>);
+
+    expect(await screen.findByText('共 11 个策略')).toBeInTheDocument();
+    expect(screen.getByText('策略 1')).toBeInTheDocument();
+    expect(screen.queryByText('策略 10')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('listitem', { name: '2' }).querySelector('a'));
+    expect(await screen.findByText('策略 10')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /已启用/ }));
+    expect(await screen.findByText('共 2 个策略')).toBeInTheDocument();
+    expect(screen.getByText('策略 1')).toBeInTheDocument();
+    expect(screen.getByText('策略 2')).toBeInTheDocument();
+    expect(screen.queryByText('策略 3')).not.toBeInTheDocument();
+  });
+
+  test('sorts strategies by latest backtest return', () => {
+    const sorted = sortStrategies([
+      { id: 'a', name: '低收益', lastTotalReturn: 0.1, updatedAt: '2026-09-01T00:00:00Z' },
+      { id: 'b', name: '高收益', lastTotalReturn: 0.4, updatedAt: '2026-09-01T00:00:00Z' },
+      { id: 'c', name: '无收益', lastTotalReturn: null, updatedAt: '2026-09-02T00:00:00Z' }
+    ], 'lastTotalReturn');
+    expect(sorted.map((item) => item.id)).toEqual(['b', 'a', 'c']);
   });
 
   test('offers publishing each strategy as a template', async () => {

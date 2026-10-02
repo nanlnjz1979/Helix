@@ -825,7 +825,7 @@ paths:
       tags: [Backtests]
       operationId: listBacktestTrades
       security: [{bearerAuth: []}]
-      parameters: [{'$ref': '#/components/parameters/RunId'}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}, {name: symbol, in: query, schema: {type: string}}, {name: side, in: query, schema: {enum: [buy, sell]}}]
+      parameters: [{'$ref': '#/components/parameters/RunId'}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}, {name: symbol, in: query, schema: {type: string}}, {name: side, in: query, schema: {enum: [buy, sell]}}, {name: date, in: query, description: 按成交日筛选，使用 Asia/Shanghai 自然日, schema: {type: string, format: date}}]
       responses:
         '200': {description: Trade page, content: {application/json: {schema: {$ref: '#/components/schemas/PageTrade'}}}}
   /api/v1/datasets:
@@ -1682,6 +1682,7 @@ components:
         lastTotalReturn: {type: [number, 'null']}
         lastMaxDrawdown: {type: [number, 'null']}
         lastAnnualizedReturn: {type: [number, 'null']}
+        lastSuccessfulRunId: {type: [string, 'null'], description: 最近一次已成功且已持久化结果的回测任务 ID}
         lastBacktestAt: {type: [string, 'null'], format: date-time}
     StrategyCreated:
       type: object
@@ -1956,6 +1957,30 @@ components:
         errorCode: {type: [string, 'null']}
         parentRunId: {type: [string, 'null']}
         retryNo: {type: integer, minimum: 0}
+        strategyName:
+          type: [string, 'null']
+          description: Frozen request snapshot name, or the current catalog name when the snapshot has none.
+        requestSnapshot:
+          type: object
+          description: Immutable run metadata used to identify and compare the backtest.
+          properties:
+            strategyName: {type: string}
+            strategyVersionId: {type: string}
+            strategyVersionNo: {type: integer}
+            dateRange:
+              type: object
+              properties:
+                start: {type: string, format: date}
+                end: {type: string, format: date}
+              additionalProperties: true
+            dataset:
+              type: object
+              properties:
+                id: {type: string}
+                version: {type: string}
+                adjustmentMode: {type: string}
+              additionalProperties: true
+          additionalProperties: true
     BacktestEvent:
       type: object
       required: [eventId, runId, sequence, occurredAt, type, payload, payloadSha256]

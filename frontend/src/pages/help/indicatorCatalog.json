@@ -1,0 +1,1470 @@
+{
+  "builtins": [
+    {
+      "name": "kdj",
+      "cn": "KDJ",
+      "expression": "kdj(close, k, d, j)",
+      "override": "",
+      "params": "fastk=9，slowk=3，slowd=3，写死在函数里",
+      "outputs": "k、d、j",
+      "blurb": "用最高价、最低价和收盘价计算随机指标。最高价和最低价固定读 high、low。J = 3K - 2D，可以超出 0 到 100。",
+      "example": "example/momentum/kdj.py"
+    },
+    {
+      "name": "lag",
+      "cn": "滞后",
+      "expression": "lag(rsi, 1, rsi_lag1)",
+      "override": "",
+      "params": "第二项是滞后天数，必须是整数",
+      "outputs": "第三个参数指定的新列",
+      "blurb": "把已经算出的一列向下错 N 行。第一项是已有列名，第三项是新列名。比较今天和昨天时用它。",
+      "example": ""
+    }
+  ],
+  "categories": [
+    {
+      "key": "momentum",
+      "title": "动量",
+      "intro": "比较一段时间内的涨跌力量。数值通常越大，近期上涨越强。",
+      "items": [
+        {
+          "name": "adx",
+          "cn": "平均趋向指数",
+          "expression": "adx(high, low, close, adx)",
+          "override": "adx(high, low, close, adx, 14)",
+          "params": "timeperiod=14",
+          "outputs": "adx",
+          "blurb": "ADX 由正负向指标合成，数值大表示趋势强，不表示涨跌。常用分界是 20 到 25。",
+          "example": "example/momentum/adx.py"
+        },
+        {
+          "name": "adxr",
+          "cn": "趋向指数评估",
+          "expression": "adxr(high, low, close, adxr)",
+          "override": "adxr(high, low, close, adxr, 14)",
+          "params": "timeperiod=14",
+          "outputs": "adxr",
+          "blurb": "ADXR 是 ADX 和一段时间之前的 ADX 的平均，比 ADX 更慢、更少来回。",
+          "example": "example/momentum/adxr.py"
+        },
+        {
+          "name": "apo",
+          "cn": "绝对价格振荡",
+          "expression": "apo(close, apo)",
+          "override": "apo(close, apo, 12, 26, 0)",
+          "params": "fastperiod=12，slowperiod=26，matype=0",
+          "outputs": "apo",
+          "blurb": "APO 是快均线和慢均线的差，默认 12 与 26。差值为正表示短期价格高于长期价格。",
+          "example": "example/momentum/apo.py"
+        },
+        {
+          "name": "aroon",
+          "cn": "阿隆",
+          "expression": "aroon(high, low, aroondown, aroonup)",
+          "override": "aroon(high, low, aroondown, aroonup, 14)",
+          "params": "timeperiod=14",
+          "outputs": "aroondown（下降）、aroonup（上升）",
+          "blurb": "Aroon Up 统计最近 14 天里最高价距离今天有多近，Aroon Down 统计最低价。Up 高于 Down 表示新高比新低更近。",
+          "example": "example/momentum/aroon.py"
+        },
+        {
+          "name": "aroonosc",
+          "cn": "阿隆振荡",
+          "expression": "aroonosc(high, low, aroonosc)",
+          "override": "aroonosc(high, low, aroonosc, 14)",
+          "params": "timeperiod=14",
+          "outputs": "aroonosc",
+          "blurb": "阿隆振荡是 Aroon Up 减 Aroon Down，范围大约 -100 到 100。正值表示高点更近。",
+          "example": "example/momentum/aroonosc.py"
+        },
+        {
+          "name": "bop",
+          "cn": "均势",
+          "expression": "bop(open, high, low, close, bop)",
+          "override": "",
+          "params": "—",
+          "outputs": "bop",
+          "blurb": "均势是 (收盘-开盘)/(最高-最低)，表示这根 K 线里买方占了多长的实体。正值收阳，负值收阴。",
+          "example": "example/momentum/bop.py"
+        },
+        {
+          "name": "cci",
+          "cn": "顺势",
+          "expression": "cci(high, low, close, cci)",
+          "override": "cci(high, low, close, cci, 14)",
+          "params": "timeperiod=14",
+          "outputs": "cci",
+          "blurb": "CCI 衡量典型价相对近期均值的偏离，常用 ±100 作为异常边界。",
+          "example": "example/momentum/cci.py"
+        },
+        {
+          "name": "cmo",
+          "cn": "钱德动量",
+          "expression": "cmo(close, cmo)",
+          "override": "cmo(close, cmo, 14)",
+          "params": "timeperiod=14",
+          "outputs": "cmo",
+          "blurb": "钱德动量用上涨日和下跌日的差做归一，范围 -100 到 100。0 附近表示涨跌力量接近。",
+          "example": "example/momentum/cmo.py"
+        },
+        {
+          "name": "dx",
+          "cn": "趋向指数",
+          "expression": "dx(high, low, close, dx)",
+          "override": "dx(high, low, close, dx, 14)",
+          "params": "timeperiod=14",
+          "outputs": "dx",
+          "blurb": "DX 是 ADX 平滑之前的原始趋向值，波动比 ADX 大。",
+          "example": "example/momentum/dx.py"
+        },
+        {
+          "name": "imi",
+          "cn": "日内动量",
+          "expression": "imi(open, close, imi)",
+          "override": "imi(open, close, imi, 14)",
+          "params": "timeperiod=14",
+          "outputs": "imi",
+          "blurb": "日内动量比较的是收盘相对开盘的涨跌，不是收盘相对昨天。它的范围是 0 到 100，50 是多空日内力量相当。",
+          "example": "example/momentum/imi.py"
+        },
+        {
+          "name": "macd",
+          "cn": "MACD",
+          "expression": "macd(close, macd, macdsignal, macdhist)",
+          "override": "macd(close, macd, macdsignal, macdhist, 12, 26, 9)",
+          "params": "fastperiod=12，slowperiod=26，signalperiod=9",
+          "outputs": "macd（DIF）、macdsignal（DEA）、macdhist（柱）",
+          "blurb": "MACD 默认用 12、26、9。DIF 是快慢均线差，DEA 是 DIF 的信号线，柱子是两者的差。",
+          "example": "example/momentum/macd.py"
+        },
+        {
+          "name": "macdext",
+          "cn": "MACD 可调均线",
+          "expression": "macdext(close, macd, macdsignal, macdhist)",
+          "override": "macdext(close, macd, macdsignal, macdhist, 12, 0, 26, 0, 9, 0)",
+          "params": "fastperiod=12，fastmatype=0，slowperiod=26，slowmatype=0，signalperiod=9，signalmatype=0",
+          "outputs": "macd（DIF）、macdsignal（DEA）、macdhist（柱）",
+          "blurb": "MACDEXT 和 MACD 相同，只是快线、慢线、信号线可以分别指定均线类型。默认都是简单移动平均。",
+          "example": "example/momentum/macdext.py"
+        },
+        {
+          "name": "macdfix",
+          "cn": "MACD 固定快慢周期",
+          "expression": "macdfix(close, macd, macdsignal, macdhist)",
+          "override": "macdfix(close, macd, macdsignal, macdhist, 9)",
+          "params": "signalperiod=9",
+          "outputs": "macd（DIF）、macdsignal（DEA）、macdhist（柱）",
+          "blurb": "MACDFIX 把快慢周期固定成 12 和 26，只能改信号线周期，默认 9。",
+          "example": "example/momentum/macdfix.py"
+        },
+        {
+          "name": "mfi",
+          "cn": "资金流量",
+          "expression": "mfi(high, low, close, volume, mfi)",
+          "override": "mfi(high, low, close, volume, mfi, 14)",
+          "params": "timeperiod=14",
+          "outputs": "mfi",
+          "blurb": "资金流量指数把典型价和成交量放在一起，范围 0 到 100。它比 RSI 多使用了成交量。",
+          "example": "example/momentum/mfi.py"
+        },
+        {
+          "name": "minus_di",
+          "cn": "负向指标",
+          "expression": "minus_di(high, low, close, minus_di)",
+          "override": "minus_di(high, low, close, minus_di, 14)",
+          "params": "timeperiod=14",
+          "outputs": "minus_di",
+          "blurb": "负向指标大，表示下跌波幅相对真实波幅更占优。数值下降表示下跌力量减弱。",
+          "example": "example/momentum/minus_di.py"
+        },
+        {
+          "name": "minus_dm",
+          "cn": "负向运动",
+          "expression": "minus_dm(high, low, minus_dm)",
+          "override": "minus_dm(high, low, minus_dm, 14)",
+          "params": "timeperiod=14",
+          "outputs": "minus_dm",
+          "blurb": "负向运动是下跌波幅的累计，单位跟着价格走，不能设一个对所有股票都合适的固定阈值。",
+          "example": "example/momentum/minus_dm.py"
+        },
+        {
+          "name": "mom",
+          "cn": "动量",
+          "expression": "mom(close, mom)",
+          "override": "mom(close, mom, 10)",
+          "params": "timeperiod=10",
+          "outputs": "mom",
+          "blurb": "动量是今天收盘减去 N 天前的收盘，默认 10 天。大于 0 表示这 10 天价格上升。",
+          "example": "example/momentum/mom.py"
+        },
+        {
+          "name": "plus_di",
+          "cn": "正向指标",
+          "expression": "plus_di(high, low, close, plus_di)",
+          "override": "plus_di(high, low, close, plus_di, 14)",
+          "params": "timeperiod=14",
+          "outputs": "plus_di",
+          "blurb": "正向指标大，表示上涨波幅相对真实波幅更占优。它是上升趋势的成分，不是完整的 ADX。",
+          "example": "example/momentum/plus_di.py"
+        },
+        {
+          "name": "plus_dm",
+          "cn": "正向运动",
+          "expression": "plus_dm(high, low, plus_dm)",
+          "override": "plus_dm(high, low, plus_dm, 14)",
+          "params": "timeperiod=14",
+          "outputs": "plus_dm",
+          "blurb": "正向运动是上涨波幅的累计，数值随股价高低变化，所以不设固定阈值。",
+          "example": "example/momentum/plus_dm.py"
+        },
+        {
+          "name": "ppo",
+          "cn": "价格振荡百分比",
+          "expression": "ppo(close, ppo)",
+          "override": "ppo(close, ppo, 12, 26, 0)",
+          "params": "fastperiod=12，slowperiod=26，matype=0",
+          "outputs": "ppo",
+          "blurb": "PPO 是快慢均线差除以慢均线，默认 12 和 26。它是 APO 的百分比版本，不同价格的股票可以比较。",
+          "example": "example/momentum/ppo.py"
+        },
+        {
+          "name": "roc",
+          "cn": "变动率",
+          "expression": "roc(close, roc)",
+          "override": "roc(close, roc, 10)",
+          "params": "timeperiod=10",
+          "outputs": "roc",
+          "blurb": "变动率是今天相对 N 日前收盘的涨跌幅，默认 10 日，0 表示持平。",
+          "example": "example/momentum/roc.py"
+        },
+        {
+          "name": "rocp",
+          "cn": "变动率百分比",
+          "expression": "rocp(close, rocp)",
+          "override": "rocp(close, rocp, 10)",
+          "params": "timeperiod=10",
+          "outputs": "rocp",
+          "blurb": "ROCP 是价格变化除以 N 日前价格，默认 10 日。0 表示没有变化。",
+          "example": "example/momentum/rocp.py"
+        },
+        {
+          "name": "rocr",
+          "cn": "变动率比",
+          "expression": "rocr(close, rocr)",
+          "override": "rocr(close, rocr, 10)",
+          "params": "timeperiod=10",
+          "outputs": "rocr",
+          "blurb": "ROCR 是今天价格除以 N 日前价格。1 表示持平，大于 1 表示上涨。",
+          "example": "example/momentum/rocr.py"
+        },
+        {
+          "name": "rocr100",
+          "cn": "变动率比×100",
+          "expression": "rocr100(close, rocr100)",
+          "override": "rocr100(close, rocr100, 10)",
+          "params": "timeperiod=10",
+          "outputs": "rocr100",
+          "blurb": "ROCR100 是 ROCR 乘以 100。100 表示持平，120 表示较 N 日前上涨 20%。",
+          "example": "example/momentum/rocr100.py"
+        },
+        {
+          "name": "rsi",
+          "cn": "相对强弱",
+          "expression": "rsi(close, rsi)",
+          "override": "rsi(close, rsi, 14)",
+          "params": "timeperiod=14",
+          "outputs": "rsi",
+          "blurb": "RSI 比较近期上涨和下跌的平均幅度，范围 0 到 100。30 以下常视为超卖，70 以上常视为超买。",
+          "example": "example/momentum/rsi.py"
+        },
+        {
+          "name": "stoch",
+          "cn": "随机指标",
+          "expression": "stoch(high, low, close, slowk, slowd)",
+          "override": "stoch(high, low, close, slowk, slowd, 5, 3, 0, 3, 0)",
+          "params": "fastk_period=5，slowk_period=3，slowk_matype=0，slowd_period=3，slowd_matype=0",
+          "outputs": "slowk（慢 K）、slowd（慢 D）",
+          "blurb": "慢速随机指标看收盘落在近期高低区间的什么位置。K 上穿 D 是常见买点，这里再要求发生在超卖区。",
+          "example": "example/momentum/stoch.py"
+        },
+        {
+          "name": "stochf",
+          "cn": "快速随机",
+          "expression": "stochf(high, low, close, fastk, fastd)",
+          "override": "stochf(high, low, close, fastk, fastd, 5, 3, 0)",
+          "params": "fastk_period=5，fastd_period=3，fastd_matype=0",
+          "outputs": "fastk（快 K）、fastd（快 D）",
+          "blurb": "快速随机比慢速少一次平滑，交叉更早，也更多假信号。",
+          "example": "example/momentum/stochf.py"
+        },
+        {
+          "name": "stochrsi",
+          "cn": "随机相对强弱",
+          "expression": "stochrsi(close, fastk, fastd)",
+          "override": "stochrsi(close, fastk, fastd, 14, 5, 3, 0)",
+          "params": "timeperiod=14，fastk_period=5，fastd_period=3，fastd_matype=0",
+          "outputs": "fastk（快 K）、fastd（快 D）",
+          "blurb": "STOCHRSI 是对 RSI 再做随机指标，波动比 RSI 更剧烈，极端值出现得更勤。",
+          "example": "example/momentum/stochrsi.py"
+        },
+        {
+          "name": "trix",
+          "cn": "三重指数平滑",
+          "expression": "trix(close, trix)",
+          "override": "trix(close, trix, 30)",
+          "params": "timeperiod=30",
+          "outputs": "trix",
+          "blurb": "TRIX 是收盘价三重指数平滑之后的变化率。它很平滑，交叉通常晚于 ROC。",
+          "example": "example/momentum/trix.py"
+        },
+        {
+          "name": "ultosc",
+          "cn": "终极振荡",
+          "expression": "ultosc(high, low, close, ultosc)",
+          "override": "ultosc(high, low, close, ultosc, 7, 14, 28)",
+          "params": "timeperiod1=7，timeperiod2=14，timeperiod3=28",
+          "outputs": "ultosc",
+          "blurb": "终极振荡把 7、14、28 三段买卖压力加权。30 以下偏超卖，70 以上偏超买。",
+          "example": "example/momentum/ultosc.py"
+        },
+        {
+          "name": "willr",
+          "cn": "威廉",
+          "expression": "willr(high, low, close, willr)",
+          "override": "willr(high, low, close, willr, 14)",
+          "params": "timeperiod=14",
+          "outputs": "willr",
+          "blurb": "威廉指标看收盘在近期高低区间的位置，范围是 -100 到 0。越接近 0 越强，越接近 -100 越弱。",
+          "example": "example/momentum/willr.py"
+        }
+      ]
+    },
+    {
+      "key": "overlap",
+      "title": "均线与轨道",
+      "intro": "结果和价格同一单位，用来看收盘价站在均线或轨道的哪一侧。",
+      "items": [
+        {
+          "name": "accbands",
+          "cn": "加速带",
+          "expression": "accbands(high, low, close, upperband, middleband, lowerband)",
+          "override": "accbands(high, low, close, upperband, middleband, lowerband, 20)",
+          "params": "timeperiod=20",
+          "outputs": "upperband（上轨）、middleband（中轨）、lowerband（下轨）",
+          "blurb": "加速带用高低价的范围把均线向外撑开，默认 20 日。它通常当作突破通道，而不是布林带那种回归通道。",
+          "example": "example/overlap/accbands.py"
+        },
+        {
+          "name": "bbands",
+          "cn": "布林带",
+          "expression": "bbands(close, upperband, middleband, lowerband)",
+          "override": "bbands(close, upperband, middleband, lowerband, 5, 2.0, 2.0, 0)",
+          "params": "timeperiod=5，nbdevup=2.0，nbdevdn=2.0，matype=0",
+          "outputs": "upperband（上轨）、middleband（中轨）、lowerband（下轨）",
+          "blurb": "布林带是均线加减标准差，默认 5 日、上下各 2 倍标准差。价格冲出下轨后回到带内，常被当作均值回归。",
+          "example": "example/overlap/bbands.py"
+        },
+        {
+          "name": "dema",
+          "cn": "双指数均线",
+          "expression": "dema(close, dema)",
+          "override": "dema(close, dema, 30)",
+          "params": "timeperiod=30",
+          "outputs": "dema",
+          "blurb": "双指数均线用两次指数平滑抵消一部分滞后，默认 30 日。",
+          "example": "example/overlap/dema.py"
+        },
+        {
+          "name": "ema",
+          "cn": "指数均线",
+          "expression": "ema(close, ema)",
+          "override": "ema(close, ema, 30)",
+          "params": "timeperiod=30",
+          "outputs": "ema",
+          "blurb": "指数均线给最近的价格更大权重，默认 30 日。它比简单均线更早跟随价格。",
+          "example": "example/overlap/ema.py"
+        },
+        {
+          "name": "ht_trendline",
+          "cn": "希尔伯特趋势线",
+          "expression": "ht_trendline(close, ht_trendline)",
+          "override": "",
+          "params": "—",
+          "outputs": "ht_trendline",
+          "blurb": "希尔伯特瞬时趋势线是周期算法给出的一条平滑价格。价格上穿它，表示收到了这条趋势线之上。",
+          "example": "example/overlap/ht_trendline.py"
+        },
+        {
+          "name": "kama",
+          "cn": "考夫曼自适应均线",
+          "expression": "kama(close, kama)",
+          "override": "kama(close, kama, 30)",
+          "params": "timeperiod=30",
+          "outputs": "kama",
+          "blurb": "考夫曼均线在噪音大时走得慢，趋势清楚时跟得紧，默认效率比周期 30。",
+          "example": "example/overlap/kama.py"
+        },
+        {
+          "name": "ma",
+          "cn": "均线",
+          "expression": "ma(close, ma)",
+          "override": "ma(close, ma, 30, 0)",
+          "params": "timeperiod=30，matype=0",
+          "outputs": "ma",
+          "blurb": "MA 是 TA-Lib 的通用均线。matype 默认 0，也就是简单移动平均，周期默认 30。",
+          "example": "example/overlap/ma.py"
+        },
+        {
+          "name": "mama",
+          "cn": "自适应均线",
+          "expression": "mama(close, mama, fama)",
+          "override": "mama(close, mama, fama, 0.5, 0.05)",
+          "params": "fastlimit=0.5，slowlimit=0.05",
+          "outputs": "mama（MAMA）、fama（FAMA）",
+          "blurb": "MAMA 是 MESA 自适应均线，FAMA 是跟随它的慢线。默认 fastlimit 0.5、slowlimit 0.05，限制均线最快和最慢能跟多快。",
+          "example": "example/overlap/mama.py"
+        },
+        {
+          "name": "mavp",
+          "cn": "变周期均线",
+          "expression": "mavp(close, periods, mavp)",
+          "override": "mavp(close, periods, mavp, 2, 30, 0)",
+          "params": "minperiod=2，maxperiod=30，matype=0",
+          "outputs": "mavp",
+          "blurb": "变周期均线的周期来自另一列，而不是一个固定数字。本示例把这一列全部填成 10，相当于一条 10 日均线。 第二列 periods 是每一天使用的周期，不是价格。",
+          "example": "example/overlap/mavp.py"
+        },
+        {
+          "name": "midpoint",
+          "cn": "中点",
+          "expression": "midpoint(close, midpoint)",
+          "override": "midpoint(close, midpoint, 14)",
+          "params": "timeperiod=14",
+          "outputs": "midpoint",
+          "blurb": "中点是最近 14 根收盘价里最高和最低的中点，不是平均价。",
+          "example": "example/overlap/midpoint.py"
+        },
+        {
+          "name": "midprice",
+          "cn": "最高最低中价",
+          "expression": "midprice(high, low, midprice)",
+          "override": "midprice(high, low, midprice, 14)",
+          "params": "timeperiod=14",
+          "outputs": "midprice",
+          "blurb": "最高最低中价用的是 high 和 low，默认 14 日，不看收盘。收盘上穿它，表示收到了近期高低区间的上半部。",
+          "example": "example/overlap/midprice.py"
+        },
+        {
+          "name": "sar",
+          "cn": "抛物线",
+          "expression": "sar(high, low, sar)",
+          "override": "sar(high, low, sar, 0.02, 0.2)",
+          "params": "acceleration=0.02，maximum=0.2",
+          "outputs": "sar",
+          "blurb": "抛物线止损把点位放在趋势的另一侧。收盘上穿 SAR，表示价格翻到了多头点位之上。默认加速因子 0.02，上限 0.2。",
+          "example": "example/overlap/sar.py"
+        },
+        {
+          "name": "sarext",
+          "cn": "抛物线扩展",
+          "expression": "sarext(high, low, sarext)",
+          "override": "sarext(high, low, sarext, 0.0, 0.0, 0.02, 0.02, 0.2, 0.02, 0.02, 0.2)",
+          "params": "startvalue=0.0，offsetonreverse=0.0，accelerationinitlong=0.02，accelerationlong=0.02，accelerationmaxlong=0.2，accelerationinitshort=0.02，accelerationshort=0.02，accelerationmaxshort=0.2",
+          "outputs": "sarext",
+          "blurb": "抛物线扩展允许多头和空头使用不同的初始值、加速和上限。本示例全部用默认值，交易含义和 SAR 相同。",
+          "example": "example/overlap/sarext.py"
+        },
+        {
+          "name": "sma",
+          "cn": "简单均线",
+          "expression": "sma(close, sma)",
+          "override": "sma(close, sma, 30)",
+          "params": "timeperiod=30",
+          "outputs": "sma",
+          "blurb": "简单均线对窗口内每一天权重相同，默认 30 日。价格上穿它，表示收盘高于这 30 天的平均成本。",
+          "example": "example/overlap/sma.py"
+        },
+        {
+          "name": "t3",
+          "cn": "T3 均线",
+          "expression": "t3(close, t3)",
+          "override": "t3(close, t3, 5, 0.7)",
+          "params": "timeperiod=5，vfactor=0.7",
+          "outputs": "t3",
+          "blurb": "T3 是带阻尼的多重指数均线，默认周期 5、vfactor 0.7。vfactor 越大，线越平滑、信号越晚。",
+          "example": "example/overlap/t3.py"
+        },
+        {
+          "name": "tema",
+          "cn": "三重指数均线",
+          "expression": "tema(close, tema)",
+          "override": "tema(close, tema, 30)",
+          "params": "timeperiod=30",
+          "outputs": "tema",
+          "blurb": "三重指数均线进一步减少滞后，默认 30 日，预热比 EMA 长得多。",
+          "example": "example/overlap/tema.py"
+        },
+        {
+          "name": "trima",
+          "cn": "三角均线",
+          "expression": "trima(close, trima)",
+          "override": "trima(close, trima, 30)",
+          "params": "timeperiod=30",
+          "outputs": "trima",
+          "blurb": "三角均线对窗口中间的价格权重最高、两端最低，默认 30 日，形状比简单均线更圆滑。",
+          "example": "example/overlap/trima.py"
+        },
+        {
+          "name": "wma",
+          "cn": "加权均线",
+          "expression": "wma(close, wma)",
+          "override": "wma(close, wma, 30)",
+          "params": "timeperiod=30",
+          "outputs": "wma",
+          "blurb": "加权均线按线性权重偏向最近的价格，默认 30 日，介于简单均线和指数均线之间。",
+          "example": "example/overlap/wma.py"
+        }
+      ]
+    },
+    {
+      "key": "volatility",
+      "title": "波动",
+      "intro": "衡量近期高低价拉开的幅度。ATR 和当日真实波幅与价格同一单位，归一化真实波幅是百分数。",
+      "items": [
+        {
+          "name": "atr",
+          "cn": "真实波幅",
+          "expression": "atr(high, low, close, atr)",
+          "override": "atr(high, low, close, atr, 14)",
+          "params": "timeperiod=14",
+          "outputs": "atr",
+          "blurb": "真实波幅是跳空和当日高低里较大的那段波动，ATR 是它的 14 日平均。它描述波动有多大，不描述涨跌。",
+          "example": "example/volatility/atr.py"
+        },
+        {
+          "name": "natr",
+          "cn": "归一化真实波幅",
+          "expression": "natr(high, low, close, natr)",
+          "override": "natr(high, low, close, natr, 14)",
+          "params": "timeperiod=14",
+          "outputs": "natr",
+          "blurb": "归一化真实波幅是 ATR 除以收盘再乘 100，不同价格的股票可以比较。默认 14 日。",
+          "example": "example/volatility/natr.py"
+        },
+        {
+          "name": "trange",
+          "cn": "当日真实波幅",
+          "expression": "trange(high, low, close, trange)",
+          "override": "",
+          "params": "—",
+          "outputs": "trange",
+          "blurb": "当日真实波幅没有平均，就是这一根 K 线加上跳空后的波动长度。",
+          "example": "example/volatility/trange.py"
+        }
+      ]
+    },
+    {
+      "key": "volume",
+      "title": "成交量",
+      "intro": "把成交量和价格方向累在一起。累计值看升降，不拿绝对大小横向比较。",
+      "items": [
+        {
+          "name": "ad",
+          "cn": "累积派发",
+          "expression": "ad(high, low, close, volume, ad)",
+          "override": "",
+          "params": "—",
+          "outputs": "ad",
+          "blurb": "累积派发按收盘在当日高低区间的位置分配成交量。收在高位加量，收在低位减量。",
+          "example": "example/volume/ad.py"
+        },
+        {
+          "name": "adosc",
+          "cn": "累积派发振荡",
+          "expression": "adosc(high, low, close, volume, adosc)",
+          "override": "adosc(high, low, close, volume, adosc, 3, 10)",
+          "params": "fastperiod=3，slowperiod=10",
+          "outputs": "adosc",
+          "blurb": "累积派发振荡是快慢两条累积派发均线的差，默认快 3、慢 10。它把 AD 变成可穿越零轴的振荡。",
+          "example": "example/volume/adosc.py"
+        },
+        {
+          "name": "obv",
+          "cn": "能量潮",
+          "expression": "obv(close, volume, obv)",
+          "override": "",
+          "params": "—",
+          "outputs": "obv",
+          "blurb": "能量潮在上涨日把成交量加上，下跌日把成交量减去。它累计的是量的方向，不是价格。",
+          "example": "example/volume/obv.py"
+        }
+      ]
+    },
+    {
+      "key": "price_transform",
+      "title": "价格变换",
+      "intro": "把开高低收收成一个价格，单位仍是价格。",
+      "items": [
+        {
+          "name": "avgdev",
+          "cn": "平均绝对偏差",
+          "expression": "avgdev(close, avgdev)",
+          "override": "avgdev(close, avgdev, 14)",
+          "params": "timeperiod=14",
+          "outputs": "avgdev",
+          "blurb": "平均绝对偏差衡量收盘相对近期均值散得有多开，默认 14 日。数值大表示波动大。",
+          "example": "example/price_transform/avgdev.py"
+        },
+        {
+          "name": "avgprice",
+          "cn": "平均价",
+          "expression": "avgprice(open, high, low, close, avgprice)",
+          "override": "",
+          "params": "—",
+          "outputs": "avgprice",
+          "blurb": "平均价是开高低收的四价平均。收盘高于它，表示收在这根 K 线的平均价格之上。",
+          "example": "example/price_transform/avgprice.py"
+        },
+        {
+          "name": "medprice",
+          "cn": "中位价",
+          "expression": "medprice(high, low, medprice)",
+          "override": "",
+          "params": "—",
+          "outputs": "medprice",
+          "blurb": "中位价是最高和最低的平均，不看开盘和收盘。",
+          "example": "example/price_transform/medprice.py"
+        },
+        {
+          "name": "typprice",
+          "cn": "典型价",
+          "expression": "typprice(high, low, close, typprice)",
+          "override": "",
+          "params": "—",
+          "outputs": "typprice",
+          "blurb": "典型价是最高、最低、收盘的平均，很多资金流量指标用它代替收盘。",
+          "example": "example/price_transform/typprice.py"
+        },
+        {
+          "name": "wclprice",
+          "cn": "加权收盘价",
+          "expression": "wclprice(high, low, close, wclprice)",
+          "override": "",
+          "params": "—",
+          "outputs": "wclprice",
+          "blurb": "加权收盘价把收盘算两次，再加最高和最低后除以 4，比典型价更偏向收盘。",
+          "example": "example/price_transform/wclprice.py"
+        }
+      ]
+    },
+    {
+      "key": "statistic",
+      "title": "统计",
+      "intro": "在一个窗口里计算斜率、相关或离散程度。贝塔和相关系数需要两列价格。",
+      "items": [
+        {
+          "name": "beta",
+          "cn": "贝塔",
+          "expression": "beta(close, benchmark, beta)",
+          "override": "beta(close, benchmark, beta, 5)",
+          "params": "timeperiod=5",
+          "outputs": "beta",
+          "blurb": "这里的 BETA 是同一只股票上两列序列的滚动斜率。表达式用收盘对成交量，因为单标的日线里没有指数收盘价。 表达式里的 close 和 benchmark 是两列价格，可以换成别的列名。",
+          "example": "example/statistic/beta.py"
+        },
+        {
+          "name": "correl",
+          "cn": "相关系数",
+          "expression": "correl(close, benchmark, correl)",
+          "override": "correl(close, benchmark, correl, 30)",
+          "params": "timeperiod=30",
+          "outputs": "correl",
+          "blurb": "相关系数衡量两列是否同向，范围 -1 到 1。这里计算收盘和成交量的 30 日相关。 表达式里的 close 和 benchmark 是两列价格，可以换成别的列名。",
+          "example": "example/statistic/correl.py"
+        },
+        {
+          "name": "linearreg",
+          "cn": "线性回归",
+          "expression": "linearreg(close, linearreg)",
+          "override": "linearreg(close, linearreg, 14)",
+          "params": "timeperiod=14",
+          "outputs": "linearreg",
+          "blurb": "线性回归给出窗口末端的拟合价格，默认 14 日。收盘上穿它，表示价格刚走到回归线之上。",
+          "example": "example/statistic/linearreg.py"
+        },
+        {
+          "name": "linearreg_angle",
+          "cn": "回归角度",
+          "expression": "linearreg_angle(close, linearreg_angle)",
+          "override": "linearreg_angle(close, linearreg_angle, 14)",
+          "params": "timeperiod=14",
+          "outputs": "linearreg_angle",
+          "blurb": "回归角度是 14 日拟合直线的倾斜角。大于 0 表示这条直线向上。",
+          "example": "example/statistic/linearreg_angle.py"
+        },
+        {
+          "name": "linearreg_intercept",
+          "cn": "回归截距",
+          "expression": "linearreg_intercept(close, linearreg_intercept)",
+          "override": "linearreg_intercept(close, linearreg_intercept, 14)",
+          "params": "timeperiod=14",
+          "outputs": "linearreg_intercept",
+          "blurb": "截距是 14 日拟合直线在窗口起点的价格，不是今天的拟合值。今天的拟合值应该看 LINEARREG。",
+          "example": "example/statistic/linearreg_intercept.py"
+        },
+        {
+          "name": "linearreg_slope",
+          "cn": "回归斜率",
+          "expression": "linearreg_slope(close, linearreg_slope)",
+          "override": "linearreg_slope(close, linearreg_slope, 14)",
+          "params": "timeperiod=14",
+          "outputs": "linearreg_slope",
+          "blurb": "回归斜率是 14 日拟合直线每天上升多少价格。大于 0 表示拟合方向向上。",
+          "example": "example/statistic/linearreg_slope.py"
+        },
+        {
+          "name": "stddev",
+          "cn": "标准差",
+          "expression": "stddev(close, stddev)",
+          "override": "stddev(close, stddev, 5, 1.0)",
+          "params": "timeperiod=5，nbdev=1.0",
+          "outputs": "stddev",
+          "blurb": "标准差衡量收盘的离散程度，默认 5 日、1 倍。它和 AVGDEV 一样没有方向。",
+          "example": "example/statistic/stddev.py"
+        },
+        {
+          "name": "tsf",
+          "cn": "时间序列预测",
+          "expression": "tsf(close, tsf)",
+          "override": "tsf(close, tsf, 14)",
+          "params": "timeperiod=14",
+          "outputs": "tsf",
+          "blurb": "时间序列预测把 14 日回归直线向后延伸一天，得到一个预测价。预测价上穿现价，表示模型认为下一步更高。",
+          "example": "example/statistic/tsf.py"
+        },
+        {
+          "name": "var",
+          "cn": "方差",
+          "expression": "var(close, variance)",
+          "override": "var(close, variance, 5, 1.0)",
+          "params": "timeperiod=5，nbdev=1.0",
+          "outputs": "variance",
+          "blurb": "方差是标准差的平方，默认 5 日、1 倍。输出列名叫 variance，避免和 pandas 行上的 var 方法重名。",
+          "example": "example/statistic/var.py"
+        }
+      ]
+    },
+    {
+      "key": "cycle",
+      "title": "周期",
+      "intro": "希尔伯特变换。预热期内结果是空值，交叉信号要等序列稳定后再用。",
+      "items": [
+        {
+          "name": "ht_dcperiod",
+          "cn": "主导周期",
+          "expression": "ht_dcperiod(close, ht_dcperiod)",
+          "override": "",
+          "params": "—",
+          "outputs": "ht_dcperiod",
+          "blurb": "主导周期估计当前行情一个来回大约是多少根 K 线。它是周期长度，不是涨跌方向。",
+          "example": "example/cycle/ht_dcperiod.py"
+        },
+        {
+          "name": "ht_dcphase",
+          "cn": "主导周期相位",
+          "expression": "ht_dcphase(close, ht_dcphase)",
+          "override": "",
+          "params": "—",
+          "outputs": "ht_dcphase",
+          "blurb": "相位表示当前处在周期的哪一段，大致从 0 度附近走到 360 度再跳回。过 180 度通常进入下降半周。",
+          "example": "example/cycle/ht_dcphase.py"
+        },
+        {
+          "name": "ht_phasor",
+          "cn": "希尔伯特相量",
+          "expression": "ht_phasor(close, inphase, quadrature)",
+          "override": "",
+          "params": "—",
+          "outputs": "inphase（同相）、quadrature（正交）",
+          "blurb": "相量给出同相分量 inphase 和正交分量 quadrature。同相分量上穿正交分量，表示相位关系转向领先的一侧。",
+          "example": "example/cycle/ht_phasor.py"
+        },
+        {
+          "name": "ht_sine",
+          "cn": "希尔伯特正弦",
+          "expression": "ht_sine(close, sine, leadsine)",
+          "override": "",
+          "params": "—",
+          "outputs": "sine（正弦）、leadsine（领先正弦）",
+          "blurb": "希尔伯特正弦把相位变成正弦和领先正弦。正弦上穿领先正弦，是 Ehlers 这组周期工具里最常用的买点。",
+          "example": "example/cycle/ht_sine.py"
+        },
+        {
+          "name": "ht_trendmode",
+          "cn": "趋势/周期模式",
+          "expression": "ht_trendmode(close, ht_trendmode)",
+          "override": "",
+          "params": "—",
+          "outputs": "ht_trendmode",
+          "blurb": "趋势模式为 1 表示希尔伯特算法认为当前是趋势，为 0 表示当前是周期。它不指出趋势向上还是向下。",
+          "example": "example/cycle/ht_trendmode.py"
+        }
+      ]
+    },
+    {
+      "key": "candlestick",
+      "title": "K线",
+      "intro": "结果只有 100、0、-100。100 偏多，-100 偏空，0 表示这一天没有该形态。看穿形态和修正看穿形态还会出现 200 和 -200。",
+      "items": [
+        {
+          "name": "cdl2crows",
+          "cn": "两只乌鸦",
+          "expression": "cdl2crows(open, high, low, close, cdl2crows)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl2crows",
+          "blurb": "跳空后连续两根阴线，通常出现在上涨之后，是看跌反转。",
+          "example": "example/candlestick/cdl2crows.py"
+        },
+        {
+          "name": "cdl3blackcrows",
+          "cn": "三只乌鸦",
+          "expression": "cdl3blackcrows(open, high, low, close, cdl3blackcrows)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl3blackcrows",
+          "blurb": "三根连续下跌的长阴线，是看跌持续或反转。",
+          "example": "example/candlestick/cdl3blackcrows.py"
+        },
+        {
+          "name": "cdl3inside",
+          "cn": "三内部上涨/下跌",
+          "expression": "cdl3inside(open, high, low, close, cdl3inside)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl3inside",
+          "blurb": "三根 K 线里第二根包在第一根里面，第三根突破。正值看涨，负值看跌。",
+          "example": "example/candlestick/cdl3inside.py"
+        },
+        {
+          "name": "cdl3linestrike",
+          "cn": "三线打击",
+          "expression": "cdl3linestrike(open, high, low, close, cdl3linestrike)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl3linestrike",
+          "blurb": "三根同向之后，一根反向长线打回起点。方向由 TA-Lib 的正负号给出。",
+          "example": "example/candlestick/cdl3linestrike.py"
+        },
+        {
+          "name": "cdl3outside",
+          "cn": "三外部上涨/下跌",
+          "expression": "cdl3outside(open, high, low, close, cdl3outside)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl3outside",
+          "blurb": "第二根吞没第一根，第三根沿吞没方向继续。正值看涨，负值看跌。",
+          "example": "example/candlestick/cdl3outside.py"
+        },
+        {
+          "name": "cdl3starsinsouth",
+          "cn": "南方三星",
+          "expression": "cdl3starsinsouth(open, high, low, close, cdl3starsinsouth)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl3starsinsouth",
+          "blurb": "下跌末端三根实体逐渐变小的阴线，是少见的看涨底部形态。",
+          "example": "example/candlestick/cdl3starsinsouth.py"
+        },
+        {
+          "name": "cdl3whitesoldiers",
+          "cn": "三个白兵",
+          "expression": "cdl3whitesoldiers(open, high, low, close, cdl3whitesoldiers)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdl3whitesoldiers",
+          "blurb": "三根递进的阳线，表示上涨还在继续，不是顶部信号。",
+          "example": "example/candlestick/cdl3whitesoldiers.py"
+        },
+        {
+          "name": "cdlabandonedbaby",
+          "cn": "弃婴",
+          "expression": "cdlabandonedbaby(open, high, low, close, cdlabandonedbaby)",
+          "override": "cdlabandonedbaby(open, high, low, close, cdlabandonedbaby, 0.3)",
+          "params": "penetration=0.3",
+          "outputs": "cdlabandonedbaby",
+          "blurb": "中间一根跳空的十字或小实体，两侧方向相反。它是反转形态，正负号表示反转方向。",
+          "example": "example/candlestick/cdlabandonedbaby.py"
+        },
+        {
+          "name": "cdladvanceblock",
+          "cn": "大敌当前",
+          "expression": "cdladvanceblock(open, high, low, close, cdladvanceblock)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdladvanceblock",
+          "blurb": "三根阳线但实体变短、上影变长，上涨力量衰退，是看跌警告。",
+          "example": "example/candlestick/cdladvanceblock.py"
+        },
+        {
+          "name": "cdlbelthold",
+          "cn": "捉腰带线",
+          "expression": "cdlbelthold(open, high, low, close, cdlbelthold)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlbelthold",
+          "blurb": "开盘就在极端、收盘远离开盘的长实体。阳线为正，阴线为负。",
+          "example": "example/candlestick/cdlbelthold.py"
+        },
+        {
+          "name": "cdlbreakaway",
+          "cn": "脱离",
+          "expression": "cdlbreakaway(open, high, low, close, cdlbreakaway)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlbreakaway",
+          "blurb": "一组跳空后反向突破的五根 K 线。正值是向下脱离后的看涨，负值相反。",
+          "example": "example/candlestick/cdlbreakaway.py"
+        },
+        {
+          "name": "cdlclosingmarubozu",
+          "cn": "收盘缺影线",
+          "expression": "cdlclosingmarubozu(open, high, low, close, cdlclosingmarubozu)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlclosingmarubozu",
+          "blurb": "收盘一端没有影线。阳线缺上影为正，阴线缺下影为负。",
+          "example": "example/candlestick/cdlclosingmarubozu.py"
+        },
+        {
+          "name": "cdlconcealbabyswall",
+          "cn": "藏婴吞没",
+          "expression": "cdlconcealbabyswall(open, high, low, close, cdlconcealbabyswall)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlconcealbabyswall",
+          "blurb": "下跌后出现孕线再被阳线吞没，是看涨反转。",
+          "example": "example/candlestick/cdlconcealbabyswall.py"
+        },
+        {
+          "name": "cdlcounterattack",
+          "cn": "反击线",
+          "expression": "cdlcounterattack(open, high, low, close, cdlcounterattack)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlcounterattack",
+          "blurb": "两根颜色相反、收盘接近的 K 线。正值是看涨反击，负值是看跌反击。",
+          "example": "example/candlestick/cdlcounterattack.py"
+        },
+        {
+          "name": "cdldarkcloudcover",
+          "cn": "乌云盖顶",
+          "expression": "cdldarkcloudcover(open, high, low, close, cdldarkcloudcover)",
+          "override": "cdldarkcloudcover(open, high, low, close, cdldarkcloudcover, 0.5)",
+          "params": "penetration=0.5",
+          "outputs": "cdldarkcloudcover",
+          "blurb": "阳线之后跳空高开，再收到前一根实体中部以下，是看跌反转。",
+          "example": "example/candlestick/cdldarkcloudcover.py"
+        },
+        {
+          "name": "cdldoji",
+          "cn": "十字",
+          "expression": "cdldoji(open, high, low, close, cdldoji)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdldoji",
+          "blurb": "开盘和收盘几乎相同，只说明多空犹豫。TA-Lib 把它标成 100，这个 100 不是看涨。",
+          "example": "example/candlestick/cdldoji.py"
+        },
+        {
+          "name": "cdldojistar",
+          "cn": "十字星",
+          "expression": "cdldojistar(open, high, low, close, cdldojistar)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdldojistar",
+          "blurb": "跳空之后的十字。向上跳空的十字偏空，向下跳空的十字偏多，所以保留正负号。",
+          "example": "example/candlestick/cdldojistar.py"
+        },
+        {
+          "name": "cdldragonflydoji",
+          "cn": "蜻蜓十字",
+          "expression": "cdldragonflydoji(open, high, low, close, cdldragonflydoji)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdldragonflydoji",
+          "blurb": "下影线很长、收盘靠近最高价。低位出现时视为买盘把价格拉回，TA-Lib 给 100。",
+          "example": "example/candlestick/cdldragonflydoji.py"
+        },
+        {
+          "name": "cdlengulfing",
+          "cn": "吞没",
+          "expression": "cdlengulfing(open, high, low, close, cdlengulfing)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlengulfing",
+          "blurb": "后一根实体完全包住前一根。阳包阴为 100，阴包阳为 -100。",
+          "example": "example/candlestick/cdlengulfing.py"
+        },
+        {
+          "name": "cdleveningdojistar",
+          "cn": "十字暮星",
+          "expression": "cdleveningdojistar(open, high, low, close, cdleveningdojistar)",
+          "override": "cdleveningdojistar(open, high, low, close, cdleveningdojistar, 0.3)",
+          "params": "penetration=0.3",
+          "outputs": "cdleveningdojistar",
+          "blurb": "上涨后跳空十字，再一根阴线，是暮星的十字版本，看跌。",
+          "example": "example/candlestick/cdleveningdojistar.py"
+        },
+        {
+          "name": "cdleveningstar",
+          "cn": "暮星",
+          "expression": "cdleveningstar(open, high, low, close, cdleveningstar)",
+          "override": "cdleveningstar(open, high, low, close, cdleveningstar, 0.3)",
+          "params": "penetration=0.3",
+          "outputs": "cdleveningstar",
+          "blurb": "上涨后的小实体再接阴线，是常见的顶部反转。",
+          "example": "example/candlestick/cdleveningstar.py"
+        },
+        {
+          "name": "cdlgapsidesidewhite",
+          "cn": "向上/下跳空并列阳线",
+          "expression": "cdlgapsidesidewhite(open, high, low, close, cdlgapsidesidewhite)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlgapsidesidewhite",
+          "blurb": "两根同向并排的阳线带着跳空。向上跳空偏多，向下跳空偏空。",
+          "example": "example/candlestick/cdlgapsidesidewhite.py"
+        },
+        {
+          "name": "cdlgravestonedoji",
+          "cn": "墓碑十字",
+          "expression": "cdlgravestonedoji(open, high, low, close, cdlgravestonedoji)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlgravestonedoji",
+          "blurb": "上影线很长、收盘靠近最低价。TA-Lib 用 100 表示出现这个形态，100 在这里是看跌而不是看涨。",
+          "example": "example/candlestick/cdlgravestonedoji.py"
+        },
+        {
+          "name": "cdlhammer",
+          "cn": "锤头",
+          "expression": "cdlhammer(open, high, low, close, cdlhammer)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlhammer",
+          "blurb": "下跌之后的长下影小实体。它是看涨反转，TA-Lib 给 100。",
+          "example": "example/candlestick/cdlhammer.py"
+        },
+        {
+          "name": "cdlhangingman",
+          "cn": "上吊线",
+          "expression": "cdlhangingman(open, high, low, close, cdlhangingman)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlhangingman",
+          "blurb": "上涨之后的长下影小实体，形状和锤头一样，位置在顶部，所以是看跌。",
+          "example": "example/candlestick/cdlhangingman.py"
+        },
+        {
+          "name": "cdlharami",
+          "cn": "孕线",
+          "expression": "cdlharami(open, high, low, close, cdlharami)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlharami",
+          "blurb": "后一根实体包在前一根里面。看涨孕线和看跌孕线用正负号区分。",
+          "example": "example/candlestick/cdlharami.py"
+        },
+        {
+          "name": "cdlharamicross",
+          "cn": "十字孕线",
+          "expression": "cdlharamicross(open, high, low, close, cdlharamicross)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlharamicross",
+          "blurb": "孕线的后一根是十字，反转含义和孕线相同，信号更极端。",
+          "example": "example/candlestick/cdlharamicross.py"
+        },
+        {
+          "name": "cdlhighwave",
+          "cn": "风高浪大线",
+          "expression": "cdlhighwave(open, high, low, close, cdlhighwave)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlhighwave",
+          "blurb": "实体很小、上下影都很长，表示波动大但没有方向。正负号只是实体的颜色。",
+          "example": "example/candlestick/cdlhighwave.py"
+        },
+        {
+          "name": "cdlhikkake",
+          "cn": "陷阱",
+          "expression": "cdlhikkake(open, high, low, close, cdlhikkake)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlhikkake",
+          "blurb": "先是一根内包线，再反向突破失败。100 是形态出现，200 是确认；负数是相反方向。",
+          "example": "example/candlestick/cdlhikkake.py"
+        },
+        {
+          "name": "cdlhikkakemod",
+          "cn": "修正陷阱",
+          "expression": "cdlhikkakemod(open, high, low, close, cdlhikkakemod)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlhikkakemod",
+          "blurb": "陷阱形态的修正版，要求前后 K 线的实体关系更严格。正负号同样表示方向，确认时绝对值会到 200。",
+          "example": "example/candlestick/cdlhikkakemod.py"
+        },
+        {
+          "name": "cdlhomingpigeon",
+          "cn": "家鸽",
+          "expression": "cdlhomingpigeon(open, high, low, close, cdlhomingpigeon)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlhomingpigeon",
+          "blurb": "下跌中的看涨孕线变体，后一根小阴线包在前一根长阴线里。",
+          "example": "example/candlestick/cdlhomingpigeon.py"
+        },
+        {
+          "name": "cdlidentical3crows",
+          "cn": "三胞胎乌鸦",
+          "expression": "cdlidentical3crows(open, high, low, close, cdlidentical3crows)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlidentical3crows",
+          "blurb": "三根开盘接近前一根收盘的阴线，是三只乌鸦的更严格版本。",
+          "example": "example/candlestick/cdlidentical3crows.py"
+        },
+        {
+          "name": "cdlinneck",
+          "cn": "颈内线",
+          "expression": "cdlinneck(open, high, low, close, cdlinneck)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlinneck",
+          "blurb": "阴线之后的阳线收到前一根收盘附近、但没有明显高于它，下跌没有被扭转。",
+          "example": "example/candlestick/cdlinneck.py"
+        },
+        {
+          "name": "cdlinvertedhammer",
+          "cn": "倒锤头",
+          "expression": "cdlinvertedhammer(open, high, low, close, cdlinvertedhammer)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlinvertedhammer",
+          "blurb": "下跌之后的长上影小实体。它需要后续确认，TA-Lib 先给出 100。",
+          "example": "example/candlestick/cdlinvertedhammer.py"
+        },
+        {
+          "name": "cdlkicking",
+          "cn": "反冲形态",
+          "expression": "cdlkicking(open, high, low, close, cdlkicking)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlkicking",
+          "blurb": "两根方向相反的光头光脚之间留下跳空。正值看涨，负值看跌。",
+          "example": "example/candlestick/cdlkicking.py"
+        },
+        {
+          "name": "cdlkickingbylength",
+          "cn": "由较长缺影线决定的反冲形态",
+          "expression": "cdlkickingbylength(open, high, low, close, cdlkickingbylength)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlkickingbylength",
+          "blurb": "反冲形态里用较长的那根缺影线决定方向。",
+          "example": "example/candlestick/cdlkickingbylength.py"
+        },
+        {
+          "name": "cdlladderbottom",
+          "cn": "梯底",
+          "expression": "cdlladderbottom(open, high, low, close, cdlladderbottom)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlladderbottom",
+          "blurb": "下跌过程中阴线实体逐渐变化，最后一根阳线反包，是底部形态。",
+          "example": "example/candlestick/cdlladderbottom.py"
+        },
+        {
+          "name": "cdllongleggeddoji",
+          "cn": "长脚十字",
+          "expression": "cdllongleggeddoji(open, high, low, close, cdllongleggeddoji)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdllongleggeddoji",
+          "blurb": "上下影都很长的十字，波动大、方向未定。100 只表示出现十字。",
+          "example": "example/candlestick/cdllongleggeddoji.py"
+        },
+        {
+          "name": "cdllongline",
+          "cn": "长蜡烛",
+          "expression": "cdllongline(open, high, low, close, cdllongline)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdllongline",
+          "blurb": "实体很长的 K 线。阳线为 100，阴线为 -100，按实体方向顺势交易。",
+          "example": "example/candlestick/cdllongline.py"
+        },
+        {
+          "name": "cdlmarubozu",
+          "cn": "光头光脚",
+          "expression": "cdlmarubozu(open, high, low, close, cdlmarubozu)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlmarubozu",
+          "blurb": "上下都没有影线。阳线光头光脚看涨，阴线光头光脚看跌。",
+          "example": "example/candlestick/cdlmarubozu.py"
+        },
+        {
+          "name": "cdlmatchinglow",
+          "cn": "相同低价",
+          "expression": "cdlmatchinglow(open, high, low, close, cdlmatchinglow)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlmatchinglow",
+          "blurb": "两根收盘接近同一低价，下跌没有继续创新低，偏看涨。",
+          "example": "example/candlestick/cdlmatchinglow.py"
+        },
+        {
+          "name": "cdlmathold",
+          "cn": "铺垫",
+          "expression": "cdlmathold(open, high, low, close, cdlmathold)",
+          "override": "cdlmathold(open, high, low, close, cdlmathold, 0.5)",
+          "params": "penetration=0.5",
+          "outputs": "cdlmathold",
+          "blurb": "长阳之后三根小阴线没有破坏阳线低点，再一根阳线续上，是上涨中继。",
+          "example": "example/candlestick/cdlmathold.py"
+        },
+        {
+          "name": "cdlmorningdojistar",
+          "cn": "十字晨星",
+          "expression": "cdlmorningdojistar(open, high, low, close, cdlmorningdojistar)",
+          "override": "cdlmorningdojistar(open, high, low, close, cdlmorningdojistar, 0.3)",
+          "params": "penetration=0.3",
+          "outputs": "cdlmorningdojistar",
+          "blurb": "下跌后跳空十字，再一根阳线。它是晨星的十字版本。",
+          "example": "example/candlestick/cdlmorningdojistar.py"
+        },
+        {
+          "name": "cdlmorningstar",
+          "cn": "晨星",
+          "expression": "cdlmorningstar(open, high, low, close, cdlmorningstar)",
+          "override": "cdlmorningstar(open, high, low, close, cdlmorningstar, 0.3)",
+          "params": "penetration=0.3",
+          "outputs": "cdlmorningstar",
+          "blurb": "下跌后的小实体再接阳线，是常见的底部反转。",
+          "example": "example/candlestick/cdlmorningstar.py"
+        },
+        {
+          "name": "cdlonneck",
+          "cn": "颈上线",
+          "expression": "cdlonneck(open, high, low, close, cdlonneck)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlonneck",
+          "blurb": "阴线之后的阳线只收到前一根最低价附近，反弹没有进入阴线实体。",
+          "example": "example/candlestick/cdlonneck.py"
+        },
+        {
+          "name": "cdlpiercing",
+          "cn": "刺透形态",
+          "expression": "cdlpiercing(open, high, low, close, cdlpiercing)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlpiercing",
+          "blurb": "阴线之后跳空低开，再收到前一根实体中部以上，是看涨反转。",
+          "example": "example/candlestick/cdlpiercing.py"
+        },
+        {
+          "name": "cdlrickshawman",
+          "cn": "黄包车夫",
+          "expression": "cdlrickshawman(open, high, low, close, cdlrickshawman)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlrickshawman",
+          "blurb": "实体位于整根 K 线中部的长腿十字，多空都没有留下优势。",
+          "example": "example/candlestick/cdlrickshawman.py"
+        },
+        {
+          "name": "cdlrisefall3methods",
+          "cn": "上升/下降三法",
+          "expression": "cdlrisefall3methods(open, high, low, close, cdlrisefall3methods)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlrisefall3methods",
+          "blurb": "一根长线之后三根小反向线，再一根沿原方向突破。正值是上升三法，负值是下降三法。",
+          "example": "example/candlestick/cdlrisefall3methods.py"
+        },
+        {
+          "name": "cdlseparatinglines",
+          "cn": "分离线",
+          "expression": "cdlseparatinglines(open, high, low, close, cdlseparatinglines)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlseparatinglines",
+          "blurb": "两根颜色相反但开盘价相同的 K 线。沿第二根的方向交易。",
+          "example": "example/candlestick/cdlseparatinglines.py"
+        },
+        {
+          "name": "cdlshootingstar",
+          "cn": "射击之星",
+          "expression": "cdlshootingstar(open, high, low, close, cdlshootingstar)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlshootingstar",
+          "blurb": "上涨之后的长上影小实体，高位被卖下来，是看跌反转。",
+          "example": "example/candlestick/cdlshootingstar.py"
+        },
+        {
+          "name": "cdlshortline",
+          "cn": "短蜡烛",
+          "expression": "cdlshortline(open, high, low, close, cdlshortline)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlshortline",
+          "blurb": "实体很短。正负号只表示这根短线是阳还是阴，趋势信息很少。",
+          "example": "example/candlestick/cdlshortline.py"
+        },
+        {
+          "name": "cdlspinningtop",
+          "cn": "纺锤",
+          "expression": "cdlspinningtop(open, high, low, close, cdlspinningtop)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlspinningtop",
+          "blurb": "实体短、上下影都有，和十字一样偏犹豫。正负号只是实体颜色。",
+          "example": "example/candlestick/cdlspinningtop.py"
+        },
+        {
+          "name": "cdlstalledpattern",
+          "cn": "停顿形态",
+          "expression": "cdlstalledpattern(open, high, low, close, cdlstalledpattern)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlstalledpattern",
+          "blurb": "上涨三根阳线里最后一根很小，上涨停顿，是看跌警告。",
+          "example": "example/candlestick/cdlstalledpattern.py"
+        },
+        {
+          "name": "cdlsticksandwich",
+          "cn": "条形三明治",
+          "expression": "cdlsticksandwich(open, high, low, close, cdlsticksandwich)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlsticksandwich",
+          "blurb": "两根阴线夹着一根阳线，且两端收盘接近，是少见的看涨形态。",
+          "example": "example/candlestick/cdlsticksandwich.py"
+        },
+        {
+          "name": "cdltakuri",
+          "cn": "探水竿",
+          "expression": "cdltakuri(open, high, low, close, cdltakuri)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdltakuri",
+          "blurb": "蜻蜓十字的更严格版本，强调长下影和很小的实体，偏看涨。",
+          "example": "example/candlestick/cdltakuri.py"
+        },
+        {
+          "name": "cdltasukigap",
+          "cn": "跳空并列阴阳线",
+          "expression": "cdltasukigap(open, high, low, close, cdltasukigap)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdltasukigap",
+          "blurb": "跳空后一根反向线没有补掉跳空。正负号表示跳空方向。",
+          "example": "example/candlestick/cdltasukigap.py"
+        },
+        {
+          "name": "cdlthrusting",
+          "cn": "插入",
+          "expression": "cdlthrusting(open, high, low, close, cdlthrusting)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlthrusting",
+          "blurb": "阴线后的阳线插入前一根实体，但没有到达中部，反弹力度不足。",
+          "example": "example/candlestick/cdlthrusting.py"
+        },
+        {
+          "name": "cdltristar",
+          "cn": "三星",
+          "expression": "cdltristar(open, high, low, close, cdltristar)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdltristar",
+          "blurb": "三根十字组成的反转。正值偏底部，负值偏顶部。",
+          "example": "example/candlestick/cdltristar.py"
+        },
+        {
+          "name": "cdlunique3river",
+          "cn": "奇特三河床",
+          "expression": "cdlunique3river(open, high, low, close, cdlunique3river)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlunique3river",
+          "blurb": "特殊的三根底部组合，第三根小阳线收在第二根实体内部。",
+          "example": "example/candlestick/cdlunique3river.py"
+        },
+        {
+          "name": "cdlupsidegap2crows",
+          "cn": "向上跳空的两只乌鸦",
+          "expression": "cdlupsidegap2crows(open, high, low, close, cdlupsidegap2crows)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlupsidegap2crows",
+          "blurb": "跳空高开后两根阴线，第二根包住第一根，是看跌。",
+          "example": "example/candlestick/cdlupsidegap2crows.py"
+        },
+        {
+          "name": "cdlxsidegap3methods",
+          "cn": "上升/下降跳空三法",
+          "expression": "cdlxsidegap3methods(open, high, low, close, cdlxsidegap3methods)",
+          "override": "",
+          "params": "—",
+          "outputs": "cdlxsidegap3methods",
+          "blurb": "趋势中的跳空被后面的价格保持。正值向上，负值向下。",
+          "example": "example/candlestick/cdlxsidegap3methods.py"
+        }
+      ]
+    }
+  ],
+  "matype": [
+    [
+      "0",
+      "SMA"
+    ],
+    [
+      "1",
+      "EMA"
+    ],
+    [
+      "2",
+      "WMA"
+    ],
+    [
+      "3",
+      "DEMA"
+    ],
+    [
+      "4",
+      "TEMA"
+    ],
+    [
+      "5",
+      "TRIMA"
+    ],
+    [
+      "6",
+      "KAMA"
+    ],
+    [
+      "7",
+      "MAMA"
+    ],
+    [
+      "8",
+      "T3"
+    ]
+  ]
+}

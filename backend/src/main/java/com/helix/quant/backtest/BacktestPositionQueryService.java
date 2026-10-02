@@ -25,6 +25,9 @@ public class BacktestPositionQueryService {
         runs.findByIdForOwner(runId, ownerId)
                 .orElseThrow(() -> new BacktestNotFoundException(runId));
         return positions.findSnapshot(runId, ownerId, date)
-                .orElseGet(() -> new BacktestPositionSnapshot(date, java.util.List.of(), NO_POSITION_OUTPUT));
+                .orElseGet(() -> new BacktestPositionSnapshot(
+                        date,
+                        java.util.List.of(),
+                        date != null && positions.hasSnapshots(runId) ? null : NO_POSITION_OUTPUT));
     }
 }

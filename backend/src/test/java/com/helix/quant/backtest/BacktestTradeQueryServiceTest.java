@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -32,10 +33,10 @@ class BacktestTradeQueryServiceTest {
                 "000001.SZ", "平安银行", "buy", "open", new BigDecimal("100"),
                 new BigDecimal("10.25"), new BigDecimal("1025"), BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, new BigDecimal("-1025"), null);
-        when(trades.findPage("bt_1", "user-1", null, 50, null, null))
+        when(trades.findPage("bt_1", "user-1", null, 50, null, null, null))
                 .thenReturn(new BacktestTradePage(List.of(item), "eyJvZmZzZXQiOjF9", true));
 
-        BacktestTradePage page = service.list("bt_1", "user-1", null, 50, null, null);
+        BacktestTradePage page = service.list("bt_1", "user-1", null, 50, null, null, null);
 
         assertThat(page.items()).containsExactly(item);
         assertThat(page.nextCursor()).isEqualTo("eyJvZmZzZXQiOjF9");
@@ -43,8 +44,19 @@ class BacktestTradeQueryServiceTest {
     }
 
     @Test
+    void passesTheExecutionDateToTheTradePage() {
+        when(runs.findByIdForOwner("bt_1", "user-1")).thenReturn(Optional.of(run()));
+        when(trades.findPage("bt_1", "user-1", null, 50, null, null, LocalDate.of(2024, 1, 3)))
+                .thenReturn(new BacktestTradePage(List.of(), null, false));
+
+        service.list("bt_1", "user-1", null, null, null, null, LocalDate.of(2024, 1, 3));
+
+        verify(trades).findPage("bt_1", "user-1", null, 50, null, null, LocalDate.of(2024, 1, 3));
+    }
+
+    @Test
     void rejectsPageSizeOutsideContract() {
-        assertThatThrownBy(() -> service.list("bt_1", "user-1", null, 0, null, null))
+        assertThatThrownBy(() -> service.list("bt_1", "user-1", null, 0, null, null, null))
                 .isInstanceOf(BacktestValidationException.class);
         verifyNoInteractions(trades);
     }

@@ -34,7 +34,7 @@ class BacktestDetailControllerTest {
 
     @Test
     void listsTradesWithCursorAndFilters() throws Exception {
-        when(trades.list("bt_1", "user-1", "cursor-1", 25, "000001.SZ", "buy"))
+        when(trades.list("bt_1", "user-1", "cursor-1", 25, "000001.SZ", "buy", null))
                 .thenReturn(new BacktestTradePage(List.of(), "cursor-2", true));
 
         mockMvc.perform(get("/api/v1/backtests/bt_1/trades")
@@ -46,6 +46,20 @@ class BacktestDetailControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nextCursor").value("cursor-2"))
                 .andExpect(jsonPath("$.hasNext").value(true));
+    }
+
+    @Test
+    void listsTradesForOneExecutionDate() throws Exception {
+        when(trades.list("bt_1", "user-1", null, null, null, null, LocalDate.of(2024, 1, 3)))
+                .thenReturn(new BacktestTradePage(List.of(), null, false));
+
+        mockMvc.perform(get("/api/v1/backtests/bt_1/trades")
+                        .header("X-Helix-User-Id", "user-1")
+                        .param("date", "2024-01-03"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        verify(trades).list("bt_1", "user-1", null, null, null, null, LocalDate.of(2024, 1, 3));
     }
 
     @Test

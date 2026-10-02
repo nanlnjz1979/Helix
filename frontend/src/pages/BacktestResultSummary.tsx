@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Col, Descriptions, Input, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
-import { ArrowLeftOutlined, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import ReactECharts from 'echarts-for-react';
+import ReactECharts, { type EChartsReactProps } from 'echarts-for-react';
 import { useNavigate, useParams } from 'react-router-dom';
+import './backtestResult.css';
 import {
   BillingPending,
   QualityPersisting,
@@ -14,12 +16,67 @@ import {
 } from '../services/typedHelixApi';
 import type { components } from '../generated/helix-api';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
+
+type CandleTooltipPoint = { name?: string; data?: number[] | { value?: number[] } };
+
+function ResponsiveECharts(props: EChartsReactProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<ReactECharts>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+
+    // echarts-for-react skips its first resize callback, so catch size changes during initialization.
+    const observer = new ResizeObserver(() => {
+      const chart = chartRef.current?.getEchartsInstance();
+      if (!chart) return;
+      if (chart.getWidth() !== container.clientWidth || chart.getHeight() !== container.clientHeight) {
+        chart.resize();
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={containerRef} style={{ width: '100%' }}>
+      <ReactECharts ref={chartRef} {...props} />
+    </div>
+  );
+}
+
+function candleTooltipValues(data: CandleTooltipPoint['data']): number[] {
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.value)) return data.value;
+  return [];
+}
+
+export function formatReturnPercent(value: number): string {
+  const percentage = Number(value) * 100;
+  if (!Number.isFinite(percentage)) return '--';
+  return `${Number(percentage.toFixed(2))}%`;
+}
+
+export function formatReturnCandleTooltip(params: CandleTooltipPoint | CandleTooltipPoint[]) {
+  const point = Array.isArray(params) ? params[0] : params;
+  const values = candleTooltipValues(point?.data);
+  // Category axis candlesticks arrive as [index, open, close, low, high].
+  const offset = values.length > 4 ? 1 : 0;
+  return [
+    point?.name || '',
+    `开 ${formatReturnPercent(values[offset] ?? 0)}`,
+    `收 ${formatReturnPercent(values[offset + 1] ?? 0)}`,
+    `低 ${formatReturnPercent(values[offset + 2] ?? 0)}`,
+    `高 ${formatReturnPercent(values[offset + 3] ?? 0)}`
+  ].join('<br/>');
+}
 
 type BacktestStatus = components['schemas']['Backtest']['status'];
 type ResultSummary = Partial<Pick<
   BacktestResult['summary'],
-  'endValue' | 'totalPnl' | 'totalReturn' | 'maxDrawdown' | 'tradeCount' | 'annualizedReturn' | 'sharpeRatio' | 'benchmarkReturn'
+  'endValue' | 'totalPnl' | 'totalReturn' | 'maxDrawdown' | 'tradeCount' | 'annualizedReturn' | 'annualizedVolatility' | 'sharpeRatio' | 'sortinoRatio' | 'benchmarkReturn' | 'excessReturn' | 'calmarRatio' | 'omegaRatio' | 'downsideRisk' | 'tailRatio' | 'historicalVaR' | 'historicalCvar' | 'returnStability' | 'alpha' | 'beta' | 'excessSharpe' | 'upCapture' | 'downCapture' | 'upDownCapture'
 >>;
 type ResultCurvePoint = {
   date: string;
@@ -79,6 +136,7 @@ type ReportState = components['schemas']['BacktestReport'] | ReportGenerating;
 type QualityState = components['schemas']['BacktestQualityReport'];
 type QualityAlert = components['schemas']['BacktestQualityAlert'];
 type DetailTabKey = 'overview' | 'trades' | 'positions';
+const TRADE_PAGE_SIZE = 10;
 
 function currentDevelopmentUserId(): string | undefined {
   try {
@@ -99,10 +157,42 @@ function percentOrDash(value: number | null | undefined): string {
   return value === null || value === undefined || Number.isNaN(Number(value)) ? '--' : `${(Number(value) * 100).toFixed(2)}%`;
 }
 
+function quantityOrDash(value: number | null | undefined): string {
+  return value === null || value === undefined || Number.isNaN(Number(value)) ? '--' : Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+
 function shortHash(value: string | null | undefined): string {
   if (!value) return '--';
   if (value.length <= 22) return value;
   return `${value.slice(0, 16)}…${value.slice(-6)}`;
+}
+
+function signedTone(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value)) || Number(value) === 0) return '';
+  return Number(value) > 0 ? 'up' : 'down';
+}
+
+function MetricLabel({ label, note, placement = 'top' }: { label: string; note: string; placement?: 'top' | 'topLeft' }) {
+  return (
+    <Tooltip
+      title={<span className="result-tip">{note}</span>}
+      placement={placement}
+      trigger={['hover', 'focus']}
+      overlayStyle={{ maxWidth: 'min(340px, calc(100vw - 32px))' }}
+      getPopupContainer={() => document.body}
+    >
+      <span className="result-tip-label" tabIndex={0}>{label}</span>
+    </Tooltip>
+  );
+}
+
+function ResultFigure({ label, value, note, tone }: { label: string; value: string; note: string; tone?: string }) {
+  return (
+    <div className={tone ? `result-figure ${tone}` : 'result-figure'}>
+      <span className="result-figure-value">{value}</span>
+      <span className="result-figure-label"><MetricLabel label={label} note={note} /></span>
+    </div>
+  );
 }
 
 function bytesLabel(value: number | null | undefined): string {
@@ -111,6 +201,17 @@ function bytesLabel(value: number | null | undefined): string {
   if (bytes < 1024) return `${bytes.toLocaleString('zh-CN')} 字节`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatTradeDate(value: string | null | undefined): string {
+  if (!value) return '--';
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+  return match ? match[1] : value;
+}
+
+function candleClickDate(params: { name?: unknown; value?: unknown }): string {
+  const candidate = typeof params.name === 'string' ? params.name : params.value;
+  return typeof candidate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : '';
 }
 
 function resultErrorMessage(error: unknown): string {
@@ -134,13 +235,18 @@ export default function BacktestResultSummary() {
   const { runId } = useParams<{ runId: string }>();
   const navigate = useNavigate();
   const [result, setResult] = useState<ResultView | null>(null);
+  const [strategyName, setStrategyName] = useState('');
   const [billing, setBilling] = useState<BillingState | null>(null);
   const [usage, setUsage] = useState<UsageState | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTabKey>('trades');
   const [tradePage, setTradePage] = useState<TradePageState | null>(null);
+  const [tradePageNumber, setTradePageNumber] = useState(1);
   const [tradeLoading, setTradeLoading] = useState(false);
+  const tradeCursors = useRef<Array<string | null>>([null]);
   const [tradeSymbol, setTradeSymbol] = useState('');
   const [tradeSide, setTradeSide] = useState<TradeQuery['side']>();
+  const [tradeDate, setTradeDate] = useState('');
+  const detailSectionRef = useRef<HTMLDivElement>(null);
   const [positionSnapshot, setPositionSnapshot] = useState<PositionState | null>(null);
   const [positionDate, setPositionDate] = useState('');
   const [positionLoading, setPositionLoading] = useState(false);
@@ -157,6 +263,7 @@ export default function BacktestResultSummary() {
   const [error, setError] = useState('');
   const activeRunIdRef = useRef(runId);
   const resultRequestSequence = useRef(0);
+  const runRequestSequence = useRef(0);
   activeRunIdRef.current = runId;
 
   const loadResult = useCallback(async () => {
@@ -185,6 +292,25 @@ export default function BacktestResultSummary() {
   }, [runId]);
 
   useEffect(() => { loadResult(); }, [loadResult]);
+
+  const loadRunMetadata = useCallback(async () => {
+    const requestId = runRequestSequence.current + 1;
+    runRequestSequence.current = requestId;
+    const requestRunId = runId;
+    setStrategyName('');
+    if (!runId) return;
+    try {
+      const run = await typedBacktestClient.getRun(runId, currentDevelopmentUserId());
+      const name = run.requestSnapshot?.strategyName;
+      if (requestId === runRequestSequence.current && activeRunIdRef.current === requestRunId) {
+        setStrategyName(typeof name === 'string' ? name.trim() : '');
+      }
+    } catch {
+      if (requestId === runRequestSequence.current && activeRunIdRef.current === requestRunId) setStrategyName('');
+    }
+  }, [runId]);
+
+  useEffect(() => { loadRunMetadata(); }, [loadRunMetadata]);
 
   const loadBilling = useCallback(async () => {
     if (!runId) return;
@@ -257,34 +383,48 @@ export default function BacktestResultSummary() {
     }
   }, [runId]);
 
-  const loadTrades = useCallback(async (cursor: string | null = null) => {
+  const loadTrades = useCallback(async (page = 1) => {
     if (!runId) return;
     const requestRunId = runId;
+    const cursor = page > 1 ? tradeCursors.current[page - 1] : null;
+    if (page > 1 && !cursor) return;
     setTradeLoading(true);
     try {
       const nextTradePage = await typedBacktestClient.getTrades(runId, {
         cursor: cursor || undefined,
-        pageSize: 50,
+        pageSize: TRADE_PAGE_SIZE,
         symbol: tradeSymbol || undefined,
-        side: tradeSide || undefined
+        side: tradeSide || undefined,
+        date: tradeDate || undefined
       }, currentDevelopmentUserId());
-      if (activeRunIdRef.current === requestRunId) setTradePage(nextTradePage);
+      if (activeRunIdRef.current !== requestRunId) return;
+      if (page === 1) tradeCursors.current = [null];
+      if (nextTradePage.nextCursor) tradeCursors.current[page] = nextTradePage.nextCursor;
+      setTradePageNumber(page);
+      setTradePage(nextTradePage);
     } catch (loadError) {
-      if (activeRunIdRef.current === requestRunId) setTradePage({ items: [], nextCursor: null, hasNext: false, error: resultErrorMessage(loadError) });
+      if (activeRunIdRef.current === requestRunId) {
+        setTradePageNumber(page);
+        setTradePage({ items: [], nextCursor: null, hasNext: false, error: resultErrorMessage(loadError) });
+      }
     } finally {
       if (activeRunIdRef.current === requestRunId) setTradeLoading(false);
     }
-  }, [runId, tradeSide, tradeSymbol]);
+  }, [runId, tradeDate, tradeSide, tradeSymbol]);
 
-  const loadPositions = useCallback(async () => {
+  const loadPositions = useCallback(async (date = positionDate) => {
     if (!runId) return;
     const requestRunId = runId;
+    const requestedDate = date || undefined;
     setPositionLoading(true);
     try {
-      const nextPositionSnapshot = await typedBacktestClient.getPositions(runId, positionDate || undefined, currentDevelopmentUserId());
-      if (activeRunIdRef.current === requestRunId) setPositionSnapshot(nextPositionSnapshot);
+      const nextPositionSnapshot = await typedBacktestClient.getPositions(runId, requestedDate, currentDevelopmentUserId());
+      if (activeRunIdRef.current === requestRunId) {
+        setPositionSnapshot(nextPositionSnapshot);
+        if (!requestedDate && nextPositionSnapshot?.date) setPositionDate(nextPositionSnapshot.date);
+      }
     } catch (loadError) {
-      if (activeRunIdRef.current === requestRunId) setPositionSnapshot({ date: positionDate || null, items: [], capabilityMessage: resultErrorMessage(loadError) });
+      if (activeRunIdRef.current === requestRunId) setPositionSnapshot({ date: requestedDate || null, items: [], capabilityMessage: resultErrorMessage(loadError) });
     } finally {
       if (activeRunIdRef.current === requestRunId) setPositionLoading(false);
     }
@@ -295,39 +435,40 @@ export default function BacktestResultSummary() {
     if (detailTab === 'positions' && result?.status === 'succeeded') loadPositions();
   }, [detailTab, loadPositions, loadTrades, result?.status]);
 
+  useEffect(() => {
+    if (!tradeDate) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    detailSectionRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+  }, [tradeDate]);
+
   const summary = result?.summary || {};
   const equityCurve = useMemo<ResultCurvePoint[]>(() => result?.series?.equityCurve || [], [result]);
   const benchmarkCurve = useMemo<ResultCurvePoint[]>(() => result?.series?.benchmarkCurve || [], [result]);
   const returnCandles = useMemo<ReturnCandle[]>(() => result?.series?.returnCandles || [], [result]);
-  const returnCandleOption = useMemo(() => {
-    const percent = (value: number) => `${(Number(value) * 100).toFixed(2)}%`;
-    return {
+  const returnCandleOption = useMemo(() => ({
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'cross' },
-        formatter(params: Array<{ name?: string; data?: number[] }>) {
-          const point = params?.[0];
-          const data = point?.data || [];
-          return [
-            point?.name || '',
-            `开 ${percent(data[0] ?? 0)}`,
-            `收 ${percent(data[1] ?? 0)}`,
-            `低 ${percent(data[2] ?? 0)}`,
-            `高 ${percent(data[3] ?? 0)}`
-          ].join('<br/>');
-        }
+        formatter: formatReturnCandleTooltip
       },
       grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
-      xAxis: { type: 'category', data: returnCandles.map((candle) => candle.date) },
-      yAxis: { type: 'value', scale: true, axisLabel: { formatter: (value: number) => percent(value) } },
+      xAxis: { type: 'category', triggerEvent: true, data: returnCandles.map((candle) => candle.date) },
+      yAxis: { type: 'value', scale: true, axisLabel: { formatter: formatReturnPercent } },
       series: [{
         name: '累计收益率',
         type: 'candlestick',
-        data: returnCandles.map((candle) => [candle.open, candle.close, candle.low, candle.high]),
+        cursor: 'pointer',
+        data: returnCandles.map((candle) => {
+          const value = [candle.open, candle.close, candle.low, candle.high];
+          if (candle.date !== tradeDate) return value;
+          return {
+            value,
+            itemStyle: { borderColor: '#1A2332', borderColor0: '#1A2332', borderWidth: 2 }
+          };
+        }),
         itemStyle: { color: '#cf1322', color0: '#389e0d', borderColor: '#cf1322', borderColor0: '#389e0d' }
       }]
-    };
-  }, [returnCandles]);
+  }), [returnCandles, tradeDate]);
   const chartOption = useMemo(() => {
     const dates = [...new Set([...equityCurve, ...benchmarkCurve].map((point) => point.date).filter(Boolean))];
     return {
@@ -335,7 +476,7 @@ export default function BacktestResultSummary() {
         trigger: 'axis',
         valueFormatter: (value: number | string) => value === null || value === undefined || value === '' ? '--' : Number(value).toFixed(2)
       },
-      legend: { data: ['账户净值', '基准净值'] },
+      legend: { data: ['账户净值', '沪深300'] },
       xAxis: { type: 'category', data: dates },
       yAxis: {
         type: 'value',
@@ -344,8 +485,8 @@ export default function BacktestResultSummary() {
       },
       grid: { left: 8, right: 16, top: 32, bottom: 8, containLabel: true },
       series: [
-        { name: '账户净值', type: 'line', showSymbol: false, data: dates.map((date) => equityCurve.find((point) => point.date === date)?.normalizedValue ?? null) },
-        { name: '基准净值', type: 'line', showSymbol: false, data: dates.map((date) => benchmarkCurve.find((point) => point.date === date)?.normalizedValue ?? null) }
+        { name: '账户净值', type: 'line', showSymbol: false, lineStyle: { width: 1.5, color: '#1A2332' }, itemStyle: { color: '#1A2332' }, data: dates.map((date) => equityCurve.find((point) => point.date === date)?.normalizedValue ?? null) },
+        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#5C6B7A' }, itemStyle: { color: '#5C6B7A' }, data: dates.map((date) => benchmarkCurve.find((point) => point.date === date)?.normalizedValue ?? null) }
       ]
     };
   }, [benchmarkCurve, equityCurve]);
@@ -401,29 +542,62 @@ export default function BacktestResultSummary() {
       key: 'trades',
       label: '交易明细',
       children: (
-        <Space direction="vertical" style={{ width: '100%' }}>
-          <Space wrap>
-            <Input aria-label="交易标的" placeholder="按标的筛选" value={tradeSymbol} onChange={(event) => setTradeSymbol(event.target.value)} />
-            <Select aria-label="交易方向" allowClear placeholder="全部方向" value={tradeSide} onChange={setTradeSide} options={[{ value: 'buy', label: '买入' }, { value: 'sell', label: '卖出' }]} style={{ width: 120 }} />
+        <Space className="result-tab-content" direction="vertical" style={{ width: '100%' }}>
+          <Space className="result-trade-filters" wrap>
+            <Input aria-label="交易标的" placeholder="按标的筛选" value={tradeSymbol} onChange={(event) => setTradeSymbol(event.target.value)} style={{ width: 128 }} />
+            <Select aria-label="交易方向" allowClear placeholder="全部方向" value={tradeSide} onChange={setTradeSide} options={[{ value: 'buy', label: '买入' }, { value: 'sell', label: '卖出' }]} style={{ width: 104 }} />
             <Button onClick={() => loadTrades()} loading={tradeLoading}>查询</Button>
+            {tradeDate && <Text>成交日期：{tradeDate}</Text>}
+            {tradeDate && <Button onClick={() => setTradeDate('')}>查看全部</Button>}
           </Space>
           {tradePage?.error && <Alert type="error" message={tradePage.error} />}
           <Table
+            className="result-ledger result-trades"
+            size="small"
             rowKey="tradeId"
             loading={tradeLoading}
-            pagination={false}
             dataSource={tradeRows}
-            locale={{ emptyText: '暂无交易明细' }}
+            scroll={{ x: 'max-content' }}
+            locale={{ emptyText: tradeDate ? `${tradeDate} 暂无成交` : '暂无交易明细' }}
+            pagination={{
+              current: tradePageNumber,
+              pageSize: TRADE_PAGE_SIZE,
+              total: (tradePageNumber - 1) * TRADE_PAGE_SIZE + tradeRows.length + (tradePage?.hasNext ? TRADE_PAGE_SIZE : 0),
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              showTotal: () => tradePage?.hasNext
+                ? `第 ${tradePageNumber} 页，本页 ${tradeRows.length} 条`
+                : `共 ${(tradePageNumber - 1) * TRADE_PAGE_SIZE + tradeRows.length} 条`,
+              onChange: (page) => { void loadTrades(page); }
+            }}
             columns={[
-              { title: '成交时间', dataIndex: 'executedAt' },
+              {
+                title: '成交时间',
+                dataIndex: 'executedAt',
+                render: (value: string, record: TradeRow) => (
+                  <span className="result-trade-time">
+                    {formatTradeDate(value)}
+                    {record.side === 'buy' && <span className="result-trade-direction buy" role="img" aria-label="买入"><ArrowUpOutlined aria-hidden="true" /></span>}
+                    {record.side === 'sell' && <span className="result-trade-direction sell" role="img" aria-label="卖出"><ArrowDownOutlined aria-hidden="true" /></span>}
+                  </span>
+                )
+              },
               { title: '标的', dataIndex: 'symbol' },
-              { title: '方向', dataIndex: 'side', render: (value) => value === 'buy' ? '买入' : value === 'sell' ? '卖出' : value },
-              { title: '数量', dataIndex: 'quantity' },
-              { title: '价格', dataIndex: 'price' },
-              { title: '净现金流', dataIndex: 'netCashFlow' }
+              { title: '数量', dataIndex: 'quantity', align: 'right', className: 'result-num' },
+              { title: '价格', dataIndex: 'price', align: 'right', className: 'result-num' },
+              {
+                title: '净现金流',
+                dataIndex: 'netCashFlow',
+                align: 'right',
+                className: 'result-num',
+                render: (value: number | null, record: TradeRow) => (
+                  <span className={`result-trade-cashflow${record.side === 'buy' ? ' buy' : record.side === 'sell' ? ' sell' : ''}`}>
+                    {numberOrDash(value)}
+                  </span>
+                )
+              }
             ]}
           />
-          {tradePage?.hasNext && <Button onClick={() => loadTrades(tradePage.nextCursor)}>加载下一页</Button>}
         </Space>
       )
     },
@@ -431,27 +605,49 @@ export default function BacktestResultSummary() {
       key: 'positions',
       label: '持仓快照',
       children: (
-        <Space direction="vertical" style={{ width: '100%' }}>
+        <Space className="result-tab-content" direction="vertical" style={{ width: '100%' }}>
           <Space>
             <label htmlFor="position-date">日期</label>
-            <input id="position-date" aria-label="持仓日期" type="date" value={positionDate} onChange={(event) => setPositionDate(event.target.value)} />
-            <Button onClick={loadPositions} loading={positionLoading}>查询</Button>
+            <DatePicker
+              id="position-date"
+              aria-label="持仓日期"
+              placeholder="选择日期"
+              format="YYYY-MM-DD"
+              value={positionDate ? dayjs(positionDate) : null}
+              onChange={(value) => setPositionDate(value ? value.format('YYYY-MM-DD') : '')}
+              allowClear
+            />
+            <Button onClick={() => loadPositions()} loading={positionLoading}>查询</Button>
           </Space>
           {positionSnapshot?.capabilityMessage && <Alert type="info" message={positionSnapshot.capabilityMessage} />}
           <Table
+            className="result-ledger"
+            size="small"
             rowKey="symbol"
             loading={positionLoading}
-            pagination={false}
             dataSource={positionRows}
+            scroll={{ x: 'max-content' }}
             locale={{ emptyText: '暂无持仓' }}
+            pagination={{
+              pageSize: TRADE_PAGE_SIZE,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              showTotal: (total) => `共 ${total} 条`
+            }}
             columns={[
               { title: '标的', dataIndex: 'symbol' },
-              { title: '名称', dataIndex: 'name' },
-              { title: '数量', dataIndex: 'quantity' },
-              { title: '市值', dataIndex: 'marketValue' },
-              { title: '成本', dataIndex: 'costBasis' },
-              { title: '未实现盈亏', dataIndex: 'unrealizedPnl' },
-              { title: '权重', dataIndex: 'weight' }
+              ...(positionRows.some((row) => row.name) ? [{ title: '名称', dataIndex: 'name' }] : []),
+              { title: '数量', dataIndex: 'quantity', align: 'right' as const, className: 'result-num', render: (value: number | null) => quantityOrDash(value) },
+              { title: '市值', dataIndex: 'marketValue', align: 'right' as const, className: 'result-num', render: (value: number | null) => numberOrDash(value, 0) },
+              { title: '成本', dataIndex: 'costBasis', align: 'right' as const, className: 'result-num', render: (value: number | null) => numberOrDash(value, 0) },
+              {
+                title: '未实现盈亏',
+                dataIndex: 'unrealizedPnl',
+                align: 'right' as const,
+                className: 'result-num',
+                render: (value: number | null) => <span className={signedTone(value) ? `result-num ${signedTone(value)}` : 'result-num'}>{numberOrDash(value)}</span>
+              },
+              { title: '权重', dataIndex: 'weight', align: 'right' as const, className: 'result-num', render: (value: number | null) => percentOrDash(value) }
             ]}
           />
         </Space>
@@ -462,44 +658,125 @@ export default function BacktestResultSummary() {
   const datasetLabel = result.runtime?.dataSetVersion || result.runtime?.datasetManifestHash;
   const imageLabel = result.runtime?.workerImageDigest;
   const hasRuntime = Boolean(sdkLabel || datasetLabel || imageLabel);
+  const hasResultCharts = returnCandles.length > 0 || equityCurve.length > 0 || benchmarkCurve.length > 0;
+  const curveDates = equityCurve.map((point) => point.date).filter(Boolean);
+  const moreGroups: Array<[string, Array<[string, string, string, string?]>]> = [
+    ['风险', [
+      ['年化波动', percentOrDash(summary.annualizedVolatility), '表示净值上涨和下跌时的起伏程度。数值越高，历史收益通常越不平稳；它不区分涨跌，也不代表最终赚了还是亏了。'],
+      ['下行风险', percentOrDash(summary.downsideRisk), '关注策略表现不利时的波动。数值越高，历史上的下跌起伏通常越明显；它不是未来最大亏损的预测。'],
+      ['历史 VaR', percentOrDash(summary.historicalVaR), '用来感受历史较差行情下的单日损失量级。数值越负，表示这类不利情形下的损失越大；它不是最大可能亏损，实际损失可能更大。', signedTone(summary.historicalVaR)],
+      ['历史 CVaR', percentOrDash(summary.historicalCvar), '关注历史上最差行情中的平均单日损失。数值越负，表示极端不利行情下平均损失越大；它不代表最大可能亏损，也不能限定未来损失。', signedTone(summary.historicalCvar)]
+    ]],
+    ['风险调整', [
+      ['索提诺', numberOrDash(summary.sortinoRatio), '衡量策略收益相对于下跌风险是否划算。通常越高越好，表示历史收益相对于不利波动更有优势；回测时间较短时，数值可能不稳定。'],
+      ['卡玛', numberOrDash(summary.calmarRatio), '把收益表现和历史最大回撤放在一起看。通常越高，表示取得这些收益时经历的最深下跌相对较小；回撤很小时数值可能偏高，不宜单独作为判断依据。'],
+      ['Omega', numberOrDash(summary.omegaRatio), '比较回测中的盈利表现和亏损表现。大于 1 通常表示盈利贡献高于亏损；数值越高越有利，但也要留意收益是否集中在少数几天。'],
+      ['尾部比率', numberOrDash(summary.tailRatio), '对比历史上特别好的日子和特别差的日子的幅度。大于 1 表示表现较好的一端幅度更大；它不代表整体一定盈利，也不能预测极端行情。'],
+      ['收益稳定性', numberOrDash(summary.returnStability), '反映净值走势是否持续、平顺。越接近 1，历史走势越连贯；越接近 0，走势越容易偏离原有方向。走势稳定不代表收益高，也不代表没有亏损。'],
+      ['超额夏普', numberOrDash(summary.excessSharpe), '衡量策略相对沪深300的超额表现是否稳定。通常越高，历史上跑赢基准的表现越稳定；接近或低于 0，说明超额表现有限或偏弱。']
+    ]],
+    ['相对基准', [
+      ['上涨捕获', numberOrDash(summary.upCapture), '观察沪深300上涨时，策略是否跟得上。大于 1 通常表示涨幅超过基准；0 到 1 通常表示参与了上涨但涨得较少；负值表示这段上涨行情中策略整体下跌。'],
+      ['下跌捕获', numberOrDash(summary.downCapture), '观察沪深300下跌时，策略的表现如何。小于 1 通常表示比基准更抗跌；大于 1 通常表示跌得更多。通常越低越有利，但也要结合上涨表现和整体收益。'],
+      ['上下捕获比', numberOrDash(summary.upDownCapture), '综合观察策略在市场上涨时的参与程度和下跌时的防守表现。数值越高通常越有利，但仍需结合整体收益和最大回撤判断。']
+    ]]
+  ];
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Space wrap>
+    <div className="result-page">
+      <div className="result-toolbar">
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(`/backtests/${encodeURIComponent(runId || '')}`)}>返回运行详情</Button>
-        <Title level={3} style={{ margin: 0 }}>回测结果</Title>
-        <Tag color="success">已完成</Tag>
         <Button type="primary" onClick={generateReport} loading={reportLoading}>生成报告</Button>
-      </Space>
-      {reportError && <Alert type="error" showIcon message="报告生成失败" description={reportError} action={<Button onClick={generateReport}>重试</Button>} />}
-      {report?.status === 'READY' && <Card title="报告预览"><Alert type="success" showIcon message="报告已生成" description={`报告校验和：${report.sha256 || '--'}`} /><iframe title="报告预览" srcDoc={report.content || ''} sandbox="" style={{ width: '100%', minHeight: 480, border: '1px solid #d9d9d9', marginTop: 16 }} /></Card>}
-      <Card title="核心指标" extra={<Text type="secondary">任务 ID：{result.runId || runId}</Text>}>
-        <Row gutter={[16, 16]}>
-          <Col xs={12} md={6}><Statistic title="结束资产" value={numberOrDash(summary.endValue)} /></Col>
-          <Col xs={12} md={6}><Statistic title="总收益" value={numberOrDash(summary.totalPnl)} /></Col>
-          <Col xs={12} md={6}><Statistic title="收益率" value={percentOrDash(summary.totalReturn)} /></Col>
-          <Col xs={12} md={6}><Statistic title="最大回撤" value={percentOrDash(summary.maxDrawdown)} /></Col>
-          <Col xs={12} md={6}><Statistic title="交易次数" value={summary.tradeCount ?? '--'} /></Col>
-          {summary.annualizedReturn != null && <Col xs={12} md={6}><Statistic title="年化收益" value={percentOrDash(summary.annualizedReturn)} /></Col>}
-          {summary.sharpeRatio != null && <Col xs={12} md={6}><Statistic title="夏普比率" value={numberOrDash(summary.sharpeRatio)} /></Col>}
-          {summary.benchmarkReturn != null && <Col xs={12} md={6}><Statistic title="基准收益" value={percentOrDash(summary.benchmarkReturn)} /></Col>}
-        </Row>
-      </Card>
-      {returnCandles.length > 0 && (
-        <Card title="收益K线">
-          <div data-testid="return-candle-chart">
-            <ReactECharts option={returnCandleOption} style={{ height: 360 }} />
+      </div>
+      <header className="result-heading">
+        <div className="result-title-group">
+          <h1>{strategyName || '回测结果'}</h1>
+          <p className="result-range">
+            <span>回测结果</span>
+            {curveDates.length > 0 && <><span aria-hidden="true">·</span><span>{curveDates[0]} → {curveDates[curveDates.length - 1]}</span></>}
+          </p>
+        </div>
+        <dl className="result-facts">
+          <div>
+            <dt>结束资产</dt>
+            <dd>{numberOrDash(summary.endValue)}</dd>
           </div>
-        </Card>
-      )}
-      {(equityCurve.length > 0 || benchmarkCurve.length > 0) && (
-        <Card title="净值曲线">
-          <ReactECharts option={chartOption} style={{ height: 360 }} />
-          {equityCurve.length > 0 && <Text type="secondary">数据点：{equityCurve[0].date} 至 {equityCurve[equityCurve.length - 1].date}</Text>}
-        </Card>
-      )}
-      <Card title="结果明细">
-        <Tabs activeKey={detailTab} onChange={(activeKey) => setDetailTab(activeKey as DetailTabKey)} items={detailTabs} />
-      </Card>
+          <div>
+            <dt>总收益</dt>
+            <dd className={signedTone(summary.totalPnl) || undefined}>{numberOrDash(summary.totalPnl)}</dd>
+          </div>
+          <div>
+            <dt>交易次数</dt>
+            <dd>{numberOrDash(summary.tradeCount, 0)}</dd>
+          </div>
+        </dl>
+      </header>
+      {reportError && <Alert type="error" showIcon message="报告生成失败" description={reportError} action={<Button onClick={generateReport}>重试</Button>} />}
+      {report?.status === 'READY' && <Card title="报告预览"><Alert type="success" showIcon message="报告已生成" description={`报告校验和：${report.sha256 || '--'}`} /><iframe title="报告预览" srcDoc={report.content || ''} sandbox="" style={{ width: '100%', minHeight: 480, border: '1px solid #D5DCE6', marginTop: 16 }} /></Card>}
+      <div className={`result-analysis-layout${hasResultCharts ? '' : ' no-charts'}`} data-testid="result-analysis-layout">
+        {hasResultCharts && (
+          <div className="result-chart-stack" data-testid="result-chart-stack">
+            {returnCandles.length > 0 && (
+              <section className="result-stage" aria-label="累计收益走势">
+                <div data-testid="return-candle-chart">
+                  <ResponsiveECharts
+                    option={returnCandleOption}
+                    style={{ height: 320 }}
+                    onEvents={{
+                      click: (params: { name?: unknown; value?: unknown }) => {
+                        const date = candleClickDate(params);
+                        if (!date) return;
+                        setTradeDate(date);
+                        setPositionDate(date);
+                        void loadPositions(date);
+                      }
+                    }}
+                  />
+                </div>
+              </section>
+            )}
+            {(equityCurve.length > 0 || benchmarkCurve.length > 0) && (
+              <section className="result-stage" aria-label="净值曲线">
+                <ResponsiveECharts option={chartOption} style={{ height: 320 }} />
+              </section>
+            )}
+          </div>
+        )}
+        <section className="result-sheet" ref={detailSectionRef} aria-label="交易与持仓快照" data-testid="result-details-panel">
+          <Tabs activeKey={detailTab} onChange={(activeKey) => setDetailTab(activeKey as DetailTabKey)} items={detailTabs} />
+        </section>
+      </div>
+      <section className="result-figures" aria-label="核心指标">
+        <ResultFigure label="收益率" value={percentOrDash(summary.totalReturn)} note="表示策略在本次回测期间整体增长或缩水的比例。正数表示资产增长，负数表示资产减少。它反映的是这段历史表现，不代表未来结果。" tone={signedTone(summary.totalReturn)} />
+        <ResultFigure label="年化收益" value={percentOrDash(summary.annualizedReturn)} note="把本次回测的表现换成一年的参考水平，方便比较不同长度的回测。回测时间较短时，这个数容易被放大，不代表未来一年一定能达到。" tone={signedTone(summary.annualizedReturn)} />
+        <ResultFigure label="最大回撤" value={percentOrDash(summary.maxDrawdown)} note="表示回测期间净值从阶段高点跌到随后低点时，最深的一次下跌。数值越接近 0，历史上这次最深下跌越小；未来仍可能出现更大回撤。" tone={signedTone(summary.maxDrawdown)} />
+        <ResultFigure label="夏普比率" value={numberOrDash(summary.sharpeRatio)} note="衡量策略取得的收益相对于净值起伏是否划算。通常越高越好；较低或为负，说明历史收益对所承担的波动补偿有限。它不能单独代表策略优劣。" />
+        <ResultFigure label="区间基准" value={percentOrDash(summary.benchmarkReturn)} note="显示本次回测同期沪深300的涨跌，作为市场参照。与策略收益对照，可以看出策略在这段时间跑赢还是跑输市场。" tone={signedTone(summary.benchmarkReturn)} />
+        <ResultFigure label="区间超额" value={percentOrDash(summary.excessReturn)} note="表示策略相对同期基准多出的或少掉的收益。正数表示这段时间跑赢基准，负数表示落后；它只反映本次历史区间。" tone={signedTone(summary.excessReturn)} />
+        <ResultFigure label="年化 Alpha" value={percentOrDash(summary.alpha)} note="可以把它理解为：按一年尺度观察，策略在跟随沪深300涨跌之外还表现如何。正值表示历史上有额外收益，负值表示相对偏弱；短回测和基准选择都会影响它，不代表未来。" tone={signedTone(summary.alpha)} />
+        <ResultFigure label="Beta" value={numberOrDash(summary.beta)} note="反映策略对沪深300涨跌的敏感程度。接近 1 表示通常同向且幅度接近；大于 1 表示对市场涨跌更敏感；0 到 1 表示敏感度较低；负值表示历史上常与市场反向。Beta 不代表收益好坏。" />
+      </section>
+      <details className="result-fold">
+        <summary>更多指标</summary>
+        <div className="result-more">
+          {moreGroups.map(([title, rows]) => (
+            <div className="result-metric-group" key={title}>
+              <h2>{title}</h2>
+              <dl>
+                {rows.map(([label, value, note, tone]) => (
+                  <div className="result-metric-row" key={label}>
+                    <dt><MetricLabel label={label} note={note} placement="topLeft" /></dt>
+                    <dd className={tone || undefined}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      </details>
+      <details className="result-fold">
+        <summary>运行记录{warningRows.length > 0 ? ` · ${warningRows.length} 条告警` : ''}</summary>
+        <div className="result-fold-body">
+      <p className="result-run">任务 ID：{result.runId || runId}</p>
       <Card title="结果产物">
         {artifactError && <Alert type="error" showIcon message="产物下载失败" description={artifactError} />}
         {artifactRows.length === 0 ? (
@@ -528,7 +805,7 @@ export default function BacktestResultSummary() {
         )}
       </Card>
       {(qualityLoading || qualityError || quality) && <Card title="数据质量" extra={quality && <Tag color={qualityStatus.color}>{qualityStatus.text}</Tag>}>
-        {qualityLoading && <Text type="secondary">质量报告加载中...</Text>}
+        {qualityLoading && <Text type="secondary">质量报告加载中…</Text>}
         {!qualityLoading && qualityError && <Alert type="error" showIcon message="质量报告加载失败" description={qualityError} action={<Button onClick={loadQuality}>重试质量报告</Button>} />}
         {!qualityLoading && !qualityError && quality && (
           <Space direction="vertical" style={{ width: '100%' }}>
@@ -590,6 +867,8 @@ export default function BacktestResultSummary() {
           <Table rowKey={(row: ResultWarning) => row.code || row.message || 'warning'} pagination={false} dataSource={warningRows} columns={[{ title: '代码', dataIndex: 'code' }, { title: '说明', dataIndex: 'message' }, { title: '级别', dataIndex: 'severity', render: (value) => value || 'warning' }]} />
         </Card>
       )}
-    </Space>
+        </div>
+      </details>
+    </div>
   );
 }

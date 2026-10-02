@@ -46,6 +46,7 @@ class StrategyControllerTest {
                 List.of(new StrategySummary("st_1", "均线策略", "趋势策略", "draft", "sv_1", "趋势策略",
                         OffsetDateTime.of(2026, 8, 13, 10, 0, 0, 0, ZoneOffset.UTC),
                         0.3099, -0.0453, null,
+                        "bt_1",
                         OffsetDateTime.of(2026, 9, 27, 10, 25, 0, 0, ZoneOffset.UTC))),
                 new PageInfo(null, false, 1, 50)));
 
@@ -61,6 +62,7 @@ class StrategyControllerTest {
                 .andExpect(jsonPath("$.items[0].lastTotalReturn").value(0.3099))
                 .andExpect(jsonPath("$.items[0].lastMaxDrawdown").value(-0.0453))
                 .andExpect(jsonPath("$.items[0].lastAnnualizedReturn").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[0].lastSuccessfulRunId").value("bt_1"))
                 .andExpect(jsonPath("$.items[0].lastBacktestAt").value("2026-09-27T10:25:00Z"))
                 .andExpect(jsonPath("$.page.hasNext").value(false));
     }

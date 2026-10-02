@@ -30,7 +30,7 @@ public class JdbcTemplateReviewRepository implements TemplateReviewRepository {
 
     @Override
     public TemplateReviewRecord findForUpdate(String templateId, String versionId) {
-        return jdbc.query(reviewSelect() + " WHERE t.id = ? AND v.id = ? FOR UPDATE",
+        return jdbc.query(reviewSelect() + " WHERE t.id = ? AND v.id = ? FOR UPDATE OF v",
                 this::map, templateId, versionId).stream().findFirst()
                 .orElseThrow(() -> new TemplateNotFoundException(templateId));
     }

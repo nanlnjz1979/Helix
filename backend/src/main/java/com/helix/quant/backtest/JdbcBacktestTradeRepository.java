@@ -6,7 +6,9 @@ import org.springframework.stereotype.Repository;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -21,7 +23,7 @@ public class JdbcBacktestTradeRepository implements BacktestTradeRepository {
 
     @Override
     public BacktestTradePage findPage(String runId, String ownerId, String cursor, int pageSize,
-                                      String symbol, String side) {
+                                      String symbol, String side, LocalDate date) {
         Cursor decoded = cursor == null || cursor.isBlank() ? null : Cursor.decode(cursor);
         StringBuilder sql = new StringBuilder(
                 "SELECT t.trade_id, t.order_id, t.executed_at, t.symbol, t.name, t.side, t.position_effect, "
@@ -37,6 +39,12 @@ public class JdbcBacktestTradeRepository implements BacktestTradeRepository {
         if (side != null) {
             sql.append(" AND t.side = ?");
             args.add(side);
+        }
+        if (date != null) {
+            ZoneOffset shanghai = ZoneOffset.ofHours(8);
+            sql.append(" AND t.executed_at >= ? AND t.executed_at < ?");
+            args.add(date.atStartOfDay().atOffset(shanghai));
+            args.add(date.plusDays(1).atStartOfDay().atOffset(shanghai));
         }
         if (decoded != null) {
             sql.append(" AND (t.executed_at, t.trade_id) < (?, ?)");

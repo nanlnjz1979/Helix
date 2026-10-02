@@ -15,6 +15,7 @@ public record StrategySummary(
         Double lastTotalReturn,
         Double lastMaxDrawdown,
         Double lastAnnualizedReturn,
+        String lastSuccessfulRunId,
         @JsonFormat(shape = JsonFormat.Shape.STRING)
         OffsetDateTime lastBacktestAt) {
 }

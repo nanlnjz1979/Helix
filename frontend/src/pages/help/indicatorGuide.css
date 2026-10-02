@@ -1,0 +1,23 @@
+.indicator-guide{max-width:1120px;color:#1A2332}
+.indicator-guide a{color:#1A2332}
+.indicator-guide h1{margin:12px 0 8px;font-size:28px;font-weight:600;text-wrap:balance}
+.indicator-guide h2{margin:28px 0 8px;font-size:18px;font-weight:600;scroll-margin-top:72px}
+.indicator-guide p,.indicator-guide li{font-size:14px;line-height:1.6}
+.indicator-guide code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.indicator-nav{display:flex;flex-wrap:wrap;gap:8px 16px;margin:16px 0;padding:0;list-style:none}
+.indicator-nav a{text-decoration:none;border-bottom:1px solid #D5DCE6}
+.indicator-nav a:focus-visible,.indicator-back:focus-visible,.indicator-search:focus-visible,.indicator-copy:focus-visible{outline:2px solid #1A2332;outline-offset:2px}
+.indicator-back{display:inline-block;margin-bottom:8px;color:#5C6B7A;text-decoration:none}
+.indicator-search{width:min(360px,100%);height:36px;border:1px solid #D5DCE6;background:#fff;padding:0 10px;font:inherit;color:#1A2332}
+.indicator-call{background:#fff;border:1px solid #D5DCE6;padding:16px 18px;margin-top:16px}
+.indicator-call pre{margin:8px 0;white-space:pre-wrap}
+.indicator-table-wrap{overflow-x:auto;background:#fff;border:1px solid #D5DCE6}
+.indicator-guide table{width:100%;border-collapse:collapse;font-size:13px}
+.indicator-guide th,.indicator-guide td{padding:8px 10px;border-bottom:1px solid #D5DCE6;text-align:left;vertical-align:top}
+.indicator-guide th{color:#5C6B7A;font-weight:600}
+.indicator-copy{margin-top:4px;border:1px solid #D5DCE6;background:#fff;color:#1A2332;font:inherit;font-size:12px;padding:2px 8px;cursor:pointer}
+.indicator-copy:hover{border-color:#1A2332}
+.indicator-empty{color:#5C6B7A}
+.faq-guide{margin:0 0 28px;padding:16px 18px;background:#fff;border:1px solid #D5DCE6}
+.faq-guide a{color:#1A2332;font-weight:600}
+.faq-guide p{margin:6px 0 0}

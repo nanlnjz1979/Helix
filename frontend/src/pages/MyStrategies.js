@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Card, Button, Row, Col, Empty, Space, Tag } from 'antd';
-import { LineChartOutlined, BarChartOutlined, TrophyOutlined, ArrowUpOutlined, PlusOutlined, CopyOutlined, TableOutlined, ReloadOutlined, FileAddOutlined } from '@ant-design/icons';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Button, Pagination, Select, Space } from 'antd';
+import { PlusOutlined, CopyOutlined, TableOutlined, ReloadOutlined } from '@ant-design/icons';
 import { typedStrategyClient } from '../services/typedHelixApi';
 import { useNavigate } from 'react-router-dom';
+import './myStrategies.css';
+
+const PAGE_SIZE = 9;
 
 const statusLabels = {
   draft: '草稿',
@@ -10,19 +13,20 @@ const statusLabels = {
   archived: '已归档'
 };
 
-const statusColors = {
-  draft: 'gold',
-  active: 'green',
-  archived: 'default'
-};
+const statusFilters = [
+  { key: 'all', label: '全部' },
+  { key: 'draft', label: '草稿' },
+  { key: 'active', label: '已启用' },
+  { key: 'archived', label: '已归档' }
+];
 
-const formatDate = (dateString) => {
-  if (!dateString) return '--';
-  const date = new Date(dateString);
-  return Number.isNaN(date.getTime()) ? '--' : date.toLocaleDateString('zh-CN');
-};
+const sortOptions = [
+  { value: 'updatedAt', label: '最近更新' },
+  { value: 'lastBacktestAt', label: '最近回测' },
+  { value: 'lastTotalReturn', label: '回测收益' }
+];
 
-const formatBacktestTime = (dateString) => {
+export const formatDateTime = (dateString) => {
   if (!dateString) return '--';
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return '--';
@@ -36,15 +40,55 @@ const formatBacktestTime = (dateString) => {
   });
 };
 
-const formatPercent = (value) => {
+export const formatPercent = (value) => {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '--';
   return `${(Number(value) * 100).toFixed(2)}%`;
+};
+
+export const signedTone = (value) => {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return 'empty';
+  const number = Number(value);
+  if (number > 0) return 'up';
+  if (number < 0) return 'down';
+  return '';
+};
+
+const timestamp = (value) => {
+  if (!value) return 0;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
+};
+
+export const sortStrategies = (items, sortBy) => {
+  const next = [...items];
+  next.sort((left, right) => {
+    if (sortBy === 'lastTotalReturn') {
+      const leftValue = left.lastTotalReturn;
+      const rightValue = right.lastTotalReturn;
+      const leftMissing = leftValue === null || leftValue === undefined || Number.isNaN(Number(leftValue));
+      const rightMissing = rightValue === null || rightValue === undefined || Number.isNaN(Number(rightValue));
+      if (leftMissing && rightMissing) return timestamp(right.updatedAt) - timestamp(left.updatedAt);
+      if (leftMissing) return 1;
+      if (rightMissing) return -1;
+      return Number(rightValue) - Number(leftValue);
+    }
+    if (sortBy === 'lastBacktestAt') {
+      return timestamp(right.lastBacktestAt) - timestamp(left.lastBacktestAt)
+        || timestamp(right.updatedAt) - timestamp(left.updatedAt);
+    }
+    return timestamp(right.updatedAt) - timestamp(left.updatedAt)
+      || String(left.name || '').localeCompare(String(right.name || ''), 'zh-CN');
+  });
+  return next;
 };
 
 const MyStrategies = () => {
   const [strategies, setStrategies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('updatedAt');
+  const [page, setPage] = useState(1);
   const navigate = useNavigate();
 
   const loadStrategies = useCallback(async () => {
@@ -65,158 +109,203 @@ const MyStrategies = () => {
     loadStrategies();
   }, [loadStrategies]);
 
+  const filteredStrategies = useMemo(() => {
+    const scoped = statusFilter === 'all'
+      ? strategies
+      : strategies.filter((strategy) => strategy.status === statusFilter);
+    return sortStrategies(scoped, sortBy);
+  }, [sortBy, statusFilter, strategies]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, sortBy, strategies]);
+
+  useEffect(() => {
+    const pageCount = Math.max(1, Math.ceil(filteredStrategies.length / PAGE_SIZE) || 1);
+    if (page > pageCount) setPage(pageCount);
+  }, [filteredStrategies.length, page]);
+
+  const pageItems = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filteredStrategies.slice(start, start + PAGE_SIZE);
+  }, [filteredStrategies, page]);
+
   const handleRunBacktest = (strategyId) => {
     navigate('/backtest', { state: { strategyId } });
   };
 
-  const getStrategyIcon = (strategyType) => {
-    const iconMap = {
-      movingAverage: <LineChartOutlined />,
-      multiFactor: <BarChartOutlined />,
-      meanReversion: <ArrowUpOutlined />,
-      eventDriven: <TrophyOutlined />
-    };
-    return iconMap[strategyType] || <LineChartOutlined />;
-  };
-
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <h1 style={{ margin: 0, fontSize: 28 }}>我的策略</h1>
-        <div style={{ display: 'flex', gap: 12 }}>
+    <div className="ms-page">
+      <div className="ms-toolbar">
+        <header className="ms-heading">
+          <h1>我的策略</h1>
+          <p>管理草稿与已启用策略，直接发起回测，或发布为模板。</p>
+        </header>
+        <div className="ms-actions">
           <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/strategy/create')}>
             新建策略
           </Button>
           <Button type="default" icon={<CopyOutlined />} onClick={() => navigate('/strategy/clone')}>
-            从模板克隆策略
+            从模板克隆
           </Button>
-          <Button type="default" icon={<TableOutlined />} onClick={() => navigate('/strategy')}>
+          <Button type="text" className="ms-link-btn" icon={<TableOutlined />} onClick={() => navigate('/strategy')}>
             交易策略总览
           </Button>
         </div>
       </div>
 
       {error ? (
-        <Alert
-          type="error"
-          showIcon
-          message="策略列表加载失败"
-          description={error}
-          action={<Button icon={<ReloadOutlined />} onClick={loadStrategies}>重试</Button>}
-        />
+        <div className="ms-alert">
+          <Alert
+            type="error"
+            showIcon
+            message="策略列表加载失败"
+            description={error}
+            action={<Button icon={<ReloadOutlined />} onClick={loadStrategies}>重试</Button>}
+          />
+        </div>
       ) : loading ? (
-        <Card loading />
+        <div className="ms-skeleton" aria-busy="true" aria-label="策略列表加载中">
+          <div className="ms-skeleton-line" />
+          <div className="ms-skeleton-line" />
+          <div className="ms-skeleton-line" />
+          <div className="ms-skeleton-line" />
+        </div>
       ) : strategies.length === 0 ? (
-        <Card>
-          <Empty description="暂无策略">
-            <Space>
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/strategy/create')}>新建策略</Button>
-              <Button icon={<CopyOutlined />} onClick={() => navigate('/strategy/clone')}>从模板克隆</Button>
-            </Space>
-          </Empty>
-        </Card>
+        <div className="ms-empty">
+          <h2>暂无策略</h2>
+          <p>先新建一个策略，或从模板库克隆后再回测。</p>
+          <Space>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/strategy/create')}>新建策略</Button>
+            <Button icon={<CopyOutlined />} onClick={() => navigate('/strategy/clone')}>从模板克隆</Button>
+          </Space>
+        </div>
       ) : (
-        <Row gutter={[24, 24]} align="stretch">
-          {strategies.slice(0, 9).map((strategy) => (
-            <Col xs={24} sm={12} lg={8} key={strategy.id}>
-              <Card
-                hoverable
-                style={{
-                  borderRadius: 8,
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                  transition: 'all 0.3s ease',
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column'
-                }}
-              >
-                <div style={{ marginBottom: 12 }}>
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    backgroundColor: '#e6f7ff',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    marginBottom: 12
-                  }}>
-                    <div style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: '50%',
-                      backgroundColor: '#fff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginRight: 12,
-                      fontSize: 16,
-                      color: '#1890ff',
-                      flexShrink: 0,
-                      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                    }}>
-                      {getStrategyIcon(strategy.strategyType)}
+        <>
+          <div className="ms-controls">
+            <div className="ms-filters" role="tablist" aria-label="按状态筛选">
+              {statusFilters.map((filter) => (
+                <button
+                  key={filter.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={statusFilter === filter.key}
+                  className={`ms-filter${statusFilter === filter.key ? ' active' : ''}`}
+                  onClick={() => setStatusFilter(filter.key)}
+                >
+                  {filter.label}
+                  <span>
+                    {filter.key === 'all'
+                      ? strategies.length
+                      : strategies.filter((strategy) => strategy.status === filter.key).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="ms-sort">
+              <span>排序</span>
+              <Select
+                value={sortBy}
+                onChange={setSortBy}
+                options={sortOptions}
+                popupMatchSelectWidth={false}
+                aria-label="策略排序"
+              />
+            </div>
+          </div>
+
+          {filteredStrategies.length === 0 ? (
+            <div className="ms-empty compact">
+              <h2>没有符合条件的策略</h2>
+              <p>换一个状态筛选，或清空条件后再看全部策略。</p>
+              <Button onClick={() => setStatusFilter('all')}>查看全部</Button>
+            </div>
+          ) : (
+            <>
+              <div className="ms-grid">
+                {pageItems.map((strategy) => (
+                  <article className="ms-card" key={strategy.id}>
+                    <div
+                      className="ms-card-body"
+                      role="link"
+                      tabIndex={0}
+                      aria-label={`查看策略 ${strategy.name}`}
+                      onClick={() => navigate(`/strategy/edit/${strategy.id}`)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') navigate(`/strategy/edit/${strategy.id}`);
+                      }}
+                    >
+                      <div className="ms-card-top">
+                        <div className="ms-card-title">
+                          <h2 title={strategy.name}>{strategy.name}</h2>
+                        </div>
+                        <span className={`ms-status ${strategy.status || ''}`}>
+                          {statusLabels[strategy.status] || '未知状态'}
+                        </span>
+                      </div>
+
+                      <p className="ms-card-desc">{strategy.description || '暂无策略描述'}</p>
+
+                      <div aria-label="回测指标" className="ms-metrics">
+                        {[
+                          ['回测收益', strategy.lastTotalReturn],
+                          ['最大回撤', strategy.lastMaxDrawdown],
+                          ['年化收益', strategy.lastAnnualizedReturn]
+                        ].map(([label, value]) => (
+                          <div className="ms-metric" key={label}>
+                            <b className={signedTone(value)}>{formatPercent(value)}</b>
+                            <span>{label}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="ms-meta">
+                        <div>
+                          <span>上次回测</span>
+                          <strong>{formatDateTime(strategy.lastBacktestAt)}</strong>
+                        </div>
+                        <div>
+                          <span>更新时间</span>
+                          <strong>{formatDateTime(strategy.updatedAt)}</strong>
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <h3 style={{ margin: 0, fontSize: 16, lineHeight: 1.5, fontWeight: 600 }}>{strategy.name}</h3>
-                      <div style={{ color: '#667085', fontSize: 12 }}>{strategy.currentVersionId || '暂无当前版本'}</div>
+
+                    <div className="ms-card-actions">
+                      <Button type="primary" onClick={() => handleRunBacktest(strategy.id)}>
+                        运行回测
+                      </Button>
+                      <Button
+                        type="default"
+                        disabled={!strategy.lastSuccessfulRunId}
+                        onClick={() => navigate(`/backtests/${encodeURIComponent(strategy.lastSuccessfulRunId)}/result`)}
+                      >
+                        回测结果
+                      </Button>
+                      <Button type="default" onClick={() => navigate(`/my-templates/new?strategyId=${encodeURIComponent(strategy.id)}`)}>
+                        发布为模板
+                      </Button>
                     </div>
-                  </div>
+                  </article>
+                ))}
+              </div>
 
-                  <p style={{
-                    margin: 0,
-                    color: '#666',
-                    fontSize: 14,
-                    lineHeight: 1.5,
-                    overflow: 'hidden',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 4,
-                    WebkitBoxOrient: 'vertical',
-                    minHeight: '6em'
-                  }}>{strategy.description || '暂无策略描述'}</p>
-                </div>
-
-                <div aria-label="回测指标" style={{ margin: '16px 0', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                  {[
-                    ['回测收益', formatPercent(strategy.lastTotalReturn)],
-                    ['最大回撤', formatPercent(strategy.lastMaxDrawdown)],
-                    ['年化收益', formatPercent(strategy.lastAnnualizedReturn)]
-                  ].map(([label, value]) => (
-                    <div style={{ textAlign: 'center' }} key={label}>
-                      <p style={{ margin: 0, color: '#667085', fontWeight: 'bold', fontSize: 18 }}>{value}</p>
-                      <span style={{ color: '#666', fontSize: 12 }}>{label}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 20 }}>
-                  <div style={{ textAlign: 'center' }}>
-                    <span style={{ color: '#666', fontSize: 12 }}>上次回测</span>
-                    <p style={{ margin: 0, fontWeight: '500', fontSize: 14 }}>{formatBacktestTime(strategy.lastBacktestAt)}</p>
-                  </div>
-                  <div style={{ textAlign: 'center' }}>
-                    <span style={{ color: '#666', fontSize: 12 }}>更新时间</span>
-                    <p style={{ margin: 0, fontWeight: '500', fontSize: 14 }}>{formatDate(strategy.updatedAt)}</p>
-                  </div>
-                  <div style={{ textAlign: 'center' }}>
-                    <span style={{ color: '#666', fontSize: 12, marginBottom: 4 }}>状态</span>
-                    <div><Tag color={statusColors[strategy.status] || 'default'}>{statusLabels[strategy.status] || '未知状态'}</Tag></div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 'auto', paddingTop: 16 }}>
-                  <Button type="primary" onClick={() => handleRunBacktest(strategy.id)}>
-                    运行回测
-                  </Button>
-                  <Button type="default" onClick={() => navigate(`/strategy/edit/${strategy.id}`)}>
-                    查看策略
-                  </Button>
-                  <Button type="default" icon={<FileAddOutlined />} onClick={() => navigate(`/my-templates/new?strategyId=${encodeURIComponent(strategy.id)}`)}>
-                    发布为模板
-                  </Button>
-                </div>
-              </Card>
-            </Col>
-          ))}
-        </Row>
+              <div className="ms-footer">
+                <span className="ms-count">共 {filteredStrategies.length} 个策略</span>
+                {filteredStrategies.length > PAGE_SIZE && (
+                  <Pagination
+                    current={page}
+                    pageSize={PAGE_SIZE}
+                    total={filteredStrategies.length}
+                    onChange={setPage}
+                    showSizeChanger={false}
+                    size="small"
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </>
       )}
     </div>
   );

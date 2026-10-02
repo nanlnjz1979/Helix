@@ -50,6 +50,18 @@ class BacktestPositionQueryServiceTest {
         assertThat(snapshot.capabilityMessage()).isEqualTo("当前回测未启用持仓输出");
     }
 
+    @Test
+    void returnsEmptyBookWhenSelectedDateHasNoHoldings() {
+        when(runs.findByIdForOwner("bt_1", "user-1")).thenReturn(Optional.of(run()));
+        when(positions.findSnapshot("bt_1", "user-1", LocalDate.of(2024, 1, 3))).thenReturn(Optional.empty());
+        when(positions.hasSnapshots("bt_1")).thenReturn(true);
+
+        BacktestPositionSnapshot snapshot = service.get("bt_1", "user-1", LocalDate.of(2024, 1, 3));
+
+        assertThat(snapshot.items()).isEmpty();
+        assertThat(snapshot.capabilityMessage()).isNull();
+    }
+
     private BacktestRunSnapshot run() {
         return new BacktestRunSnapshot("bt_1", "user-1", "sv_1", BacktestRunStatus.SUCCEEDED,
                 100, "result_persisted", "idem-123", java.util.Map.of(),

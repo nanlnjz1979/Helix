@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Select, Space, Tag, message } from 'antd';
+import { Alert, Button, DatePicker, Form, Input, InputNumber, Select, Space, message } from 'antd';
 import { ArrowLeftOutlined, CalculatorOutlined, PlayCircleOutlined, ReloadOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -8,6 +8,7 @@ import {
   typedDatasetClient,
   typedStrategyClient
 } from '../services/typedHelixApi';
+import './backtestCreate.css';
 
 const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
 const DEFAULT_END = dayjs().startOf('day');
@@ -277,121 +278,177 @@ export default function BacktestCreate() {
     }
   };
 
+  const availablePoints = quote?.pointsBalance?.availablePoints ?? quote?.availablePoints;
+  const heldPoints = quote?.pointsBalance?.heldPoints ?? quote?.heldPoints;
+  const pricingVersion = quote?.pricingPolicyVersion ?? quote?.policyVersion;
+
   return (
-    <div style={{ maxWidth: 980, margin: '0 auto' }}>
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Space>
-          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/my-strategies')}>返回策略</Button>
-          <Button icon={<UnorderedListOutlined />} onClick={() => navigate('/backtests')}>运行列表</Button>
-        </Space>
-        <Card title="创建回测任务" extra={<Tag color="blue">Java API</Tag>}>
-          {loadError && <Alert
+    <div className="bt-create">
+      <div className="bt-create-toolbar">
+        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/my-strategies')}>返回策略</Button>
+        <Button icon={<UnorderedListOutlined />} onClick={() => navigate('/backtests')}>运行列表</Button>
+      </div>
+
+      <header className="bt-create-heading">
+        <h1>创建回测任务</h1>
+        <p>选定策略版本与数据集，确认区间和资金后获取报价，再提交运行。</p>
+      </header>
+
+      <div className="bt-create-alerts">
+        {loadError && (
+          <Alert
             type="error"
             showIcon
             message="回测目录加载失败"
             description={loadError}
             action={<Button size="small" icon={<ReloadOutlined />} onClick={() => setCatalogRetryKey((value) => value + 1)}>重试目录</Button>}
-            style={{ marginBottom: 16 }}
-          />}
-          {datasetAccessError && <Alert
+          />
+        )}
+        {datasetAccessError && (
+          <Alert
             type="error"
             showIcon
             message="数据集权限不足"
             description={datasetAccessError}
             action={<Button size="small" icon={<ReloadOutlined />} onClick={() => setCatalogRetryKey((value) => value + 1)}>重试目录</Button>}
-            style={{ marginBottom: 16 }}
-          />}
-          {pointsError && <Alert type="error" showIcon message="积分不足" description={pointsError} style={{ marginBottom: 16 }} />}
-          {quoteError && <Alert type="error" showIcon message="积分报价失败" description={renderActionError(quoteError)} style={{ marginBottom: 16 }} />}
-          {submitError && <Alert type="error" showIcon message="回测提交失败" description={renderActionError(submitError)} style={{ marginBottom: 16 }} />}
-          {quote && <Alert type="info" showIcon message="服务端积分报价" description={<Space direction="vertical"><span>本次报价：<strong>{quote.quotedPoints ?? '--'}</strong> 积分</span><span>可用：{quote.pointsBalance?.availablePoints ?? quote.availablePoints ?? '--'}，冻结：{quote.pointsBalance?.heldPoints ?? quote.heldPoints ?? '--'}，规则版本：{quote.pricingPolicyVersion ?? quote.policyVersion ?? '--'}</span></Space>} style={{ marginBottom: 16 }} />}
-          {!loading && !loadError && runnableVersions.length === 0 && (
-            <Alert type="warning" showIcon message="暂无可运行的策略版本" description="请先创建或编辑一个策略版本，保存后即可发起回测。" style={{ marginBottom: 16 }} />
-          )}
-          {!loading && datasets.length === 0 && !datasetAccessError && !datasetLoadError && (
-            <Alert type="warning" showIcon message="暂无可用数据集版本" description="策略版本可以直接回测；当前缺少 ready 数据集。请先接入 stockdata 数据集目录并发布 ready 版本。" style={{ marginBottom: 16 }} />
-          )}
-          <Form
-            form={form}
-            layout="vertical"
-            disabled={loading}
-            initialValues={{ dateRange: [DEFAULT_START, DEFAULT_END], initialCapital: 100000, benchmark: '000300.SH' }}
-            onValuesChange={() => {
-              setQuote(null);
-              setPointsError('');
-              setQuoteError(null);
-              setSubmitError(null);
-            }}
-            onFinish={handleSubmit}
-          >
-            <Form.Item label="策略" name="strategyId" rules={[{ required: true, message: '请选择策略' }]}>
-              <Select placeholder="选择策略" onChange={handleStrategyChange} options={strategies.map((strategy) => ({ label: strategy.name, value: strategy.id }))} />
-            </Form.Item>
-            <Form.Item label="策略版本" name="strategyVersionId" rules={[{ required: true, message: '请选择策略版本' }]}>
-              <Select
-                placeholder="选择版本"
-                disabled={Boolean(selectedStrategyId && selectedStrategyVersions.length === 0)}
-                options={(selectedStrategyId ? versionsByStrategy[selectedStrategyId] || [] : runnableVersions)
-                  .map((version) => ({
-                    label: `v${version.versionNo} · ${version.status === 'draft' ? '草稿' : '已发布'} · ${version.codeHash}`,
-                    value: version.id
-                  }))}
-              />
-            </Form.Item>
-            <Form.Item label="数据集" name="datasetId" rules={[{ required: true, message: '请选择数据集' }]}>
-              <Select disabled={!datasets.length} placeholder="选择 ready 数据集" onChange={(id) => {
-                setSelectedDatasetId(id || null);
-                const item = datasets.find((dataset) => dataset.id === id);
-                setSelectedDatasetVersion(item?.version || null);
-                form.setFieldValue('datasetVersion', item?.version);
-                form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
-              }} options={[...new Map(datasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: `${dataset.id} · ${dataset.adjustmentMode}`, value: dataset.id }))} />
-            </Form.Item>
-            <Form.Item label="数据集版本" name="datasetVersion" rules={[{ required: true, message: '请选择数据集版本' }]}> 
-              <Select disabled={!datasets.length} placeholder="选择版本" onChange={(version) => {
-                setSelectedDatasetVersion(version || null);
-                const item = datasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
-                form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
-              }} options={datasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: `${dataset.version} · ${dataset.coverageStart} 至 ${dataset.coverageEnd}`, value: dataset.version }))} />
-            </Form.Item>
-            <Form.Item label="回测区间" name="dateRange" rules={[{ required: true, message: '请选择回测区间' }]}> 
-              <DatePicker.RangePicker
-                style={{ width: '100%' }}
-                disabledDate={(current) => {
-                  if (!current || !selectedDataset) return false;
-                  const start = dayjs(selectedDataset.coverageStart);
-                  const end = dayjs(selectedDataset.coverageEnd);
-                  return current.isBefore(start, 'day') || current.isAfter(end, 'day');
-                }}
-              />
-            </Form.Item>
-            <Form.Item label="策略入口" name="strategyEntryPoint" initialValue="qwesdk_callback_v1">
-              <Select options={[
-                { label: 'QWeSDK callback（initialize / handle_data）', value: 'qwesdk_callback_v1' },
-                { label: 'QWeSDK script（main(runtime)）', value: 'qwesdk_script_v1' }
-              ]} />
-            </Form.Item>
-            <Form.Item label="初始资金" name="initialCapital" rules={[{ required: true, message: '请输入初始资金' }]}>
-              <InputNumber min={1} precision={2} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item label="基准" name="benchmark" rules={[{ required: true, message: '请输入基准' }]}> 
-              <Input placeholder="例如 000300.SH" />
-            </Form.Item>
-            <Form.Item label="策略参数" name="parameters">
-              <Input.TextArea rows={3} placeholder="JSON 对象，例如 {&quot;window&quot;: 20}" onChange={(event) => {
+          />
+        )}
+        {pointsError && <Alert type="error" showIcon message="积分不足" description={pointsError} />}
+        {quoteError && <Alert type="error" showIcon message="积分报价失败" description={renderActionError(quoteError)} />}
+        {submitError && <Alert type="error" showIcon message="回测提交失败" description={renderActionError(submitError)} />}
+        {!loading && !loadError && runnableVersions.length === 0 && (
+          <Alert type="warning" showIcon message="暂无可运行的策略版本" description="请先创建或编辑一个策略版本，保存后即可发起回测。" />
+        )}
+        {!loading && datasets.length === 0 && !datasetAccessError && !datasetLoadError && (
+          <Alert type="warning" showIcon message="暂无可用数据集版本" description="策略版本可以直接回测；当前缺少 ready 数据集。请先接入 stockdata 数据集目录并发布 ready 版本。" />
+        )}
+      </div>
+
+      <div className="bt-create-sheet">
+        <Form
+          form={form}
+          layout="vertical"
+          disabled={loading}
+          initialValues={{ dateRange: [DEFAULT_START, DEFAULT_END], initialCapital: 100000, benchmark: '000300.SH' }}
+          onValuesChange={() => {
+            setQuote(null);
+            setPointsError('');
+            setQuoteError(null);
+            setSubmitError(null);
+          }}
+          onFinish={handleSubmit}
+        >
+          <section className="bt-create-section">
+            <h2>策略与数据</h2>
+            <div className="bt-create-grid">
+              <Form.Item label="策略" name="strategyId" rules={[{ required: true, message: '请选择策略' }]}>
+                <Select placeholder="选择策略" onChange={handleStrategyChange} options={strategies.map((strategy) => ({ label: strategy.name, value: strategy.id }))} />
+              </Form.Item>
+              <Form.Item label="策略版本" name="strategyVersionId" rules={[{ required: true, message: '请选择策略版本' }]}>
+                <Select
+                  placeholder="选择版本"
+                  disabled={Boolean(selectedStrategyId && selectedStrategyVersions.length === 0)}
+                  options={(selectedStrategyId ? versionsByStrategy[selectedStrategyId] || [] : runnableVersions)
+                    .map((version) => ({
+                      label: `v${version.versionNo} · ${version.status === 'draft' ? '草稿' : '已发布'} · ${version.codeHash}`,
+                      value: version.id
+                    }))}
+                />
+              </Form.Item>
+              <Form.Item label="数据集" name="datasetId" rules={[{ required: true, message: '请选择数据集' }]}>
+                <Select disabled={!datasets.length} placeholder="选择 ready 数据集" onChange={(id) => {
+                  setSelectedDatasetId(id || null);
+                  const item = datasets.find((dataset) => dataset.id === id);
+                  setSelectedDatasetVersion(item?.version || null);
+                  form.setFieldValue('datasetVersion', item?.version);
+                  form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
+                }} options={[...new Map(datasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: `${dataset.id} · ${dataset.adjustmentMode}`, value: dataset.id }))} />
+              </Form.Item>
+              <Form.Item label="数据集版本" name="datasetVersion" rules={[{ required: true, message: '请选择数据集版本' }]}>
+                <Select disabled={!datasets.length} placeholder="选择版本" onChange={(version) => {
+                  setSelectedDatasetVersion(version || null);
+                  const item = datasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
+                  form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
+                }} options={datasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: `${dataset.version} · ${dataset.coverageStart} 至 ${dataset.coverageEnd}`, value: dataset.version }))} />
+              </Form.Item>
+            </div>
+            {selectedDataset?.coverageStart && selectedDataset?.coverageEnd && (
+              <div className="bt-create-coverage">
+                <span>数据覆盖 <b>{selectedDataset.coverageStart}</b> 至 <b>{selectedDataset.coverageEnd}</b></span>
+                <span>复权 <b>{selectedDataset.adjustmentMode || '--'}</b></span>
+              </div>
+            )}
+          </section>
+
+          <section className="bt-create-section">
+            <h2>运行参数</h2>
+            <div className="bt-create-grid">
+              <Form.Item className="bt-span-2" label="回测区间" name="dateRange" rules={[{ required: true, message: '请选择回测区间' }]}>
+                <DatePicker.RangePicker
+                  style={{ width: '100%' }}
+                  disabledDate={(current) => {
+                    if (!current || !selectedDataset) return false;
+                    const start = dayjs(selectedDataset.coverageStart);
+                    const end = dayjs(selectedDataset.coverageEnd);
+                    return current.isBefore(start, 'day') || current.isAfter(end, 'day');
+                  }}
+                />
+              </Form.Item>
+              <Form.Item label="初始资金" name="initialCapital" rules={[{ required: true, message: '请输入初始资金' }]}>
+                <InputNumber min={1} precision={2} style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item label="基准" name="benchmark" rules={[{ required: true, message: '请输入基准' }]}>
+                <Input placeholder="例如 000300.SH" />
+              </Form.Item>
+              <Form.Item className="bt-span-2" label="策略入口" name="strategyEntryPoint" initialValue="qwesdk_callback_v1">
+                <Select options={[
+                  { label: 'QWeSDK callback（initialize / handle_data）', value: 'qwesdk_callback_v1' },
+                  { label: 'QWeSDK script（main(runtime)）', value: 'qwesdk_script_v1' }
+                ]} />
+              </Form.Item>
+            </div>
+          </section>
+
+          <section className="bt-create-section">
+            <h2>策略参数</h2>
+            <p className="bt-create-hint">可选。填写 JSON 对象，例如 {'{"window": 20}'}。</p>
+            <Form.Item name="parameters" className="bt-span-2">
+              <Input.TextArea rows={3} placeholder='{"window": 20}' onChange={(event) => {
                 try { form.setFieldValue('parameters', JSON.parse(event.target.value || '{}')); } catch { /* wait for valid JSON */ }
               }} />
             </Form.Item>
-            <Space>
+          </section>
+
+          <div className="bt-create-actions">
+            <div className={`bt-create-quote${quote ? '' : ' empty'}`}>
+              <span className="bt-create-quote-label">服务端积分报价</span>
+              {quote ? (
+                <>
+                  <span className="bt-create-quote-value">{quote.quotedPoints ?? '--'} 积分</span>
+                  <span className="bt-create-quote-meta">
+                    可用 {availablePoints ?? '--'} · 冻结 {heldPoints ?? '--'}
+                    {pricingVersion ? ` · 规则 ${pricingVersion}` : ''}
+                  </span>
+                </>
+              ) : (
+                <span className="bt-create-quote-value">补全表单后先获取报价</span>
+              )}
+            </div>
+            <div className="bt-create-buttons">
               <Button icon={<CalculatorOutlined />} loading={submitting} disabled={!canSubmit} onClick={handleQuote}>获取积分报价</Button>
               <Button type="primary" htmlType="submit" icon={<PlayCircleOutlined />} loading={submitting} disabled={!canSubmit}>提交回测</Button>
-            </Space>
-          </Form>
-          {submittedRun && (
-            <Alert type="success" showIcon style={{ marginTop: 20 }} message="回测任务已创建" description={<Space direction="vertical"><span>任务 ID：<code>{submittedRun.runId}</code>，状态：{submittedRun.status}。</span><Button onClick={() => navigate(`/backtests/${encodeURIComponent(submittedRun.runId)}`)}>查看运行详情</Button></Space>} />
-          )}
-        </Card>
-      </Space>
+            </div>
+          </div>
+        </Form>
+      </div>
+
+      {submittedRun && (
+        <div className="bt-create-done">
+          <strong>回测任务已创建</strong>
+          <p>任务 ID：<code>{submittedRun.runId}</code>，状态：{submittedRun.status}。</p>
+          <Button onClick={() => navigate(`/backtests/${encodeURIComponent(submittedRun.runId)}`)}>查看运行详情</Button>
+        </div>
+      )}
     </div>
   );
 }

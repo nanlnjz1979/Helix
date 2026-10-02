@@ -11,7 +11,6 @@ import com.fasterxml.jackson.databind.node.TextNode;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ArrayList;
@@ -28,8 +27,8 @@ final class BacktestResultChecksum {
             canonical.put("celeryTaskId", result.celeryTaskId());
             canonical.put("schemaVersion", result.schemaVersion());
             canonical.put("status", result.status());
-            // Keep the checksum payload identical to the cross-language gateway contract.
-            canonical.put("generatedAt", result.generatedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+            // Instant keeps ISO-8601 fractional seconds in 0/3/6/9 digit groups, matching Python.
+            canonical.put("generatedAt", result.generatedAt().toInstant().toString());
             canonical.put("summary", result.summary());
             canonical.put("series", result.series());
             canonical.put("warnings", result.warnings());
@@ -61,6 +60,10 @@ final class BacktestResultChecksum {
             return TextNode.valueOf(node.bigIntegerValue().toString());
         }
         if (node.isFloatingPointNumber()) {
+            // Collapse signed zero so "-0.0" matches Python and BigDecimal plain form.
+            if (node.doubleValue() == 0.0) {
+                return TextNode.valueOf("0.0");
+            }
             String rendered = node.decimalValue().stripTrailingZeros().toPlainString();
             if (!rendered.contains(".")) rendered += ".0";
             return TextNode.valueOf(rendered);

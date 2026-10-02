@@ -39,10 +39,11 @@ public class BacktestDetailController {
                                         @RequestParam(required = false) String cursor,
                                         @RequestParam(required = false) Integer pageSize,
                                         @RequestParam(required = false) String symbol,
-                                        @RequestParam(required = false) String side) {
+                                        @RequestParam(required = false) String side,
+                                        @RequestParam(required = false) LocalDate date) {
         String ownerId = resolveOwner(headerOwner);
         permissions.requirePermission(ownerId, "BACKTEST_READ");
-        return trades.list(runId, ownerId, cursor, pageSize, symbol, side);
+        return trades.list(runId, ownerId, cursor, pageSize, symbol, side, date);
     }
 
     @GetMapping("/{runId}/positions")

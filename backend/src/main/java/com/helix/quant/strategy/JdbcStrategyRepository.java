@@ -25,13 +25,16 @@ public class JdbcStrategyRepository implements StrategyRepository {
 
     @Override
     public StrategyPage findByOwner(String ownerId, int pageSize) {
+        // Keep the card metrics and result link tied to the same persisted successful run.
         List<StrategySummary> rows = jdbc.query(
                 "SELECT s.id, s.name, s.description, s.status, s.current_version_id, s.strategy_type, s.updated_at, "
-                        + "latest.last_total_return, latest.last_max_drawdown, latest.last_annualized_return, latest.last_backtest_at "
+                        + "latest.last_total_return, latest.last_max_drawdown, latest.last_annualized_return, "
+                        + "latest.last_successful_run_id, latest.last_backtest_at "
                         + "FROM strategies s LEFT JOIN LATERAL ("
                         + "SELECT (res.summary_json ->> 'totalReturn')::double precision AS last_total_return, "
                         + "(res.summary_json ->> 'maxDrawdown')::double precision AS last_max_drawdown, "
                         + "(res.summary_json ->> 'annualizedReturn')::double precision AS last_annualized_return, "
+                        + "r.run_id AS last_successful_run_id, "
                         + "r.created_at AS last_backtest_at "
                         + "FROM backtest_runs r "
                         + "JOIN strategy_versions v ON v.id = r.strategy_version_id "
@@ -48,6 +51,7 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         nullableDouble(rs, "last_total_return"),
                         nullableDouble(rs, "last_max_drawdown"),
                         nullableDouble(rs, "last_annualized_return"),
+                        rs.getString("last_successful_run_id"),
                         rs.getObject("last_backtest_at", OffsetDateTime.class)),
                 ownerId, pageSize);
         return new StrategyPage(rows, new PageInfo(null, false, pageSize, rows.size()));

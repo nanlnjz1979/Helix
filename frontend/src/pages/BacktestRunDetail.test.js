@@ -185,13 +185,19 @@ test('shows stored backtest metrics on the run detail page', async () => {
   typedBacktestClient.getResult.mockResolvedValue({
     runId: 'bt_1',
     status: 'succeeded',
-    summary: { totalPnl: 1000, totalReturn: 0.01, maxDrawdown: 0.02, tradeCount: 3 }
+    summary: { totalPnl: 1000, totalReturn: 0.01, annualizedReturn: 0.02, maxDrawdown: -0.02, sharpeRatio: 1.2, benchmarkReturn: 0.005, excessReturn: 0.005, tradeCount: 3 }
   });
 
   renderPage();
 
   expect(await screen.findByText('总收益')).toBeInTheDocument();
   expect(screen.getByText('1000')).toBeInTheDocument();
+  expect(screen.getByText('1.00%')).toBeInTheDocument();
+  expect(screen.getByText('年化收益')).toBeInTheDocument();
+  expect(screen.getByText('2.00%')).toBeInTheDocument();
+  expect(screen.getByText('-2.00%')).toBeInTheDocument();
+  expect(screen.getByText('夏普比率')).toBeInTheDocument();
+  expect(screen.getByText('1.20')).toBeInTheDocument();
   expect(screen.getByText('3')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '查看结果' })).toBeInTheDocument();
 });

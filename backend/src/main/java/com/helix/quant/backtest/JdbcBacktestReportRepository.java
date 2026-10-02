@@ -33,4 +33,12 @@ public class JdbcBacktestReportRepository implements BacktestReportRepository {
             return findByRunId(report.runId()).orElseThrow(() -> duplicate);
         }
     }
+
+    @Override
+    public BacktestReport update(BacktestReport report) {
+        jdbc.update("UPDATE backtest_reports SET format = ?, status = ?, content = ?, sha256 = ?, error_message = ?, generated_at = ? WHERE report_id = ?",
+                report.format(), report.status().name(), report.content(), report.sha256(), report.errorMessage(),
+                report.generatedAt(), report.reportId());
+        return report;
+    }
 }

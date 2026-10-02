@@ -33,28 +33,31 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     public BacktestRunPage findPage(String ownerId, String status, String cursor, int pageSize) {
         Cursor decoded = cursor == null ? null : Cursor.decode(cursor);
         StringBuilder sql = new StringBuilder(
-                "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
-                        + "idempotency_key, request_json, created_at, quoted_points, held_points, "
-                        + "pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code "
-                        + "FROM backtest_runs WHERE owner_id = ?");
+                "SELECT r.run_id, r.owner_id, r.strategy_version_id, r.status, r.progress, r.current_stage, "
+                        + "r.idempotency_key, r.request_json, r.created_at, r.quoted_points, r.held_points, "
+                        + "r.pricing_policy_version, r.quote_expires_at, r.parent_run_id, r.retry_no, r.error_code, "
+                        + "s.name AS catalog_strategy_name "
+                        + "FROM backtest_runs r "
+                        + "LEFT JOIN strategy_versions sv ON sv.id = r.strategy_version_id "
+                        + "LEFT JOIN strategies s ON s.id = sv.strategy_id AND s.owner_id = r.owner_id "
+                        + "WHERE r.owner_id = ?");
         List<Object> args = new ArrayList<>(List.of(ownerId));
         if (status != null) {
-            sql.append(" AND status = ?");
+            sql.append(" AND r.status = ?");
             args.add(status);
         }
         if (decoded != null) {
-            sql.append(" AND (created_at, run_id) < (?, ?)");
+            sql.append(" AND (r.created_at, r.run_id) < (?, ?)");
             args.add(decoded.createdAt());
             args.add(decoded.runId());
         }
-        sql.append(" ORDER BY created_at DESC, run_id DESC LIMIT ?");
+        sql.append(" ORDER BY r.created_at DESC, r.run_id DESC LIMIT ?");
         args.add(pageSize + 1);
 
-        List<BacktestRunSnapshot> rows = jdbc.query(sql.toString(), this::mapOne, args.toArray());
+        List<BacktestRunResponse> rows = jdbc.query(sql.toString(), this::mapListItem, args.toArray());
         boolean hasNext = rows.size() > pageSize;
-        List<BacktestRunSnapshot> selected = hasNext ? rows.subList(0, pageSize) : rows;
-        List<BacktestRunResponse> items = selected.stream().map(BacktestRunResponse::from).toList();
-        String nextCursor = hasNext ? Cursor.encode(selected.get(selected.size() - 1)) : null;
+        List<BacktestRunResponse> items = hasNext ? rows.subList(0, pageSize) : rows;
+        String nextCursor = hasNext ? Cursor.encode(items.get(items.size() - 1)) : null;
         return new BacktestRunPage(items, new PageInfo(nextCursor, hasNext, pageSize, items.size()));
     }
 
@@ -166,6 +169,10 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
 
     private record RunCorrelation(String status, String gatewayRequestId, String celeryTaskId) { }
 
+    private BacktestRunResponse mapListItem(ResultSet rs, int rowNum) throws SQLException {
+        return BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"));
+    }
+
     private BacktestRunSnapshot mapOne(ResultSet rs, int rowNum) throws SQLException {
         return new BacktestRunSnapshot(
                 rs.getString("run_id"), rs.getString("owner_id"), rs.getString("strategy_version_id"),
@@ -194,7 +201,7 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     }
 
     private record Cursor(OffsetDateTime createdAt, String runId) {
-        static String encode(BacktestRunSnapshot item) {
+        static String encode(BacktestRunResponse item) {
             String value = item.createdAt() + "|" + item.runId();
             return Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(value.getBytes(StandardCharsets.UTF_8));

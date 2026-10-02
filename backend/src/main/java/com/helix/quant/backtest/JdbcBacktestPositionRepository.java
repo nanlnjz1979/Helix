@@ -44,6 +44,15 @@ public class JdbcBacktestPositionRepository implements BacktestPositionRepositor
     }
 
     @Override
+    public boolean hasSnapshots(String runId) {
+        Boolean exists = jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM backtest_position_snapshots WHERE run_id = ?)",
+                Boolean.class,
+                runId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
     public void replaceForRun(String runId, String ownerId, List<BacktestPositionDetail> items) {
         jdbc.update("DELETE FROM backtest_position_snapshots WHERE run_id = ? "
                 + "AND EXISTS (SELECT 1 FROM backtest_runs WHERE run_id = ? AND owner_id = ?)",

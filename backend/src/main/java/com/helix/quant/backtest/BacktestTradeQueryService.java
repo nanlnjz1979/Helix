@@ -3,6 +3,8 @@ package com.helix.quant.backtest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+
 @Service
 public class BacktestTradeQueryService {
     private static final int DEFAULT_PAGE_SIZE = 50;
@@ -18,7 +20,7 @@ public class BacktestTradeQueryService {
 
     @Transactional(readOnly = true)
     public BacktestTradePage list(String runId, String ownerId, String cursor, Integer pageSize,
-                                  String symbol, String side) {
+                                  String symbol, String side, LocalDate date) {
         if (runId == null || runId.isBlank() || ownerId == null || ownerId.isBlank()) {
             throw new BacktestValidationException("回测标识或认证主体缺失");
         }
@@ -34,7 +36,7 @@ public class BacktestTradeQueryService {
         }
         runs.findByIdForOwner(runId, ownerId)
                 .orElseThrow(() -> new BacktestNotFoundException(runId));
-        return trades.findPage(runId, ownerId, cursor, resolvedPageSize, blankToNull(symbol), blankToNull(side));
+        return trades.findPage(runId, ownerId, cursor, resolvedPageSize, blankToNull(symbol), blankToNull(side), date);
     }
 
     private String blankToNull(String value) {

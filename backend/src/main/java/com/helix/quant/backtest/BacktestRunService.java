@@ -201,6 +201,9 @@ public class BacktestRunService {
 
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("strategyVersionId", request.strategyVersionId());
+        if (strategyVersion != null && strategyVersion.strategyName() != null) {
+            snapshot.put("strategyName", strategyVersion.strategyName());
+        }
         snapshot.put("parameters", copyParameters(request.parameters()));
         snapshot.put("symbols", normalizeSymbols(request.symbols()));
         Map<String, Object> dataset = new LinkedHashMap<>();

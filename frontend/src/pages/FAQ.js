@@ -1,5 +1,7 @@
 import { Collapse } from 'antd';
+import { Link } from 'react-router-dom';
 import './FAQ.css';
+import './help/indicatorGuide.css';
 
 const { Panel } = Collapse;
 
@@ -107,6 +109,10 @@ const FAQ = () => {
   return (
     <div className="faq-container">
       <h1 className="faq-title">常见问题</h1>
+      <div className="faq-guide">
+        <Link to="/faq/indicators">指标函数说明</Link>
+        <p>查 RSI、MACD、均线和 K 线形态怎么写进策略表达式，包括参数默认值和结果怎么读。</p>
+      </div>
       
       <div className="faq-section">
         <h2 className="faq-section-title">账户相关</h2>

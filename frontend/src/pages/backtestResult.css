@@ -1,0 +1,80 @@
+.result-page{width:100%;max-width:none;container-type:inline-size;display:flex;flex-direction:column;gap:20px;color:#1A2332}
+.result-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.result-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px 28px;margin:0;padding:0 0 14px;border-bottom:1px solid #D5DCE6}
+.result-title-group{min-width:0}
+.result-heading h1{margin:0;font-size:24px;font-weight:650;line-height:1.25;text-wrap:balance;overflow-wrap:anywhere}
+.result-run{margin:0;color:#5C6B7A;font-size:13px;font-variant-numeric:tabular-nums}
+.result-sheet .result-num{font-variant-numeric:tabular-nums}
+.result-sheet .result-ledger.ant-table-wrapper .ant-table-thead > tr > th,
+.result-sheet .result-ledger.ant-table-wrapper .ant-table-tbody > tr > td{padding:5px 8px;line-height:20px}
+.result-sheet .result-trades.ant-table-wrapper .ant-table-thead > tr > th,
+.result-sheet .result-trades.ant-table-wrapper .ant-table-tbody > tr > td{padding-inline:6px}
+.result-trade-time{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.result-trade-direction{display:inline-flex;align-items:center;font-size:12px;line-height:1}
+.result-trade-direction.buy{color:#C7362F}
+.result-trade-direction.sell{color:#1F7A4D}
+.result-trade-cashflow.buy{color:#C7362F}
+.result-trade-cashflow.sell{color:#1F7A4D}
+.result-sheet .result-num.up{color:#C7362F}
+.result-sheet .result-num.down{color:#1F7A4D}
+.result-range{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:6px 0 0;color:#5C6B7A;font-size:13px;line-height:1.45}
+.result-facts{display:flex;align-items:stretch;gap:0;margin:0;padding:0;font-size:12px;font-variant-numeric:tabular-nums}
+.result-facts>div{display:flex;min-width:112px;flex-direction:column;justify-content:center;gap:5px;margin-left:18px;padding-left:18px;border-left:1px solid #D5DCE6}
+.result-facts>div:first-child{margin-left:0;padding-left:0;border-left:0}
+.result-facts dt{color:#5C6B7A;font-size:12px;line-height:1.3}
+.result-facts dd{margin:0;color:#1A2332;font-size:16px;font-weight:650;line-height:1.3;white-space:nowrap}
+.result-facts dd.up{color:#C7362F}
+.result-facts dd.down{color:#1F7A4D}
+.result-analysis-layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
+.result-analysis-layout.no-charts{grid-template-columns:minmax(0,1fr)}
+.result-chart-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.result-stage,.result-sheet{background:#fff;border:1px solid #D5DCE6}
+.result-stage{padding:8px 12px 12px}
+.result-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0;padding:0}
+.result-figure{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#fff;border:1px solid #D5DCE6;padding:16px 12px}
+.result-figure-value{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;color:#1A2332}
+.result-figure.up .result-figure-value{color:#C7362F}
+.result-figure.down .result-figure-value{color:#1F7A4D}
+.result-figure-label{display:block;margin-top:4px;color:#5C6B7A;font-size:12px}
+.result-tip-label{cursor:help;border-bottom:1px dotted #5C6B7A}
+.result-tip-label:focus-visible{outline:2px solid #1A2332;outline-offset:2px}
+.result-tip{display:block;max-width:min(340px,calc(100vw - 32px));line-height:1.55;text-align:left}
+.result-sheet{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:4px 12px 16px}
+.result-sheet .ant-tabs{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
+.result-sheet .ant-tabs-content-holder{display:flex;flex:1;min-height:0;overflow-y:auto}
+.result-sheet .ant-tabs-content{flex:1}
+.result-sheet .ant-tabs-tabpane-active{height:100%;min-height:0}
+.result-tab-content{height:100%;min-height:0}
+.result-tab-content>.ant-space-item:last-child{display:flex;flex:1;flex-direction:column;min-height:0}
+.result-tab-content .ant-table-wrapper{display:flex;flex:1;flex-direction:column;min-height:0;max-width:100%}
+.result-tab-content .ant-spin-nested-loading,.result-tab-content .ant-spin-container,.result-tab-content .ant-table,.result-tab-content .ant-table-container{display:flex;flex:1;flex-direction:column;min-height:0}
+.result-tab-content .ant-table-content{flex:1;min-height:0;overflow-y:auto}
+.result-fold{background:#fff;border:1px solid #D5DCE6}
+.result-fold summary{cursor:pointer;padding:14px 16px;font-size:14px;color:#1A2332}
+.result-fold summary:focus-visible{outline:2px solid #1A2332;outline-offset:-2px}
+.result-fold-body{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.result-more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 32px;padding:4px 16px 16px}
+.result-metric-group h2{margin:0 0 4px;font-size:13px;font-weight:600;color:#5C6B7A}
+.result-metric-group dl{margin:0}
+.result-metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px;padding:7px 0;border-top:1px solid #D5DCE6}
+.result-metric-group dt{margin:0;color:#1A2332;font-size:13px}
+.result-metric-group dd{margin:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:#1A2332}
+.result-metric-group dd.up{color:#C7362F}
+.result-metric-group dd.down{color:#1F7A4D}
+.result-fold .ant-card{border-color:#D5DCE6;border-radius:0;box-shadow:none}
+@container (max-width:920px){
+  .result-analysis-layout{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:720px){
+  .result-heading{grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
+  .result-facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+  .result-facts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;margin:0;padding:7px 0;border-top:1px solid #D5DCE6;border-left:0}
+  .result-facts>div:first-child{padding-top:0;border-top:0}
+  .result-facts dd{font-size:14px}
+  .result-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .result-more{grid-template-columns:1fr}
+  .result-toolbar{align-items:flex-start;flex-direction:column}
+}
+@media (prefers-reduced-motion: reduce){
+  .result-page{scroll-behavior:auto}
+}

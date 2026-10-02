@@ -123,6 +123,7 @@ class BacktestCatalogValidationTest {
 
         assertThat(response.requestSnapshot())
                 .containsEntry("strategyCodeHash", "sha256:code")
+                .containsEntry("strategyName", "动量策略")
                 .containsEntry("strategyVersionNo", 3);
         assertThat(response.requestSnapshot()).extractingByKey("datasetManifestHash")
                 .isEqualTo(manifestHash());
@@ -289,9 +290,10 @@ class BacktestCatalogValidationTest {
     }
 
     private static StrategyVersionRecord strategyVersion() {
-        return new StrategyVersionRecord("sv-1", "strategy-1", 3, "sha256:code", "published",
+        return new StrategyVersionRecord("sv-1", "strategy-1", "user-1", 3, "sha256:code", "published",
                 Map.of("type", "object", "required", new Object[]{"shortWindow"},
-                        "properties", Map.of("shortWindow", Map.of("type", "integer", "minimum", 2))));
+                        "properties", Map.of("shortWindow", Map.of("type", "integer", "minimum", 2))),
+                null, null, "动量策略");
     }
 
     private static DatasetVersionRecord readyDataset() {

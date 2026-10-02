@@ -62,6 +62,18 @@ function errorMessage(error) {
   return error?.response?.data?.message || error?.message || '运行详情加载失败';
 }
 
+function percentOrDash(value) {
+  return value === null || value === undefined || Number.isNaN(Number(value))
+    ? '--'
+    : `${(Number(value) * 100).toFixed(2)}%`;
+}
+
+function numberOrDash(value) {
+  return value === null || value === undefined || Number.isNaN(Number(value))
+    ? '--'
+    : Number(value).toFixed(2);
+}
+
 function formatTime(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -332,8 +344,12 @@ export default function BacktestRunDetail() {
         <Card title="回测结果">
           <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }}>
             <Descriptions.Item label="总收益">{storedResult.summary.totalPnl ?? '--'}</Descriptions.Item>
-            <Descriptions.Item label="收益率">{storedResult.summary.totalReturn ?? '--'}</Descriptions.Item>
-            <Descriptions.Item label="最大回撤">{storedResult.summary.maxDrawdown ?? '--'}</Descriptions.Item>
+            <Descriptions.Item label="收益率">{percentOrDash(storedResult.summary.totalReturn)}</Descriptions.Item>
+            <Descriptions.Item label="年化收益">{percentOrDash(storedResult.summary.annualizedReturn)}</Descriptions.Item>
+            <Descriptions.Item label="最大回撤">{percentOrDash(storedResult.summary.maxDrawdown)}</Descriptions.Item>
+            <Descriptions.Item label="夏普比率">{numberOrDash(storedResult.summary.sharpeRatio)}</Descriptions.Item>
+            <Descriptions.Item label="基准收益">{percentOrDash(storedResult.summary.benchmarkReturn)}</Descriptions.Item>
+            <Descriptions.Item label="超额收益">{percentOrDash(storedResult.summary.excessReturn)}</Descriptions.Item>
             <Descriptions.Item label="交易次数">{storedResult.summary.tradeCount ?? '--'}</Descriptions.Item>
           </Descriptions>
         </Card>

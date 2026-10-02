@@ -3,16 +3,28 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import BacktestResultSummary from './BacktestResultSummary';
+import BacktestResultSummary, { formatReturnCandleTooltip, formatReturnPercent, formatTradeDate } from './BacktestResultSummary';
 import { typedBacktestClient } from '../services/typedHelixApi';
 
-jest.mock('echarts-for-react', () => function MockChart() {
-  return <div data-testid="result-chart" />;
+jest.mock('echarts-for-react', () => function MockChart({ onEvents, option, style }) {
+  const dates = option?.xAxis?.data || [];
+  const isReturnCandle = option?.series?.some(({ type }) => type === 'candlestick');
+  return (
+    <div data-testid="result-chart" data-chart-height={style?.height} style={style}>
+      {isReturnCandle && <span data-testid="return-candle-axis-label">{option.yAxis.axisLabel.formatter(0.05)}</span>}
+      {typeof onEvents?.click === 'function' && dates.map((date) => (
+        <button key={date} type="button" onClick={() => onEvents.click({ name: date })}>
+          {`K线 ${date}`}
+        </button>
+      ))}
+    </div>
+  );
 });
 
 jest.mock('../services/typedHelixApi', () => ({
   typedBacktestClient: {
     getResult: jest.fn(),
+    getRun: jest.fn(),
     getBilling: jest.fn(),
     getUsage: jest.fn(),
     getTrades: jest.fn(),
@@ -23,6 +35,10 @@ jest.mock('../services/typedHelixApi', () => ({
     downloadArtifact: jest.fn()
   }
 }));
+
+beforeEach(() => {
+  typedBacktestClient.getRun.mockReset().mockResolvedValue({ requestSnapshot: {} });
+});
 
 function renderPage() {
   return render(
@@ -111,7 +127,11 @@ test('shows summary metrics, warnings, runtime and curve data for a succeeded re
       endValue: 1125000,
       totalPnl: 125000,
       totalReturn: 0.125,
-      annualizedReturn: null,
+      annualizedReturn: 0.118,
+      benchmarkReturn: 0.092,
+      alpha: 0.03,
+      beta: 0.8,
+      sharpeRatio: 1.23,
       maxDrawdown: -0.081,
       tradeCount: 86,
       annualizationDays: 252
@@ -132,8 +152,22 @@ test('shows summary metrics, warnings, runtime and curve data for a succeeded re
   renderPage();
 
   expect(await screen.findByText('1,125,000.00')).toBeInTheDocument();
-  expect(screen.getByText('回测结果')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '回测结果' })).toBeInTheDocument();
   expect(screen.getByText('12.50%')).toBeInTheDocument();
+  expect(screen.getByText('年化收益')).toBeInTheDocument();
+  expect(screen.getByText('11.80%')).toBeInTheDocument();
+  expect(screen.getByText('区间基准')).toBeInTheDocument();
+  expect(screen.getByText('9.20%')).toBeInTheDocument();
+  expect(screen.getByText('年化 Alpha')).toBeInTheDocument();
+  expect(screen.getByText('3.00%')).toBeInTheDocument();
+  expect(screen.getByText('Beta').closest('.result-figure').textContent).toContain('0.80');
+  expect(screen.getByText('夏普比率').closest('.result-figure').textContent).toContain('1.23');
+  await userEvent.hover(screen.getByText('夏普比率'));
+  expect(await screen.findByText('衡量策略取得的收益相对于净值起伏是否划算。通常越高越好；较低或为负，说明历史收益对所承担的波动补偿有限。它不能单独代表策略优劣。')).toBeInTheDocument();
+  await userEvent.unhover(screen.getByText('夏普比率'));
+  await userEvent.click(screen.getByText('更多指标'));
+  await userEvent.hover(screen.getByText('历史 VaR'));
+  expect(await screen.findByText('用来感受历史较差行情下的单日损失量级。数值越负，表示这类不利情形下的损失越大；它不是最大可能亏损，实际损失可能更大。')).toBeInTheDocument();
   expect(screen.getAllByText('--').length).toBeGreaterThan(0);
   expect(screen.getByText('交易样本较少')).toBeInTheDocument();
   expect(screen.getByText('QWeSDK 1.0.3')).toBeInTheDocument();
@@ -143,13 +177,72 @@ test('shows summary metrics, warnings, runtime and curve data for a succeeded re
   expect(screen.getByText('资源用量')).toBeInTheDocument();
 });
 
+test('shows the backtested strategy name as the result page title', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1',
+    strategyVersionId: 'sv_old',
+    requestSnapshot: {
+      strategyName: '均线趋势策略',
+      strategyVersionNo: 3,
+      dateRange: { start: '2024-01-02', end: '2024-01-03' }
+    }
+  });
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'succeeded',
+    summary: { endValue: 130049.74, totalPnl: 30049.74, tradeCount: 1396 },
+    series: {
+      equityCurve: [
+        { date: '2024-01-02', normalizedValue: 1 },
+        { date: '2024-01-03', normalizedValue: 1.3 }
+      ],
+      benchmarkCurve: []
+    },
+    warnings: [],
+    runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ runId: 'bt_1', status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+
+  renderPage();
+
+  expect(await screen.findByRole('heading', { name: '均线趋势策略' })).toBeInTheDocument();
+  expect(screen.getByText('回测结果').parentElement).toHaveTextContent('回测结果·2024-01-02 → 2024-01-03');
+  expect(screen.getByText('结束资产').parentElement).toHaveTextContent('130,049.74');
+  expect(screen.getByText('总收益').parentElement).toHaveTextContent('30,049.74');
+  expect(screen.getByText('交易次数').parentElement).toHaveTextContent('1,396');
+});
+
+test('trade time keeps the calendar date and drops the clock', () => {
+  expect(formatTradeDate('2026-08-13T09:30:00+08:00')).toBe('2026-08-13');
+  expect(formatTradeDate('2026-08-13')).toBe('2026-08-13');
+  expect(formatTradeDate(null)).toBe('--');
+});
+
+test('return candle tooltip skips the category index inserted by the chart', () => {
+  const text = formatReturnCandleTooltip([{
+    name: '2024-01-03',
+    data: [1, 0.012, 0.03, 0.005, 0.04]
+  }]);
+
+  expect(text).toBe('2024-01-03<br/>开 1.2%<br/>收 3%<br/>低 0.5%<br/>高 4%');
+});
+
+test('return percentages omit insignificant trailing zeros and keep meaningful precision', () => {
+  expect(formatReturnPercent(0.05)).toBe('5%');
+  expect(formatReturnPercent(0.1)).toBe('10%');
+  expect(formatReturnPercent(0.052)).toBe('5.2%');
+  expect(formatReturnPercent(0.0005)).toBe('0.05%');
+  expect(formatReturnPercent(-0.00001)).toBe('0%');
+});
+
 test('draws return candles from the succeeded result series', async () => {
   typedBacktestClient.getResult.mockResolvedValue({
     runId: 'bt_1',
     status: 'succeeded',
     summary: { totalReturn: 0.012, tradeCount: 1 },
     series: {
-      equityCurve: [],
+      equityCurve: [{ date: '2024-01-02', normalizedValue: 1, marketValue: 1 }],
       benchmarkCurve: [],
       returnCandles: [{ date: '2024-01-02', open: 0, high: 0.012, low: 0, close: 0.012 }]
     },
@@ -161,8 +254,129 @@ test('draws return candles from the succeeded result series', async () => {
 
   renderPage();
 
-  expect(await screen.findByText('收益K线')).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: '累计收益走势' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: '收益K线' })).not.toBeInTheDocument();
   expect(screen.getByTestId('return-candle-chart')).toBeInTheDocument();
+  expect(screen.getByTestId('return-candle-axis-label')).toHaveTextContent('5%');
+  const returnChart = screen.getByTestId('return-candle-chart').querySelector('[data-chart-height]');
+  const netValueRegion = screen.getByRole('region', { name: '净值曲线' });
+  const netValueChart = netValueRegion.querySelector('[data-chart-height]');
+  const analysisLayout = screen.getByTestId('result-analysis-layout');
+  const chartStack = screen.getByTestId('result-chart-stack');
+  const detailsPanel = screen.getByTestId('result-details-panel');
+  expect(returnChart).toHaveAttribute('data-chart-height', '320');
+  expect(netValueChart).toHaveAttribute('data-chart-height', '320');
+  expect(returnChart.compareDocumentPosition(netValueRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(analysisLayout).toContainElement(chartStack);
+  expect(analysisLayout).toContainElement(detailsPanel);
+  expect(chartStack.compareDocumentPosition(detailsPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('clicking a return candle lists that day of trades', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'succeeded',
+    summary: { tradeCount: 2 },
+    series: {
+      equityCurve: [],
+      benchmarkCurve: [],
+      returnCandles: [
+        { date: '2024-01-02', open: 0, high: 0.01, low: 0, close: 0.01 },
+        { date: '2024-01-03', open: 0.01, high: 0.02, low: 0, close: 0.02 }
+      ]
+    },
+    warnings: [],
+    runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ runId: 'bt_1', status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getPositions.mockResolvedValue({
+    date: '2024-01-03',
+    items: [{ symbol: '601398.SH', name: '工商银行', quantity: 300, marketValue: 1500, costBasis: 1400 }],
+    capabilityMessage: null
+  });
+  typedBacktestClient.getTrades.mockImplementation((_runId, query) => Promise.resolve(query?.date === '2024-01-03'
+    ? {
+      items: [{ tradeId: 'tr_day', executedAt: '2024-01-03T14:55:00+08:00', symbol: '600000.SH', side: 'buy', quantity: 200, price: 8.1 }],
+      nextCursor: null,
+      hasNext: false
+    }
+    : {
+      items: [{ tradeId: 'tr_other', executedAt: '2024-01-02T09:31:00+08:00', symbol: '000001.SZ', side: 'sell', quantity: 100, price: 10 }],
+      nextCursor: null,
+      hasNext: false
+    }));
+
+  renderPage();
+
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'K线 2024-01-03' }));
+
+  expect(await screen.findByText('600000.SH')).toBeInTheDocument();
+  expect(screen.getByText('成交日期：2024-01-03')).toBeInTheDocument();
+  expect(screen.getByText('2024-01-03')).toBeInTheDocument();
+  expect(screen.queryByText('2024-01-03T14:55:00+08:00')).not.toBeInTheDocument();
+  expect(screen.queryByText('000001.SZ')).not.toBeInTheDocument();
+  expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
+    'bt_1',
+    expect.objectContaining({ date: '2024-01-03', pageSize: 10 }),
+    undefined
+  );
+  await waitFor(() => expect(typedBacktestClient.getPositions).toHaveBeenCalledWith('bt_1', '2024-01-03', undefined));
+
+  await userEvent.click(screen.getByRole('tab', { name: '交易明细' }));
+  await userEvent.click(screen.getByRole('tab', { name: '持仓快照' }));
+  expect(await screen.findByText('工商银行')).toBeInTheDocument();
+  expect(screen.getByLabelText('持仓日期')).toHaveValue('2024-01-03');
+
+  await userEvent.click(screen.getByRole('tab', { name: '交易明细' }));
+  await userEvent.click(screen.getByRole('button', { name: '查看全部' }));
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+  await waitFor(() => expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
+    'bt_1',
+    expect.objectContaining({ date: undefined, pageSize: 10 }),
+    undefined
+  ));
+});
+
+test('clicking a return candle keeps the positions tab active and loads that day snapshot', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'succeeded',
+    summary: {},
+    series: {
+      equityCurve: [],
+      benchmarkCurve: [],
+      returnCandles: [{ date: '2024-01-03', open: 0, high: 0.02, low: 0, close: 0.02 }]
+    },
+    warnings: [],
+    runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ runId: 'bt_1', status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockResolvedValue({ items: [], nextCursor: null, hasNext: false });
+  typedBacktestClient.getPositions.mockImplementation((_runId, date) => Promise.resolve({
+    date: date || '2024-01-02',
+    items: [{
+      symbol: '601398.SH',
+      name: date === '2024-01-03' ? '所选日期持仓' : '最新持仓',
+      quantity: 300,
+      marketValue: 1500,
+      costBasis: 1400
+    }],
+    capabilityMessage: null
+  }));
+
+  renderPage();
+
+  await userEvent.click(await screen.findByRole('tab', { name: '持仓快照' }));
+  expect(await screen.findByText('最新持仓')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'K线 2024-01-03' }));
+
+  expect(screen.getByRole('tab', { name: '持仓快照' })).toHaveAttribute('aria-selected', 'true');
+  await waitFor(() => expect(screen.getByLabelText('持仓日期')).toHaveValue('2024-01-03'));
+  expect(await screen.findByText('所选日期持仓')).toBeInTheDocument();
+  expect(typedBacktestClient.getPositions).toHaveBeenLastCalledWith('bt_1', '2024-01-03', undefined);
 });
 
 test('shows artifact metadata and downloads an available artifact through the typed client', async () => {
@@ -267,22 +481,41 @@ test('loads paged trades and dated positions from result detail tabs', async () 
   typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
   typedBacktestClient.getUsage.mockResolvedValue({});
   typedBacktestClient.getTrades.mockResolvedValue({
-    items: [{ tradeId: 'tr_1', executedAt: '2026-08-13T09:30:00+08:00', symbol: '000001.SZ', side: 'buy', quantity: 100, price: 10.25 }],
-    nextCursor: null,
-    hasNext: false
+    items: [
+      { tradeId: 'tr_1', executedAt: '2026-08-13T09:30:00+08:00', symbol: '000001.SZ', side: 'buy', quantity: 100, price: 10.25 },
+      { tradeId: 'tr_2', executedAt: '2026-08-13T10:00:00+08:00', symbol: '000002.SZ', side: 'sell', quantity: 100, price: 11.2 }
+    ],
+    nextCursor: 'cursor-2',
+    hasNext: true
   });
   typedBacktestClient.getPositions.mockResolvedValue({
     date: '2026-08-13',
-    items: [{ symbol: '000001.SZ', name: '平安银行', quantity: 100, marketValue: 1050 }],
+    items: [{ symbol: '000001.SZ', name: '平安银行', quantity: 100, marketValue: 1050.55, costBasis: 987.44 }],
     capabilityMessage: null
   });
 
   renderPage();
 
   expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
-  expect(typedBacktestClient.getTrades).toHaveBeenCalled();
+  expect(screen.getAllByText('2026-08-13')).toHaveLength(2);
+  expect(screen.queryByText('2026-08-13T09:30:00+08:00')).not.toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: '方向' })).not.toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '买入' })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '卖出' })).toBeInTheDocument();
+  expect(screen.getByText('第 1 页，本页 2 条')).toBeInTheDocument();
+  expect(typedBacktestClient.getTrades).toHaveBeenCalledWith('bt_1', expect.objectContaining({ pageSize: 10 }), undefined);
+  await userEvent.click(screen.getByTitle('2'));
+  await waitFor(() => expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
+    'bt_1',
+    expect.objectContaining({ cursor: 'cursor-2', pageSize: 10 }),
+    undefined
+  ));
   screen.getByRole('tab', { name: '持仓快照' }).click();
   expect(await screen.findByText('平安银行')).toBeInTheDocument();
+  expect(screen.getByText('1,051')).toBeInTheDocument();
+  expect(screen.getByText('987')).toBeInTheDocument();
+  expect(screen.queryByText('1,050.55')).not.toBeInTheDocument();
+  expect(screen.queryByText('987.44')).not.toBeInTheDocument();
   expect(typedBacktestClient.getPositions).toHaveBeenCalledWith('bt_1', undefined, undefined);
 });
 

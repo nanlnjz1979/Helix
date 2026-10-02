@@ -24,6 +24,7 @@ class JdbcBacktestCatalogRepositoryTest {
         when(row.getString("id")).thenReturn("sv-draft");
         when(row.getString("strategy_id")).thenReturn("strategy-1");
         when(row.getString("strategy_owner_id")).thenReturn("user-1");
+        when(row.getString("strategy_name")).thenReturn("均线突破策略");
         when(row.getInt("version_no")).thenReturn(3);
         when(row.getString("code_hash")).thenReturn("sha256:code");
         when(row.getString("status")).thenReturn("draft");
@@ -40,7 +41,8 @@ class JdbcBacktestCatalogRepositoryTest {
                 .findStrategyVersion("sv-draft").orElseThrow();
 
         assertThat(result.ownerId()).isEqualTo("user-1");
-        verify(jdbc).query(ArgumentMatchers.contains("JOIN strategies"),
+        assertThat(result.strategyName()).isEqualTo("均线突破策略");
+        verify(jdbc).query(ArgumentMatchers.contains("s.name AS strategy_name"),
                 ArgumentMatchers.<RowMapper<StrategyVersionRecord>>any(), eq("sv-draft"));
     }
 

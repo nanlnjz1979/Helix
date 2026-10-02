@@ -20,6 +20,7 @@ import Profile from './pages/Profile';
 import SecurityCenter from './pages/SecurityCenter';
 import Entitlements from './pages/Entitlements';
 import FAQ from './pages/FAQ';
+import IndicatorGuide from './pages/help/IndicatorGuide';
 // 导入管理员页面组件
 import AdminDashboard from './pages/AdminDashboard';
 import AdminUsers from './pages/AdminUsers';
@@ -503,6 +504,13 @@ function App() {
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
               <FAQ />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/faq/indicators" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <IndicatorGuide />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

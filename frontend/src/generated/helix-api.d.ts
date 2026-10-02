@@ -616,6 +616,8 @@ export interface components {
       lastTotalReturn?: number | null;
       lastMaxDrawdown?: number | null;
       lastAnnualizedReturn?: number | null;
+      /** @description 最近一次已成功且已持久化结果的回测任务 ID */
+      lastSuccessfulRunId?: string | null;
       /** Format: date-time */
       lastBacktestAt?: string | null;
     };
@@ -803,6 +805,7 @@ export interface components {
     CreateBacktestRequest: {
       strategyVersionId: string;
       parameters: Record<string, never>;
+      /** @description 可省略。省略时由策略中的 STOCK_POOL 或 select_stocks() 决定股票范围。 */
       symbols?: string[];
       dataset: {
         id: string;
@@ -884,6 +887,28 @@ export interface components {
       errorCode?: string | null;
       parentRunId?: string | null;
       retryNo?: number;
+      /** @description Frozen request snapshot name, or the current catalog name when the snapshot has none. */
+      strategyName?: string | null;
+      /** @description Immutable run metadata used to identify and compare the backtest. */
+      requestSnapshot?: {
+        strategyName?: string;
+        strategyVersionId?: string;
+        strategyVersionNo?: number;
+        dateRange?: {
+          /** Format: date */
+          start?: string;
+          /** Format: date */
+          end?: string;
+          [key: string]: unknown;
+        };
+        dataset?: {
+          id?: string;
+          version?: string;
+          adjustmentMode?: string;
+          [key: string]: unknown;
+        };
+        [key: string]: unknown;
+      };
     };
     BacktestEvent: {
       eventId: string;
@@ -1711,6 +1736,18 @@ export interface external {
       turnover?: number | null;
       annualizationDays: number;
       riskFreeRate?: number | null;
+      omegaRatio?: number | null;
+      downsideRisk?: number | null;
+      tailRatio?: number | null;
+      historicalVaR?: number | null;
+      historicalCvar?: number | null;
+      returnStability?: number | null;
+      alpha?: number | null;
+      beta?: number | null;
+      excessSharpe?: number | null;
+      upCapture?: number | null;
+      downCapture?: number | null;
+      upDownCapture?: number | null;
     };
     series: {
       equityCurve: external["schemas/backtest-result-v1.schema.json"]["$defs"]["equityPoint"][];
@@ -3050,6 +3087,8 @@ export interface operations {
         pageSize?: components["parameters"]["PageSize"];
         symbol?: string;
         side?: "buy" | "sell";
+        /** @description 按成交日筛选，使用 Asia/Shanghai 自然日 */
+        date?: string;
       };
       path: {
         runId: components["parameters"]["RunId"];

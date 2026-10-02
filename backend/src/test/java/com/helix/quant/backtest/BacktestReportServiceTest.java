@@ -1,6 +1,5 @@
 package com.helix.quant.backtest;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +25,7 @@ class BacktestReportServiceTest {
         reports = mock(BacktestReportRepository.class);
         runs = mock(BacktestRunRepository.class);
         results = mock(BacktestResultRepository.class);
-        service = new BacktestReportService(reports, runs, results, new ObjectMapper().findAndRegisterModules());
+        service = new BacktestReportService(reports, runs, results);
     }
 
     @Test
@@ -40,21 +39,27 @@ class BacktestReportServiceTest {
 
         assertThat(report.status()).isEqualTo(BacktestReportStatus.READY);
         assertThat(report.format()).isEqualTo("html");
-        assertThat(report.content()).contains("回测报告", "12.00%");
+        assertThat(report.content()).contains("回测报告", "收益率", "12.00%");
+        assertThat(report.content()).doesNotContain("totalReturn");
         assertThat(report.sha256()).startsWith("sha256:");
         verify(reports).insert(any(BacktestReport.class));
     }
 
     @Test
-    void returnsExistingReadyReportWithoutRegenerating() {
+    void rewritesAnExistingReportInTheCurrentFormat() {
         BacktestReport existing = new BacktestReport("rp_1", "bt_1", "usr_1", "html",
                 BacktestReportStatus.READY, "<html>saved</html>", "sha256:x", null,
                 OffsetDateTime.now(ZoneOffset.UTC));
         when(runs.findByIdForOwner("bt_1", "usr_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
+        when(results.findByRunId("bt_1")).thenReturn(Optional.of(result("succeeded")));
         when(reports.findByRunId("bt_1")).thenReturn(Optional.of(existing));
+        when(reports.update(any(BacktestReport.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(service.generate("bt_1", "usr_1")).isEqualTo(existing);
-        verifyNoInteractions(results);
+        BacktestReport report = service.generate("bt_1", "usr_1");
+
+        assertThat(report.reportId()).isEqualTo("rp_1");
+        assertThat(report.content()).contains("收益率", "12.00%");
+        verify(reports).update(any(BacktestReport.class));
         verify(reports, never()).insert(any());
     }
 

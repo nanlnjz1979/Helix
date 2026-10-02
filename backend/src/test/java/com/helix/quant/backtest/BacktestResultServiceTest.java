@@ -193,6 +193,15 @@ class BacktestResultServiceTest {
     }
 
     @Test
+    void checksumCollapsesSignedZeroAcrossServices() {
+        BacktestResult negativeZero = result(Map.of("downCapture", -0.0));
+        BacktestResult positiveZero = result(Map.of("downCapture", 0.0));
+
+        assertThat(BacktestResultChecksum.sha256(mapper, negativeZero))
+                .isEqualTo(BacktestResultChecksum.sha256(mapper, positiveZero));
+    }
+
+    @Test
     void returnsResultOnlyForOwningRun() {
         when(runs.findByIdForOwner("bt_1", "usr_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
         BacktestResult stored = result(Map.of("totalReturn", 0.12));

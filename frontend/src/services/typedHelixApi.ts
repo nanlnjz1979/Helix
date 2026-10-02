@@ -267,6 +267,7 @@ export type TradeQuery = {
   pageSize?: number;
   symbol?: string;
   side?: 'buy' | 'sell';
+  date?: string;
 };
 export type BacktestListQuery = {
   status?: string;
