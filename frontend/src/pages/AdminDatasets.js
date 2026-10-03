@@ -109,6 +109,7 @@ export default function AdminDatasets() {
         manifestJson,
         coverageStart,
         coverageEnd,
+        latestCompleteTradingDate: coverageEnd,
         pointInTimeSupport: false
       });
       setRegisterOpen(false);

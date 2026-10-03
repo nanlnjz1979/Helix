@@ -3,6 +3,7 @@ import { Alert, Button, Card, Progress, Space, Tag, Typography } from 'antd';
 import { Link } from 'react-router-dom';
 import { ReloadOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { typedBacktestClient } from '../services/typedHelixApi';
+import './backtestRunList.css';
 
 const { Title, Text } = Typography;
 const PAGE_SIZE = 25;
@@ -31,10 +32,41 @@ function errorMessage(error) {
   return error?.response?.data?.message || error?.message || '回测运行加载失败';
 }
 
+const ACTIVE_STATUSES = new Set(['created', 'submitting', 'queued', 'running', 'persisting', 'cancelling']);
+
 function formatCreatedAt(value) {
   if (!value) return '--';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString('zh-CN');
+}
+
+function formatPercent(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '--';
+  return `${(Number(value) * 100).toFixed(2)}%`;
+}
+
+function signedTone(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '';
+  const number = Number(value);
+  if (number > 0) return 'up';
+  if (number < 0) return 'down';
+  return '';
+}
+
+function strategyTitle(run) {
+  const snapshot = run?.requestSnapshot || {};
+  const version = snapshot.strategyVersionNo ? `v${snapshot.strategyVersionNo}` : '';
+  const frozen = typeof snapshot.strategyName === 'string' ? snapshot.strategyName.trim() : '';
+  if (frozen) return version ? `${frozen} · ${version}` : frozen;
+  const catalog = typeof run?.strategyName === 'string' ? run.strategyName.trim() : '';
+  if (catalog) return version ? `${catalog}（当前目录） · ${version}` : `${catalog}（当前目录）`;
+  const versionId = run?.strategyVersionId || snapshot.strategyVersionId;
+  return versionId ? `策略名称未保存 · ${versionId}` : '策略名称未保存';
+}
+
+function dateRangeLabel(run) {
+  const range = run?.requestSnapshot?.dateRange || {};
+  return range.start && range.end ? `${range.start} 至 ${range.end}` : '日期区间未知';
 }
 
 export default function BacktestRunList() {
@@ -127,25 +159,37 @@ export default function BacktestRunList() {
           {page.items.map((run) => {
             const runStatus = String(run.status || '').toLowerCase();
             const statusLabel = STATUS_LABELS[runStatus] || run.status || '未知';
+            const succeeded = runStatus === 'succeeded';
+            const runPath = encodeURIComponent(run.runId);
             return (
-              <Card key={run.runId} size="small">
-                <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                  <Space style={{ width: '100%', justifyContent: 'space-between' }} wrap>
-                    <Space>
-                      <Text strong>{run.runId}</Text>
-                      <Tag aria-label={`状态 ${statusLabel}`} color={STATUS_COLORS[runStatus] || 'processing'}>{statusLabel}</Tag>
-                    </Space>
-                    <Link to={`/backtests/${encodeURIComponent(run.runId)}`} aria-label={`查看详情 ${run.runId}`}>
+              <Card key={run.runId} size="small" className="run-list-card">
+                <div className="run-list-head">
+                  <div className="run-list-title">
+                    <Text strong>{strategyTitle(run)}</Text>
+                    <Tag aria-label={`状态 ${statusLabel}`} color={STATUS_COLORS[runStatus] || 'processing'}>{statusLabel}</Tag>
+                  </div>
+                  <Space size={12} wrap>
+                    {succeeded && <Link to={`/backtests/${runPath}/result`}>回测结果</Link>}
+                    {succeeded && <Link to={`/backtest-comparison?left=${runPath}`}>加入比较</Link>}
+                    <Link to={`/backtests/${runPath}`} aria-label={`查看详情 ${run.runId}`}>
                       查看详情 <RightOutlined />
                     </Link>
                   </Space>
-                  <Space wrap>
-                    <Text type="secondary">策略版本：{run.strategyVersionId || '--'}</Text>
-                    <Text type="secondary">创建时间：{formatCreatedAt(run.createdAt)}</Text>
-                    <Text type="secondary">进度：{Number(run.progress || 0)}%</Text>
-                  </Space>
-                  <Progress percent={Math.max(0, Math.min(100, Number(run.progress || 0)))} showInfo={false} status={runStatus === 'failed' ? 'exception' : runStatus === 'succeeded' ? 'success' : 'active'} />
-                </Space>
+                </div>
+                <Text type="secondary">{dateRangeLabel(run)} · {formatCreatedAt(run.createdAt)}</Text>
+                <div className="run-list-metrics" aria-label="回测指标">
+                  <span>回测收益 <b className={signedTone(run.totalReturn)}>{formatPercent(run.totalReturn)}</b></span>
+                  <span>最大回撤 <b className={signedTone(run.maxDrawdown)}>{formatPercent(run.maxDrawdown)}</b></span>
+                </div>
+                <code className="run-list-id">{run.runId}</code>
+                {ACTIVE_STATUSES.has(runStatus) && (
+                  <Progress
+                    percent={Math.max(0, Math.min(100, Number(run.progress || 0)))}
+                    showInfo={false}
+                    status={runStatus === 'failed' ? 'exception' : 'active'}
+                    aria-label={`进度 ${Number(run.progress || 0)}%`}
+                  />
+                )}
               </Card>
             );
           })}

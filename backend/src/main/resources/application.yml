@@ -70,6 +70,12 @@ helix:
       request-timeout-ms: ${HELIX_EXECUTION_GATEWAY_TIMEOUT_MS:5000}
       ops-timeout-ms: ${HELIX_EXECUTION_GATEWAY_OPS_TIMEOUT_MS:1000}
       signing-secret: ${HELIX_EXECUTION_GATEWAY_SIGNING_SECRET:${HELIX_INTERNAL_SIGNING_SECRET:change-me-in-local-only-internal-secret}}
+  simulator:
+    scheduler:
+      # 定时扫描 RUNNING 会话并自动推进一天；默认关闭，运维确认后再开启。
+      enabled: ${HELIX_SIMULATOR_SCHEDULER_ENABLED:false}
+      poll-ms: ${HELIX_SIMULATOR_SCHEDULER_POLL_MS:60000}
+      batch-size: ${HELIX_SIMULATOR_SCHEDULER_BATCH_SIZE:20}
   backtest:
     submission-recovery:
       # 历史回测提交失败恢复开关，默认关闭；只在运维确认后临时开启并在执行后关闭。

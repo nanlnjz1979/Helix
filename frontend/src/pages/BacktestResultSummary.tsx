@@ -214,6 +214,58 @@ function candleClickDate(params: { name?: unknown; value?: unknown }): string {
   return typeof candidate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : '';
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function textValue(value: unknown): string {
+  return typeof value === 'string' && value.trim() ? value.trim() : '';
+}
+
+export function riskLines(snapshot: Record<string, unknown> | null | undefined): string[] {
+  if (!snapshot) return ['未能读取本次冻结的风控规则。'];
+  const risk = isRecord(snapshot.riskRuleSet) ? snapshot.riskRuleSet : null;
+  const version = textValue(risk?.versionId) || textValue(snapshot.riskRuleSetVersionId);
+  const body = isRecord(risk?.snapshot) ? risk.snapshot : null;
+  const bodyEntries = body
+    ? Object.entries(body).filter(([, value]) => value !== null && value !== undefined && value !== '')
+    : [];
+  const events = Array.isArray(risk?.events) ? risk.events : [];
+  const lines: string[] = [];
+  if (!version && bodyEntries.length === 0) {
+    lines.push('本次回测没有冻结风控规则。');
+  } else if (version && bodyEntries.length === 0) {
+    lines.push(`规则版本：${version}`);
+    lines.push('本次只保存了规则版本，没有规则正文。');
+  } else {
+    if (version) lines.push(`规则版本：${version}`);
+    bodyEntries.forEach(([key, value]) => {
+      lines.push(`${key}：${typeof value === 'object' ? JSON.stringify(value) : String(value)}`);
+    });
+  }
+  if (events.length === 0) {
+    lines.push('本次没有记录到风控拦截。');
+  } else {
+    events.forEach((event) => {
+      if (typeof event === 'string' && event.trim()) lines.push(event.trim());
+      else if (isRecord(event) && textValue(event.message)) lines.push(textValue(event.message));
+    });
+  }
+  return lines;
+}
+
+function downloadTextFile(filename: string, content: string, type: string) {
+  const blob = new Blob([content], { type });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 function resultErrorMessage(error: unknown): string {
   if (error && typeof error === 'object') {
     const responseData = 'response' in error
@@ -236,6 +288,7 @@ export default function BacktestResultSummary() {
   const navigate = useNavigate();
   const [result, setResult] = useState<ResultView | null>(null);
   const [strategyName, setStrategyName] = useState('');
+  const [requestSnapshot, setRequestSnapshot] = useState<Record<string, unknown> | null | undefined>(undefined);
   const [billing, setBilling] = useState<BillingState | null>(null);
   const [usage, setUsage] = useState<UsageState | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTabKey>('trades');
@@ -298,15 +351,21 @@ export default function BacktestResultSummary() {
     runRequestSequence.current = requestId;
     const requestRunId = runId;
     setStrategyName('');
+    setRequestSnapshot(undefined);
     if (!runId) return;
     try {
       const run = await typedBacktestClient.getRun(runId, currentDevelopmentUserId());
-      const name = run.requestSnapshot?.strategyName;
+      const snapshot = run.requestSnapshot;
+      const name = snapshot?.strategyName;
       if (requestId === runRequestSequence.current && activeRunIdRef.current === requestRunId) {
         setStrategyName(typeof name === 'string' ? name.trim() : '');
+        setRequestSnapshot(snapshot && typeof snapshot === 'object' ? snapshot : {});
       }
     } catch {
-      if (requestId === runRequestSequence.current && activeRunIdRef.current === requestRunId) setStrategyName('');
+      if (requestId === runRequestSequence.current && activeRunIdRef.current === requestRunId) {
+        setStrategyName('');
+        setRequestSnapshot(null);
+      }
     }
   }, [runId]);
 
@@ -685,7 +744,11 @@ export default function BacktestResultSummary() {
     <div className="result-page">
       <div className="result-toolbar">
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(`/backtests/${encodeURIComponent(runId || '')}`)}>返回运行详情</Button>
-        <Button type="primary" onClick={generateReport} loading={reportLoading}>生成报告</Button>
+        <Space wrap>
+          <Button onClick={() => navigate(`/sim?sourceBacktestRunId=${encodeURIComponent(runId || '')}`)}>进入模拟交易</Button>
+          <Button onClick={() => downloadTextFile(`${runId || 'backtest'}-结果.json`, JSON.stringify(result, null, 2), 'application/json')}>下载结果 JSON</Button>
+          <Button type="primary" onClick={generateReport} loading={reportLoading}>生成报告</Button>
+        </Space>
       </div>
       <header className="result-heading">
         <div className="result-title-group">
@@ -711,7 +774,17 @@ export default function BacktestResultSummary() {
         </dl>
       </header>
       {reportError && <Alert type="error" showIcon message="报告生成失败" description={reportError} action={<Button onClick={generateReport}>重试</Button>} />}
-      {report?.status === 'READY' && <Card title="报告预览"><Alert type="success" showIcon message="报告已生成" description={`报告校验和：${report.sha256 || '--'}`} /><iframe title="报告预览" srcDoc={report.content || ''} sandbox="" style={{ width: '100%', minHeight: 480, border: '1px solid #D5DCE6', marginTop: 16 }} /></Card>}
+      {report?.status === 'READY' && (
+        <Card
+          title="报告预览"
+          extra={report.content
+            ? <Button icon={<DownloadOutlined />} onClick={() => downloadTextFile(`${runId || 'backtest'}-回测报告.html`, report.content || '', 'text/html;charset=utf-8')}>下载 HTML</Button>
+            : null}
+        >
+          <Alert type="success" showIcon message="报告已生成" description={`报告校验和：${report.sha256 || '--'}`} />
+          <iframe title="报告预览" srcDoc={report.content || ''} sandbox="" style={{ width: '100%', minHeight: 480, border: '1px solid #D5DCE6', marginTop: 16 }} />
+        </Card>
+      )}
       <div className={`result-analysis-layout${hasResultCharts ? '' : ' no-charts'}`} data-testid="result-analysis-layout">
         {hasResultCharts && (
           <div className="result-chart-stack" data-testid="result-chart-stack">
@@ -773,6 +846,14 @@ export default function BacktestResultSummary() {
           ))}
         </div>
       </details>
+      <Card title="本次风控">
+        {requestSnapshot === undefined && <Text type="secondary">正在读取本次风控</Text>}
+        {requestSnapshot !== undefined && (
+          <Space direction="vertical" size={4}>
+            {riskLines(requestSnapshot).map((line) => <Text key={line}>{line}</Text>)}
+          </Space>
+        )}
+      </Card>
       <details className="result-fold">
         <summary>运行记录{warningRows.length > 0 ? ` · ${warningRows.length} 条告警` : ''}</summary>
         <div className="result-fold-body">
@@ -780,7 +861,7 @@ export default function BacktestResultSummary() {
       <Card title="结果产物">
         {artifactError && <Alert type="error" showIcon message="产物下载失败" description={artifactError} />}
         {artifactRows.length === 0 ? (
-          <Text type="secondary">暂无可用产物</Text>
+          <Text type="secondary">大文件产物未启用。结果和报告仍可在本页下载。</Text>
         ) : (
           <Table
             rowKey="name"

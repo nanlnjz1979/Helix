@@ -214,6 +214,9 @@ public class BacktestRunService {
                 ? request.dataset().adjustmentMode()
                 : normalizeAdjustmentMode(request.dataset().adjustmentMode());
         dataset.put("adjustmentMode", adjustmentMode);
+        if (datasetVersion != null && datasetVersion.displayName() != null && !datasetVersion.displayName().isBlank()) {
+            dataset.put("displayName", datasetVersion.displayName().trim());
+        }
         snapshot.put("dataset", dataset);
         Map<String, Object> dateRange = new LinkedHashMap<>();
         dateRange.put("start", request.dateRange().start());
@@ -402,9 +405,13 @@ public class BacktestRunService {
 
     @Transactional(readOnly = true)
     public BacktestRunResponse get(String runId, String ownerId) {
-        return repository.findByIdForOwner(runId, ownerId)
-                .map(BacktestRunResponse::from)
+        BacktestRunSnapshot snapshot = repository.findByIdForOwner(runId, ownerId)
                 .orElseThrow(() -> new BacktestNotFoundException(runId));
+        BacktestRunResponse response = BacktestRunResponse.from(snapshot);
+        if (snapshot.status() == BacktestRunStatus.QUEUED || snapshot.status() == BacktestRunStatus.SUBMITTING) {
+            return response.withQueuedAhead(repository.countQueuedAhead(snapshot.createdAt(), snapshot.runId()));
+        }
+        return response;
     }
 
     private String normalizeStatus(String status) {

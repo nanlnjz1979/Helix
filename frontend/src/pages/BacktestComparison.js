@@ -14,7 +14,7 @@ import {
 } from 'antd';
 import { ArrowLeftOutlined, ReloadOutlined, SwapOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { typedBacktestClient } from '../services/typedHelixApi';
 
 const { Title, Text } = Typography;
@@ -64,10 +64,21 @@ function runDateRange(run) {
   return range.start && range.end ? `${range.start} 至 ${range.end}` : '日期区间未知';
 }
 
+const ADJUSTMENT_LABELS = { none: '不复权', qfq: '前复权', hfq: '后复权' };
+
+function adjustmentLabel(mode) {
+  if (typeof mode !== 'string' || !mode.trim()) return '';
+  return ADJUSTMENT_LABELS[mode] || mode.trim();
+}
+
 function runDataset(run) {
   const dataset = snapshotOf(run).dataset || {};
-  if (!dataset.id && !dataset.version) return '数据集未知';
-  return [dataset.id, dataset.version && `v${dataset.version}`].filter(Boolean).join(' ');
+  const frozen = typeof dataset.displayName === 'string' ? dataset.displayName.trim() : '';
+  const catalog = typeof run?.datasetDisplayName === 'string' ? run.datasetDisplayName.trim() : '';
+  const name = frozen || (catalog ? `${catalog}（当前目录）` : dataset.id);
+  const version = dataset.version ? `版本 ${dataset.version}` : '';
+  const parts = [name, adjustmentLabel(dataset.adjustmentMode), version].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '数据集未知';
 }
 
 function strategyIdentity(run) {
@@ -195,6 +206,7 @@ function curveOption(series, title, valueFormatter, axisName, sideLabels) {
 
 export default function BacktestComparison() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [leftRunId, setLeftRunId] = useState('');
   const [rightRunId, setRightRunId] = useState('');
   const [runs, setRuns] = useState([]);
@@ -241,6 +253,12 @@ export default function BacktestComparison() {
   useEffect(() => {
     loadRuns();
   }, [loadRuns]);
+
+  useEffect(() => {
+    const requested = searchParams.get('left');
+    if (!requested || leftRunId) return;
+    if (runs.some((run) => run.runId === requested)) setLeftRunId(requested);
+  }, [leftRunId, runs, searchParams]);
 
   const leftRun = runs.find((run) => run.runId === leftRunId);
   const rightRun = runs.find((run) => run.runId === rightRunId);

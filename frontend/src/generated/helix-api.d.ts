@@ -117,6 +117,44 @@ export interface paths {
   "/api/v1/simulator/accounts": {
     get: operations["listSimulatorAccounts"];
   };
+  "/api/v1/simulator/sessions": {
+    get: operations["listSimulatorSessions"];
+    post: operations["createSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}": {
+    get: operations["getSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/start": {
+    post: operations["startSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/pause": {
+    post: operations["pauseSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/stop": {
+    post: operations["stopSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/advances": {
+    get: operations["listSimulatorAdvances"];
+    post: operations["createSimulatorAdvance"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/advances:catchUp": {
+    post: operations["catchUpSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/advances/{advanceId}": {
+    get: operations["getSimulatorAdvance"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/positions": {
+    get: operations["listSimulatorPositions"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/trades": {
+    get: operations["listSimulatorTrades"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/equity-curve": {
+    get: operations["getSimulatorEquityCurve"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/risk-events": {
+    get: operations["listSimulatorRiskEvents"];
+  };
   "/api/v1/strategies": {
     get: operations["listStrategies"];
     post: operations["createStrategy"];
@@ -215,6 +253,13 @@ export interface paths {
      * @description 内部接口；结果仅允许 schema 1.0，payload checksum 校验通过后幂等持久化。
      */
     post: operations["acceptInternalBacktestResult"];
+  };
+  "/internal/v1/simulator/advances/{advanceId}/result": {
+    /**
+     * 接收模拟日推进结果
+     * @description 内部接口；HMAC 校验后按 expectedPortfolioStateVersion 乐观锁写入，冲突返回 409，重放幂等。
+     */
+    post: operations["acceptInternalSimulatorAdvanceResult"];
   };
   "/api/v1/backtests/{runId}/cancel": {
     /**
@@ -889,6 +934,14 @@ export interface components {
       retryNo?: number;
       /** @description Frozen request snapshot name, or the current catalog name when the snapshot has none. */
       strategyName?: string | null;
+      /** @description Current catalog display name for the run dataset. Historical snapshots keep their own displayName. */
+      datasetDisplayName?: string | null;
+      /** @description Succeeded result total return. Absent until a result summary exists. */
+      totalReturn?: number | null;
+      /** @description Succeeded result max drawdown. Absent until a result summary exists. */
+      maxDrawdown?: number | null;
+      /** @description Earlier queued or submitting runs. Present only while this run is still waiting. */
+      queuedAhead?: number | null;
       /** @description Immutable run metadata used to identify and compare the backtest. */
       requestSnapshot?: {
         strategyName?: string;
@@ -905,6 +958,7 @@ export interface components {
           id?: string;
           version?: string;
           adjustmentMode?: string;
+          displayName?: string;
           [key: string]: unknown;
         };
         [key: string]: unknown;
@@ -1087,13 +1141,185 @@ export interface components {
       right?: unknown;
     };
     SimulatorAccountList: {
-      items: Record<string, never>[];
+      items: components["schemas"]["SimulatorAccountSummary"][];
+    };
+    SimulatorAccountSummary: {
+      id: string;
+      /** @enum {string} */
+      status: "CREATED" | "RUNNING" | "PAUSED" | "STOPPED";
+      sourceBacktestRunId?: string;
+      /** Format: date */
+      startDate?: string;
+      /** Format: date */
+      asofDate?: string | null;
+      initialCapital: number;
+      cash?: number;
+      /** Format: int64 */
+      portfolioStateVersion: number;
+      /** Format: date-time */
+      updatedAt?: string;
+    };
+    SimulatorAdvanceResult: {
+      /** @enum {string} */
+      schemaVersion: "1.0";
+      advanceId: string;
+      sessionId: string;
+      /** Format: date */
+      tradeDate: string;
+      /** @enum {string} */
+      status: "succeeded" | "failed";
+      errorCode?: string | null;
+      /** Format: int64 */
+      expectedPortfolioStateVersion: number;
+      dayTrades?: {
+          [key: string]: unknown;
+        }[];
+      portfolioState?: {
+        [key: string]: unknown;
+      };
+      /** @description End-of-day market marks for all open positions. Missing marks leave the equity point unrecorded. */
+      positionSnapshots?: {
+          symbol: string;
+          quantity: number;
+          marketPrice: number;
+          marketValue: number;
+          avgCost: number;
+        }[];
+      warnings?: {
+          [key: string]: unknown;
+        }[];
+      /** Format: date-time */
+      generatedAt?: string;
+      celeryTaskId?: string;
+    };
+    SimulatorAdvanceAcceptance: {
+      advanceId: string;
+      duplicate: boolean;
+    };
+    CreateSimulatorSessionRequest: {
+      sourceBacktestRunId: string;
+      /**
+       * Format: date
+       * @description Optional. Defaults to the next trading day after the source backtest dateRange.end. Explicit values must be trading days within [coverageStart, latestCompleteTradingDate]. The default may be after the current latestCompleteTradingDate; advances wait until data is ready.
+       */
+      startDate?: string;
+      agreementVersion: string;
+    };
+    CreateSimulatorAdvanceRequest: {
+      /** Format: date */
+      tradeDate?: string;
+    };
+    SimulatorSessionList: {
+      items: components["schemas"]["SimulatorSession"][];
+    };
+    SimulatorSession: {
+      id: string;
+      /** @enum {string} */
+      status: "CREATED" | "RUNNING" | "PAUSED" | "STOPPED";
+      sourceBacktestRunId: string;
+      strategyVersionId?: string;
+      entryPoint?: string;
+      /** Format: date */
+      startDate: string;
+      /** Format: date */
+      asofDate?: string | null;
+      initialCapital: number;
+      cash?: number;
+      /** Format: int64 */
+      portfolioStateVersion: number;
+      symbols?: string[];
+      dataset?: {
+        [key: string]: unknown;
+      };
+      qwesdkVersion?: string;
+      agreementVersion?: string;
+      /** Format: date-time */
+      createdAt?: string;
+      /** Format: date-time */
+      updatedAt?: string;
+    };
+    SimulatorAdvance: {
+      id: string;
+      sessionId: string;
+      /** Format: date */
+      tradeDate: string;
+      /** @enum {string} */
+      status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+      errorCode?: string | null;
+      gatewayRequestId?: string;
+      celeryTaskId?: string;
+      /** Format: int64 */
+      portfolioStateVersionBefore: number;
+      /** Format: int64 */
+      portfolioStateVersionAfter?: number | null;
+      resultSummary?: {
+        [key: string]: unknown;
+      };
+      /** Format: date-time */
+      createdAt?: string;
+      /** Format: date-time */
+      finishedAt?: string | null;
+    };
+    SimulatorAdvanceList: {
+      items: components["schemas"]["SimulatorAdvance"][];
+      page: number;
+      pageSize: number;
+      hasNext: boolean;
+    };
+    SimulatorPositionList: {
+      items: components["schemas"]["SimulatorPosition"][];
+    };
+    SimulatorPosition: {
+      symbol: string;
+      quantity: number;
+      avgCost: number;
+      marketPrice?: number | null;
+      marketValue?: number | null;
+    };
+    SimulatorTradeList: {
+      items: components["schemas"]["SimulatorTrade"][];
+    };
+    SimulatorTrade: {
+      id: string;
+      /** Format: date */
+      tradeDate: string;
+      symbol: string;
+      /** @enum {string} */
+      side: "buy" | "sell";
+      quantity: number;
+      price: number;
+      commission?: number | null;
+      tax?: number | null;
+      transferFee?: number | null;
+      /** Format: date-time */
+      executedAt?: string | null;
+    };
+    SimulatorEquityCurve: {
+      items: components["schemas"]["SimulatorEquityPoint"][];
+    };
+    SimulatorEquityPoint: {
+      /** Format: date */
+      tradeDate: string;
+      cash: number;
+      positionValue: number;
+      totalValue: number;
+      /** @description Daily return as a decimal ratio, e.g. 0.01 for 1 percent. */
+      dailyReturn?: number | null;
+    };
+    SimulatorCatchUpResponse: {
+      sessionId: string;
+      requestedDays: number;
+      completedDays: number;
+      stopReason: string;
+      advances: components["schemas"]["SimulatorAdvance"][];
     };
     Dataset: {
       id: string;
       version: string;
       manifestHash: string;
       adjustmentMode: string;
+      /** @description Human-readable dataset name. The id remains the catalog key. */
+      displayName?: string | null;
       /** @enum {unknown} */
       storageMode: "immutable_table" | "current_view";
       /** Format: date */
@@ -2431,6 +2657,264 @@ export interface operations {
           "application/json": components["schemas"]["SimulatorAccountList"];
         };
       };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  listSimulatorSessions: {
+    responses: {
+      /** @description Simulator sessions */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorSessionList"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  createSimulatorSession: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateSimulatorSessionRequest"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        content: {
+          "application/json": components["schemas"]["SimulatorSession"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  getSimulatorSession: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Session detail */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorSession"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  startSimulatorSession: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Started */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorSession"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  pauseSimulatorSession: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Paused */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorSession"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  stopSimulatorSession: {
+    parameters: {
+      query?: {
+        liquidate?: boolean;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Stopped */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorSession"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  listSimulatorAdvances: {
+    parameters: {
+      query?: {
+        page?: number;
+        pageSize?: number;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Simulator advance history */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorAdvanceList"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  createSimulatorAdvance: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["CreateSimulatorAdvanceRequest"];
+      };
+    };
+    responses: {
+      /** @description Advance accepted */
+      202: {
+        content: {
+          "application/json": components["schemas"]["SimulatorAdvance"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+      409: components["responses"]["ConflictError"];
+    };
+  };
+  catchUpSimulatorSession: {
+    parameters: {
+      query?: {
+        maxDays?: number;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Catch-up finished or stopped */
+      202: {
+        content: {
+          "application/json": components["schemas"]["SimulatorCatchUpResponse"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+      409: components["responses"]["ConflictError"];
+    };
+  };
+  getSimulatorAdvance: {
+    parameters: {
+      path: {
+        sessionId: string;
+        advanceId: string;
+      };
+    };
+    responses: {
+      /** @description Advance status */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorAdvance"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  listSimulatorPositions: {
+    parameters: {
+      query?: {
+        date?: string;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Positions */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorPositionList"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  listSimulatorTrades: {
+    parameters: {
+      query?: {
+        tradeDate?: string;
+        pageSize?: number;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Trades */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorTradeList"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  getSimulatorEquityCurve: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Equity curve */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorEquityCurve"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  listSimulatorRiskEvents: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Risk events */
+      200: {
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      404: components["responses"]["NotFoundError"];
     };
   };
   listStrategies: {
@@ -3033,6 +3517,33 @@ export interface operations {
       };
       400: components["responses"]["ValidationError"];
       404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
+   * 接收模拟日推进结果
+   * @description 内部接口；HMAC 校验后按 expectedPortfolioStateVersion 乐观锁写入，冲突返回 409，重放幂等。
+   */
+  acceptInternalSimulatorAdvanceResult: {
+    parameters: {
+      path: {
+        advanceId: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SimulatorAdvanceResult"];
+      };
+    };
+    responses: {
+      /** @description 结果已接收或已幂等确认 */
+      202: {
+        content: {
+          "application/json": components["schemas"]["SimulatorAdvanceAcceptance"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+      409: components["responses"]["ConflictError"];
     };
   };
   /**

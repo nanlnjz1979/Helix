@@ -66,6 +66,18 @@ public class AdminDatasetService {
                 require(normalized.commonBacktestEnd() != null, "滚动视图的公共回测结束日不能为空");
             }
         }
+        // 不可变快照未显式填写时，最新完整日默认等于 coverageEnd
+        if (normalized.latestCompleteTradingDate() == null && !"current_view".equals(storageMode)) {
+            normalized = new DatasetAdminRequest(
+                    normalized.id(), normalized.version(), normalized.manifestHash(), normalized.adjustmentMode(),
+                    normalized.coverageStart(), normalized.coverageEnd(), normalized.qualityStatus(),
+                    normalized.sourceProvider(), normalized.licenseType(), normalized.market(),
+                    normalized.frequency(), normalized.timeZone(), normalized.serviceStatus(),
+                    normalized.generatedAt(), normalized.qualityReportRef(), normalized.pointInTimeSupport(),
+                    normalized.schemaVersion(), normalized.manifestJson(), normalized.componentCoverage(),
+                    normalized.coverageEnd(), normalized.commonBacktestEnd(), normalized.pointInTime(),
+                    normalized.storageMode());
+        }
         require(normalized.latestCompleteTradingDate() == null
                         || !normalized.latestCompleteTradingDate().isAfter(normalized.coverageEnd()),
                 "最新完整交易日不能晚于覆盖结束日期");

@@ -38,7 +38,7 @@ public class JdbcDatasetCatalogService implements DatasetCatalogService {
         List<DatasetVersionSummary> items = jdbc.query(
                 "SELECT id, version, manifest_hash, adjustment_mode, coverage_start, coverage_end, quality_status, "
                         + "schema_version, component_coverage_json, latest_complete_trading_date, common_backtest_end, "
-                        + "point_in_time_json, storage_mode "
+                        + "point_in_time_json, storage_mode, display_name "
                         + "FROM dataset_versions WHERE lifecycle_status = 'ready' AND quality_status = 'ready' "
                         + "AND manifest_json IS NOT NULL AND manifest_json->>'sourceType' = 'clickhouse' "
                         + "AND jsonb_typeof(manifest_json #> '{coverage}') = 'object' "
@@ -57,7 +57,8 @@ public class JdbcDatasetCatalogService implements DatasetCatalogService {
                         rs.getString("schema_version"), readJson(rs.getString("component_coverage_json")),
                         rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
                         rs.getObject("common_backtest_end", java.time.LocalDate.class),
-                        readJson(rs.getString("point_in_time_json")), rs.getString("storage_mode")))
+                        readJson(rs.getString("point_in_time_json")), rs.getString("storage_mode"),
+                        rs.getString("display_name")))
                 .stream()
                 .filter(item -> authorizations == null
                         || authorizations.hasAccess(userId, item.id(), item.version()))

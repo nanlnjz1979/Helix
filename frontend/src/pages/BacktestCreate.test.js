@@ -55,6 +55,25 @@ async function renderReadyBacktest() {
   await waitFor(() => expect(screen.getByRole('button', { name: /获取积分报价/ })).toBeEnabled(), { timeout: 10000 });
 }
 
+test('labels a dataset by its display name and Chinese adjustment', async () => {
+  typedDatasetClient.listReady.mockResolvedValue({ items: [{
+    id: 'V',
+    version: '4',
+    displayName: 'A股日线',
+    manifestHash: 'sha256:data',
+    adjustmentMode: 'none',
+    coverageStart: '2025-07-01',
+    coverageEnd: '2026-09-30'
+  }] });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+  await waitFor(() => expect(screen.getAllByRole('combobox')[2]).toBeEnabled());
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
+
+  expect(await screen.findByText('A股日线 · 不复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+  expect(screen.queryByText('V · none')).not.toBeInTheDocument();
+});
+
 test('builds a quote/create request without any client supplied points', () => {
   const request = buildBacktestRequest({
     strategyVersionId: 'sv_1',
@@ -125,7 +144,7 @@ test('preselects the strategy passed from my strategies', async () => {
   );
 
   expect(await screen.findByText('均线策略')).toBeInTheDocument();
-  expect(screen.getByText('v2 · 已发布 · sha256:abc')).toBeInTheDocument();
+  expect(screen.getByText('v2 · 已发布')).toBeInTheDocument();
 });
 
 test('disables backtest actions when the selected strategy has no runnable version', async () => {
@@ -178,8 +197,8 @@ test('shows a strategy owner draft as runnable and labels its status', async () 
   fireEvent.mouseDown(selects[0]);
   fireEvent.click(await screen.findByText('我的草稿策略', { selector: '.ant-select-item-option-content' }));
   fireEvent.mouseDown(screen.getAllByRole('combobox')[1]);
-  expect(screen.getByText('v3 · 草稿 · sha256:draft')).toBeInTheDocument();
-  expect(screen.getByText('v2 · 已发布 · sha256:published')).toBeInTheDocument();
+  expect(screen.getByText('v3 · 草稿')).toBeInTheDocument();
+  expect(screen.getByText('v2 · 已发布')).toBeInTheDocument();
   expect(screen.queryByText(/sha256:archived/)).not.toBeInTheDocument();
   expect(screen.queryByText('策略必须先由管理员发布版本，草稿不能直接发起回测。')).not.toBeInTheDocument();
 });

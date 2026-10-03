@@ -1,5 +1,6 @@
 package com.helix.quant.backtest;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 public interface BacktestRunRepository {
@@ -10,6 +11,10 @@ public interface BacktestRunRepository {
     Optional<BacktestRunSnapshot> findByIdempotencyKey(String ownerId, String idempotencyKey);
 
     Optional<BacktestRunSnapshot> findByIdForOwner(String runId, String ownerId);
+
+    default int countQueuedAhead(OffsetDateTime createdAt, String runId) {
+        return 0;
+    }
 
     BacktestRunSnapshot insert(BacktestRunSnapshot snapshot);
 

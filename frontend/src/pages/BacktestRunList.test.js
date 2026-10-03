@@ -50,6 +50,47 @@ test('shows owned runs and opens the run detail route', async () => {
   expect(await screen.findByText('运行详情占位')).toBeInTheDocument();
 });
 
+test('shows strategy identity, range, metrics, and result or comparison links', async () => {
+  typedBacktestClient.listRuns.mockResolvedValue(page([
+    {
+      runId: 'bt_done',
+      strategyVersionId: 'sv_1',
+      strategyName: '布林带',
+      status: 'succeeded',
+      progress: 100,
+      createdAt: '2026-10-02T07:19:02Z',
+      totalReturn: 0.128,
+      maxDrawdown: -0.041,
+      requestSnapshot: {
+        strategyName: '布林带',
+        strategyVersionNo: 4,
+        dateRange: { start: '2025-10-02', end: '2026-09-30' }
+      }
+    }
+  ]));
+
+  render(
+    <MemoryRouter initialEntries={['/backtests']}>
+      <Routes>
+        <Route path="/backtests" element={<BacktestRunList />} />
+        <Route path="/backtests/:runId/result" element={<div>结果占位</div>} />
+        <Route path="/backtest-comparison" element={<div>比较占位</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('布林带 · v4')).toBeInTheDocument();
+  expect(screen.getByText(/2025-10-02 至 2026-09-30/)).toBeInTheDocument();
+  expect(screen.getByText('12.80%')).toBeInTheDocument();
+  expect(screen.getByText('-4.10%')).toBeInTheDocument();
+  expect(screen.getByText('bt_done')).toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '加入比较' })).toHaveAttribute('href', '/backtest-comparison?left=bt_done');
+
+  await userEvent.click(screen.getByRole('link', { name: '回测结果' }));
+  expect(await screen.findByText('结果占位')).toBeInTheDocument();
+});
+
 test('shows empty state when there are no runs', async () => {
   typedBacktestClient.listRuns.mockResolvedValue(page());
 

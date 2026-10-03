@@ -8,15 +8,19 @@ import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.sql.ResultSet;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
 
 class JdbcBacktestRunRepositoryTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -37,7 +41,60 @@ class JdbcBacktestRunRepositoryTest {
         assertThat(response).containsEntry("strategyName", "旧策略名称");
     }
 
+    @Test
+    void exposesCurrentCatalogDatasetNameWithoutRewritingTheSnapshot() throws Exception {
+        BacktestRunResponse run = listOneRun("{\"dataset\":{\"id\":\"V\",\"version\":\"4\"}}", "趋势策略", "A股日线");
+        Map<String, Object> response = objectMapper.convertValue(run, new TypeReference<>() { });
+
+        assertThat(response).containsEntry("datasetDisplayName", "A股日线");
+        assertThat(response.get("requestSnapshot")).isEqualTo(Map.of("dataset", Map.of("id", "V", "version", "4")));
+    }
+
+    @Test
+    void countsEarlierQueuedAndSubmittingRuns() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-10-02T10:00:00Z");
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(createdAt), eq("bt_1"))).thenReturn(2);
+
+        int ahead = new JdbcBacktestRunRepository(jdbc, objectMapper).countQueuedAhead(createdAt, "bt_1");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Integer.class), eq(createdAt), eq("bt_1"));
+        assertThat(ahead).isEqualTo(2);
+        assertThat(sql.getValue()).contains("status IN ('queued', 'submitting')");
+        assertThat(sql.getValue()).contains("(created_at, run_id) < (?, ?)");
+    }
+
+    @Test
+    void readsSucceededResultReturnAndDrawdown() throws Exception {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        ResultSet row = mock(ResultSet.class);
+        when(row.getString("run_id")).thenReturn("bt-1234567890");
+        when(row.getString("owner_id")).thenReturn("owner-1");
+        when(row.getString("strategy_version_id")).thenReturn("sv-1");
+        when(row.getString("status")).thenReturn("succeeded");
+        when(row.getString("request_json")).thenReturn("{\"strategyName\":\"趋势策略\"}");
+        when(row.getString("catalog_strategy_name")).thenReturn("趋势策略");
+        when(row.getDouble("total_return")).thenReturn(0.128);
+        when(row.getDouble("max_drawdown")).thenReturn(-0.041);
+        when(row.wasNull()).thenReturn(false);
+        doAnswer(invocation -> {
+            RowMapper<BacktestRunResponse> mapper = invocation.getArgument(1);
+            return List.of(mapper.mapRow(row, 0));
+        }).when(jdbc).query(anyString(), ArgumentMatchers.<RowMapper<BacktestRunResponse>>any(), any(Object[].class));
+
+        BacktestRunResponse run = new JdbcBacktestRunRepository(jdbc, objectMapper)
+                .findPage("owner-1", "succeeded", null, 50).items().get(0);
+
+        assertThat(run.totalReturn()).isEqualTo(0.128);
+        assertThat(run.maxDrawdown()).isEqualTo(-0.041);
+    }
+
     private BacktestRunResponse listOneRun(String requestSnapshot, String catalogName) throws Exception {
+        return listOneRun(requestSnapshot, catalogName, null);
+    }
+
+    private BacktestRunResponse listOneRun(String requestSnapshot, String catalogName, String catalogDatasetName) throws Exception {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         ResultSet row = mock(ResultSet.class);
         when(row.getString("run_id")).thenReturn("bt-1234567890");
@@ -46,6 +103,8 @@ class JdbcBacktestRunRepositoryTest {
         when(row.getString("status")).thenReturn("succeeded");
         when(row.getString("request_json")).thenReturn(requestSnapshot);
         when(row.getString("catalog_strategy_name")).thenReturn(catalogName);
+        when(row.getString("catalog_dataset_name")).thenReturn(catalogDatasetName);
+        when(row.wasNull()).thenReturn(true);
         doAnswer(invocation -> {
             RowMapper<BacktestRunResponse> mapper = invocation.getArgument(1);
             return List.of(mapper.mapRow(row, 0));

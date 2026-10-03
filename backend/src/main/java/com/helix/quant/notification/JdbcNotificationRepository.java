@@ -1,5 +1,7 @@
 package com.helix.quant.notification;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.helix.quant.strategy.PageInfo;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Repository;
@@ -11,13 +13,16 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 
 @Repository
 public class JdbcNotificationRepository implements NotificationRepository {
     private final JdbcOperations jdbc;
+    private final ObjectMapper objectMapper;
 
-    public JdbcNotificationRepository(JdbcOperations jdbc) {
+    public JdbcNotificationRepository(JdbcOperations jdbc, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -53,6 +58,20 @@ public class JdbcNotificationRepository implements NotificationRepository {
                 "SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = ? AND id = ?)",
                 Boolean.class, userId, notificationId);
         return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void insert(String id, String userId, String eventType, Map<String, Object> payload) {
+        try {
+            jdbc.update("""
+                    INSERT INTO notifications (id, user_id, event_type, payload)
+                    VALUES (?, ?, ?, ?::jsonb)
+                    ON CONFLICT (id) DO NOTHING
+                    """, id, userId, eventType,
+                    objectMapper.writeValueAsString(payload == null ? Map.of() : payload));
+        } catch (JsonProcessingException exception) {
+            throw new NotificationValidationException("通知 payload 无法序列化");
+        }
     }
 
     private NotificationItem mapOne(ResultSet rs, int rowNum) throws SQLException {

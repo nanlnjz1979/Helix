@@ -7,6 +7,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,5 +48,16 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> service.markRead("usr_1", ""))
                 .isInstanceOf(NotificationValidationException.class)
                 .hasMessage("通知标识缺失");
+    }
+
+    @Test
+    void publishInsertsNotificationForUser() {
+        NotificationRepository repository = mock(NotificationRepository.class);
+        NotificationService service = new NotificationService(repository);
+
+        service.publish("usr_1", "SIMULATOR_ADVANCE_SUCCEEDED", java.util.Map.of("sessionId", "sims_1"));
+
+        verify(repository).insert(org.mockito.ArgumentMatchers.startsWith("ntf_"), eq("usr_1"),
+                eq("SIMULATOR_ADVANCE_SUCCEEDED"), eq(java.util.Map.of("sessionId", "sims_1")));
     }
 }

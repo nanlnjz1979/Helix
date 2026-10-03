@@ -12,6 +12,27 @@ import './backtestCreate.css';
 
 const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
 const DEFAULT_END = dayjs().startOf('day');
+const ADJUSTMENT_LABELS = { none: '不复权', qfq: '前复权', hfq: '后复权' };
+
+function adjustmentLabel(mode) {
+  if (!mode) return '--';
+  return ADJUSTMENT_LABELS[mode] || mode;
+}
+
+function datasetChoiceLabel(dataset) {
+  const name = typeof dataset.displayName === 'string' && dataset.displayName.trim()
+    ? dataset.displayName.trim()
+    : dataset.id;
+  const adjustment = adjustmentLabel(dataset.adjustmentMode);
+  return adjustment && adjustment !== '--' ? `${name} · ${adjustment}` : name;
+}
+
+function datasetVersionChoiceLabel(dataset) {
+  const coverage = dataset.coverageStart && dataset.coverageEnd
+    ? `${dataset.coverageStart} 至 ${dataset.coverageEnd}`
+    : '';
+  return [`版本 ${dataset.version}`, coverage].filter(Boolean).join(' · ');
+}
 
 export function buildBacktestRequest(values, dataset) {
   let parameters = values.parameters || {};
@@ -350,7 +371,7 @@ export default function BacktestCreate() {
                   disabled={Boolean(selectedStrategyId && selectedStrategyVersions.length === 0)}
                   options={(selectedStrategyId ? versionsByStrategy[selectedStrategyId] || [] : runnableVersions)
                     .map((version) => ({
-                      label: `v${version.versionNo} · ${version.status === 'draft' ? '草稿' : '已发布'} · ${version.codeHash}`,
+                      label: `v${version.versionNo} · ${version.status === 'draft' ? '草稿' : '已发布'}`,
                       value: version.id
                     }))}
                 />
@@ -362,20 +383,20 @@ export default function BacktestCreate() {
                   setSelectedDatasetVersion(item?.version || null);
                   form.setFieldValue('datasetVersion', item?.version);
                   form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
-                }} options={[...new Map(datasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: `${dataset.id} · ${dataset.adjustmentMode}`, value: dataset.id }))} />
+                }} options={[...new Map(datasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: datasetChoiceLabel(dataset), value: dataset.id }))} />
               </Form.Item>
               <Form.Item label="数据集版本" name="datasetVersion" rules={[{ required: true, message: '请选择数据集版本' }]}>
                 <Select disabled={!datasets.length} placeholder="选择版本" onChange={(version) => {
                   setSelectedDatasetVersion(version || null);
                   const item = datasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
                   form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
-                }} options={datasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: `${dataset.version} · ${dataset.coverageStart} 至 ${dataset.coverageEnd}`, value: dataset.version }))} />
+                }} options={datasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: datasetVersionChoiceLabel(dataset), value: dataset.version }))} />
               </Form.Item>
             </div>
             {selectedDataset?.coverageStart && selectedDataset?.coverageEnd && (
               <div className="bt-create-coverage">
                 <span>数据覆盖 <b>{selectedDataset.coverageStart}</b> 至 <b>{selectedDataset.coverageEnd}</b></span>
-                <span>复权 <b>{selectedDataset.adjustmentMode || '--'}</b></span>
+                <span>复权 <b>{adjustmentLabel(selectedDataset.adjustmentMode)}</b></span>
               </div>
             )}
           </section>

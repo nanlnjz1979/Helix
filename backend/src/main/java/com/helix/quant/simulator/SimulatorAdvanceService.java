@@ -1,0 +1,611 @@
+package com.helix.quant.simulator;
+
+import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.backtest.DatasetVersionRecord;
+import com.helix.quant.notification.NotificationService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+@Service
+public class SimulatorAdvanceService {
+    public static final int MAX_CATCH_UP_DAYS = 20;
+
+    private final SimulatorDayAdvanceRepository advances;
+    private final SimulatorSessionRepository sessions;
+    private final SimulatorLedgerRepository ledger;
+    private final SimulatorGatewayClient gateway;
+    private final SimulatorAdvanceWaiter waiter;
+    private final SimulatorRiskEvaluator riskEvaluator;
+    private final NotificationService notifications;
+    private final Clock clock;
+    private final BacktestCatalogRepository catalog;
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger) {
+        this(advances, sessions, ledger, (advanceId, spec, key) -> {
+            throw new IllegalStateException("Execution Gateway 尚未配置");
+        }, null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null);
+    }
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway) {
+        this(advances, sessions, ledger, gateway, null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null);
+    }
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock) {
+        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, clock, null);
+    }
+
+    @Autowired
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   BacktestCatalogRepository catalog) {
+        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, Clock.systemUTC(), catalog);
+    }
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock,
+                                   BacktestCatalogRepository catalog) {
+        this.advances = advances;
+        this.sessions = sessions;
+        this.ledger = ledger;
+        this.gateway = gateway;
+        this.waiter = waiter;
+        this.riskEvaluator = riskEvaluator == null ? new SimulatorRiskEvaluator() : riskEvaluator;
+        this.notifications = notifications;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.catalog = catalog;
+    }
+
+    @Transactional
+    public SimulatorAdvanceResponse requestAdvance(String ownerId, String sessionId,
+                                                   CreateSimulatorAdvanceRequest request) {
+        SimulatorSessionRecord session = sessions.findByIdForOwner(sessionId, ownerId)
+                .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
+        return requestAdvanceForSession(session, request == null ? null : request.tradeDate());
+    }
+
+    @Transactional
+    SimulatorAdvanceResponse requestAdvanceForSession(SimulatorSessionRecord session, LocalDate tradeDateHint) {
+        if (!"RUNNING".equals(session.status())) {
+            throw new SimulatorValidationException("仅 RUNNING 会话可推进");
+        }
+        LocalDate tradeDate = resolveTradeDate(session, tradeDateHint);
+        if (!SimulatorSessionService.isWeekday(tradeDate)) {
+            throw new SimulatorValidationException("tradeDate 必须是交易日");
+        }
+        LocalDate latestAllowed = latestAllowedTradeDate(session);
+        if (tradeDate.isAfter(latestAllowed)) {
+            throw new SimulatorValidationException("tradeDate 超过可推进上限 " + latestAllowed);
+        }
+        Optional<SimulatorDayAdvanceRecord> existingDay = advances.findBySessionAndTradeDate(session.id(), tradeDate);
+        if (existingDay.isPresent()) {
+            SimulatorDayAdvanceRecord existing = existingDay.get();
+            if ("SUCCEEDED".equalsIgnoreCase(existing.status())) {
+                return SimulatorAdvanceResponse.from(existing);
+            }
+            if ("QUEUED".equalsIgnoreCase(existing.status()) || "RUNNING".equalsIgnoreCase(existing.status())) {
+                return SimulatorAdvanceResponse.from(existing);
+            }
+            return submitExisting(session, existing, tradeDate);
+        }
+        if (advances.findInFlight(session.id()).isPresent()) {
+            throw new SimulatorAdvanceInFlightException(session.id());
+        }
+
+        String advanceId = "simadv_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String idempotencyKey = session.id() + ":" + tradeDate;
+        Map<String, Object> simDaySpec = buildSimDaySpec(session, advanceId, tradeDate, idempotencyKey);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        SimulatorDayAdvanceRecord queued = new SimulatorDayAdvanceRecord(
+                advanceId, session.id(), tradeDate, "QUEUED", idempotencyKey, simDaySpec,
+                null, null, null, null, session.portfolioStateVersion(), null, now, null);
+        advances.insert(queued);
+        return submitToGateway(advanceId, simDaySpec, idempotencyKey);
+    }
+
+    private SimulatorAdvanceResponse submitExisting(SimulatorSessionRecord session,
+                                                    SimulatorDayAdvanceRecord existing,
+                                                    LocalDate tradeDate) {
+        String idempotencyKey = existing.idempotencyKey() == null
+                ? session.id() + ":" + tradeDate : existing.idempotencyKey();
+        Map<String, Object> simDaySpec = buildSimDaySpec(session, existing.id(), tradeDate, idempotencyKey);
+        advances.requeueFailed(existing.id(), simDaySpec, session.portfolioStateVersion());
+        return submitToGateway(existing.id(), simDaySpec, idempotencyKey);
+    }
+
+    private SimulatorAdvanceResponse submitToGateway(String advanceId, Map<String, Object> simDaySpec,
+                                                     String idempotencyKey) {
+        try {
+            var submission = gateway.submitSimDay(advanceId, simDaySpec, idempotencyKey);
+            advances.attachGateway(advanceId, submission.gatewayRequestId(), submission.celeryTaskId());
+            advances.markRunning(advanceId);
+        } catch (RuntimeException exception) {
+            advances.markFailed(advanceId, "GATEWAY_SUBMIT_FAILED",
+                    Map.of("message", String.valueOf(exception.getMessage())));
+        }
+        return SimulatorAdvanceResponse.from(advances.findById(advanceId)
+                .orElseThrow(() -> new SimulatorNotFoundException(advanceId)));
+    }
+
+    public SimulatorCatchUpResponse catchUp(String ownerId, String sessionId, Integer maxDays) {
+        int limit = maxDays == null ? MAX_CATCH_UP_DAYS : Math.min(Math.max(maxDays, 1), MAX_CATCH_UP_DAYS);
+        SimulatorSessionRecord session = sessions.findByIdForOwner(sessionId, ownerId)
+                .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
+        if (!"RUNNING".equals(session.status())) {
+            throw new SimulatorValidationException("仅 RUNNING 会话可 catch-up");
+        }
+        if (waiter == null) {
+            throw new SimulatorValidationException("日推进等待器未配置");
+        }
+        List<SimulatorAdvanceResponse> completed = new ArrayList<>();
+        String stopReason = "COMPLETED";
+        for (int i = 0; i < limit; i++) {
+            session = sessions.findById(sessionId).orElseThrow(() -> new SimulatorNotFoundException(sessionId));
+            if (!"RUNNING".equals(session.status())) {
+                stopReason = "SESSION_" + session.status();
+                break;
+            }
+            LocalDate next;
+            try {
+                next = resolveTradeDate(session, null);
+            } catch (SimulatorValidationException exception) {
+                stopReason = "NO_NEXT_TRADE_DATE";
+                break;
+            }
+            LocalDate latestAllowed = latestAllowedTradeDate(session);
+            if (next.isAfter(latestAllowed)) {
+                stopReason = "CAUGHT_UP";
+                break;
+            }
+            SimulatorAdvanceResponse submitted = requestAdvance(ownerId, sessionId,
+                    new CreateSimulatorAdvanceRequest(next));
+            SimulatorDayAdvanceRecord terminal = waiter.awaitTerminal(submitted.id(), Duration.ofSeconds(90));
+            SimulatorAdvanceResponse response = SimulatorAdvanceResponse.from(terminal);
+            completed.add(response);
+            if (!"SUCCEEDED".equalsIgnoreCase(terminal.status())) {
+                stopReason = terminal.errorCode() == null ? "ADVANCE_FAILED" : terminal.errorCode();
+                notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", Map.of(
+                        "sessionId", sessionId,
+                        "advanceId", terminal.id(),
+                        "tradeDate", String.valueOf(terminal.tradeDate()),
+                        "errorCode", String.valueOf(terminal.errorCode())));
+                break;
+            }
+        }
+        if ("COMPLETED".equals(stopReason) && completed.size() >= limit) {
+            stopReason = "MAX_DAYS_REACHED";
+        }
+        notify(ownerId, "SIMULATOR_CATCH_UP_FINISHED", Map.of(
+                "sessionId", sessionId,
+                "completedDays", completed.size(),
+                "stopReason", stopReason));
+        return new SimulatorCatchUpResponse(sessionId, limit, completed.size(), stopReason, List.copyOf(completed));
+    }
+
+    public SimulatorAdvanceResponse getAdvance(String ownerId, String sessionId, String advanceId) {
+        sessions.findByIdForOwner(sessionId, ownerId)
+                .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
+        return SimulatorAdvanceResponse.from(advances.findByIdForSession(sessionId, advanceId)
+                .orElseThrow(() -> new SimulatorNotFoundException(advanceId)));
+    }
+
+    private LocalDate resolveTradeDate(SimulatorSessionRecord session, LocalDate requested) {
+        if (requested != null) {
+            if (session.asofDate() != null && !requested.isAfter(session.asofDate())) {
+                throw new SimulatorValidationException("tradeDate 必须晚于 asofDate");
+            }
+            if (requested.isBefore(session.startDate())) {
+                throw new SimulatorValidationException("tradeDate 不能早于 startDate");
+            }
+            return requested;
+        }
+        if (session.asofDate() == null) {
+            return session.startDate();
+        }
+        LocalDate next = SimulatorSessionService.nextWeekday(session.asofDate());
+        if (next == null) {
+            throw new SimulatorValidationException("无法解析下一交易日");
+        }
+        return next;
+    }
+
+    private LocalDate latestAllowedTradeDate(SimulatorSessionRecord session) {
+        LocalDate latest = resolveLiveLatestComplete(session);
+        if (latest != null) {
+            return latest;
+        }
+        // 无 catalog 时回退：会话快照 / coverage / 日历上一完整工作日
+        latest = datasetDate(session.dataset(), "latestCompleteTradingDate");
+        if (latest != null) {
+            return latest;
+        }
+        latest = LocalDate.now(clock).minusDays(1);
+        while (!SimulatorSessionService.isWeekday(latest)) {
+            latest = latest.minusDays(1);
+        }
+        LocalDate coverageEnd = coverageEnd(session.dataset());
+        if (coverageEnd != null && coverageEnd.isBefore(latest)) {
+            latest = coverageEnd;
+        }
+        return latest;
+    }
+
+    private LocalDate resolveLiveLatestComplete(SimulatorSessionRecord session) {
+        if (catalog == null || session.dataset() == null) {
+            return null;
+        }
+        Object id = session.dataset().get("id");
+        Object version = session.dataset().get("version");
+        if (id == null || version == null) {
+            return null;
+        }
+        return catalog.findDatasetVersion(String.valueOf(id), String.valueOf(version))
+                .map(record -> {
+                    if (record.latestCompleteTradingDate() != null) {
+                        return record.latestCompleteTradingDate();
+                    }
+                    return record.coverageEnd();
+                })
+                .orElse(null);
+    }
+
+    private static LocalDate datasetDate(Map<String, Object> dataset, String key) {
+        if (dataset == null || dataset.get(key) == null) {
+            return null;
+        }
+        return LocalDate.parse(String.valueOf(dataset.get(key)));
+    }
+
+    private LocalDate coverageEnd(Map<String, Object> dataset) {
+        if (dataset == null) {
+            return null;
+        }
+        Object direct = dataset.get("coverageEnd");
+        if (direct != null) {
+            return LocalDate.parse(String.valueOf(direct));
+        }
+        Object coverage = dataset.get("coverage");
+        if (coverage instanceof Map<?, ?> map && map.get("end") != null) {
+            return LocalDate.parse(String.valueOf(map.get("end")));
+        }
+        Object manifest = dataset.get("manifest");
+        if (manifest instanceof Map<?, ?> manifestMap) {
+            Object nested = manifestMap.get("coverage");
+            if (nested instanceof Map<?, ?> coverageMap && coverageMap.get("end") != null) {
+                return LocalDate.parse(String.valueOf(coverageMap.get("end")));
+            }
+        }
+        return null;
+    }
+
+    private Map<String, Object> buildSimDaySpec(SimulatorSessionRecord session, String advanceId,
+                                                LocalDate tradeDate, String idempotencyKey) {
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("schemaVersion", "1.0");
+        spec.put("advanceId", advanceId);
+        spec.put("sessionId", session.id());
+        spec.put("tradeDate", tradeDate.toString());
+        spec.put("strategyCode", session.strategyCode());
+        spec.put("strategyEntryPoint", session.entryPoint());
+        spec.put("dataset", session.dataset());
+        spec.put("symbols", session.symbols());
+        spec.put("parameters", Map.of());
+        spec.put("dataExtraction", Map.of());
+        spec.put("costModel", session.costModel());
+        spec.put("riskRuleSet", session.riskRuleSet());
+        spec.put("portfolioState", session.portfolioState());
+        spec.put("expectedPortfolioStateVersion", session.portfolioStateVersion());
+        spec.put("warmupDays", 60);
+        spec.put("idempotencyKey", idempotencyKey);
+        return spec;
+    }
+
+    @Transactional
+    public SimulatorAdvanceAcceptance accept(String advanceId, SimulatorAdvanceResult result) {
+        validate(advanceId, result);
+        SimulatorDayAdvanceRecord advance = advances.findById(advanceId)
+                .orElseThrow(() -> new SimulatorNotFoundException(advanceId));
+        if ("SUCCEEDED".equalsIgnoreCase(advance.status()) || advances.alreadySucceeded(advanceId)) {
+            return new SimulatorAdvanceAcceptance(advanceId, true);
+        }
+        SimulatorSessionRecord session = sessions.findById(advance.sessionId())
+                .orElseThrow(() -> new SimulatorNotFoundException(advance.sessionId()));
+        if (!session.id().equals(result.sessionId())) {
+            throw new SimulatorValidationException("回调 sessionId 与推进记录不一致");
+        }
+
+        Map<String, Object> summary = resultSummary(result);
+        if (!"succeeded".equalsIgnoreCase(result.status())) {
+            advances.markFailed(advanceId, result.errorCode() == null ? "SIM_DAY_ADVANCE_FAILED" : result.errorCode(),
+                    summary);
+            notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", Map.of(
+                    "sessionId", session.id(),
+                    "advanceId", advanceId,
+                    "tradeDate", String.valueOf(result.tradeDate()),
+                    "errorCode", String.valueOf(result.errorCode())));
+            return new SimulatorAdvanceAcceptance(advanceId, false);
+        }
+
+        long expected = result.expectedPortfolioStateVersion();
+        if (expected != session.portfolioStateVersion()) {
+            throw new SimulatorStateConflictException(advanceId);
+        }
+        long nextVersion = expected + 1;
+        boolean updated = sessions.updatePortfolioState(
+                session.id(), expected, result.portfolioState(), result.tradeDate(), nextVersion);
+        if (!updated) {
+            throw new SimulatorStateConflictException(advanceId);
+        }
+
+        List<SimulatorLedgerRepository.SimulatorTradeWrite> trades = parseTrades(result);
+        ledger.insertTrades(session.id(), advanceId, result.tradeDate(), trades);
+        List<SimulatorLedgerRepository.SimulatorPositionWrite> positionSnapshots =
+                parsePositions(result.portfolioState(), result.positionSnapshots());
+        ledger.upsertPositionSnapshots(session.id(), result.tradeDate(), positionSnapshots);
+        EquityPoint equity = equityFromState(result.portfolioState(), positionSnapshots);
+        summary.put("valuationComplete", equity != null);
+        if (equity != null) {
+            BigDecimal previousValue = ledger.findPreviousEquityTotalValue(session.id(), result.tradeDate())
+                    .orElse(session.initialCapital());
+            BigDecimal dailyReturn = previousValue.signum() == 0
+                    ? null : equity.totalValue().divide(previousValue, 10, java.math.RoundingMode.HALF_UP)
+                    .subtract(BigDecimal.ONE);
+            ledger.upsertEquityPoint(session.id(), result.tradeDate(), equity.cash(), equity.positionValue(),
+                    equity.totalValue(), dailyReturn);
+        }
+        if (result.warnings() != null && !result.warnings().isEmpty()) {
+            ledger.insertRiskEvents(session.id(), advanceId, result.warnings());
+        }
+        if (equity != null) {
+            applyRisk(session, advanceId, result.portfolioState(), equity.totalValue());
+        }
+        advances.markSucceeded(advanceId, nextVersion, summary);
+        Map<String, Object> notification = new LinkedHashMap<>();
+        notification.put("sessionId", session.id());
+        notification.put("advanceId", advanceId);
+        notification.put("tradeDate", String.valueOf(result.tradeDate()));
+        notification.put("valuationComplete", equity != null);
+        if (equity != null) {
+            notification.put("totalValue", equity.totalValue().toPlainString());
+        }
+        notify(session.ownerId(), "SIMULATOR_ADVANCE_SUCCEEDED", notification);
+        return new SimulatorAdvanceAcceptance(advanceId, false);
+    }
+
+    private void applyRisk(SimulatorSessionRecord session, String advanceId,
+                           Map<String, Object> portfolioState, BigDecimal totalValue) {
+        List<SimulatorRiskEvaluator.RiskFinding> findings =
+                riskEvaluator.evaluate(session, portfolioState, totalValue);
+        if (findings.isEmpty()) {
+            return;
+        }
+        List<Map<String, Object>> events = new ArrayList<>();
+        boolean pause = false;
+        for (SimulatorRiskEvaluator.RiskFinding finding : findings) {
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("code", finding.code());
+            event.put("message", finding.message());
+            event.put("severity", finding.severity());
+            events.add(event);
+            pause = pause || finding.pauseSession();
+            notify(session.ownerId(), "SIMULATOR_RISK_" + finding.code(), Map.of(
+                    "sessionId", session.id(),
+                    "advanceId", advanceId,
+                    "message", finding.message(),
+                    "severity", finding.severity()));
+        }
+        ledger.insertRiskEvents(session.id(), advanceId, events);
+        if (pause && "RUNNING".equals(session.status())) {
+            sessions.updateStatus(session.id(), session.ownerId(), "RUNNING", "PAUSED");
+        }
+    }
+
+    private void notify(String userId, String eventType, Map<String, Object> payload) {
+        if (notifications == null || userId == null || userId.isBlank()) {
+            return;
+        }
+        try {
+            notifications.publish(userId, eventType, payload);
+        } catch (RuntimeException ignored) {
+            // 通知失败不回滚推进结果
+        }
+    }
+
+    private void validate(String advanceId, SimulatorAdvanceResult result) {
+        if (result == null) {
+            throw new SimulatorValidationException("SimAdvanceResult 不能为空");
+        }
+        if (!"1.0".equals(result.schemaVersion())) {
+            throw new SimulatorValidationException("不支持的 SimAdvanceResult schemaVersion");
+        }
+        if (result.advanceId() == null || !result.advanceId().equals(advanceId)) {
+            throw new SimulatorValidationException("advanceId 不匹配");
+        }
+        if (result.sessionId() == null || result.sessionId().isBlank()) {
+            throw new SimulatorValidationException("缺少 sessionId");
+        }
+        if (result.tradeDate() == null) {
+            throw new SimulatorValidationException("缺少 tradeDate");
+        }
+        if (result.status() == null || result.status().isBlank()) {
+            throw new SimulatorValidationException("缺少 status");
+        }
+        if ("succeeded".equalsIgnoreCase(result.status()) && result.portfolioState() == null) {
+            throw new SimulatorValidationException("成功结果缺少 portfolioState");
+        }
+    }
+
+    private Map<String, Object> resultSummary(SimulatorAdvanceResult result) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("status", result.status());
+        summary.put("errorCode", result.errorCode());
+        summary.put("tradeDate", result.tradeDate() == null ? null : result.tradeDate().toString());
+        summary.put("dayTradeCount", result.dayTrades() == null ? 0 : result.dayTrades().size());
+        summary.put("celeryTaskId", result.celeryTaskId());
+        return summary;
+    }
+
+    private List<SimulatorLedgerRepository.SimulatorTradeWrite> parseTrades(SimulatorAdvanceResult result) {
+        List<SimulatorLedgerRepository.SimulatorTradeWrite> output = new ArrayList<>();
+        if (result.dayTrades() == null) {
+            return output;
+        }
+        int index = 0;
+        for (Map<String, Object> raw : result.dayTrades()) {
+            if (raw == null) {
+                continue;
+            }
+            String symbol = text(raw, "symbol");
+            String side = text(raw, "side");
+            BigDecimal quantity = decimal(raw, "quantity");
+            BigDecimal price = decimal(raw, "price");
+            if (symbol == null || side == null || quantity == null || price == null) {
+                continue;
+            }
+            String id = "simtr_" + result.advanceId() + "_" + index++;
+            OffsetDateTime executedAt = offsetDateTime(raw.get("executedAt"));
+            output.add(new SimulatorLedgerRepository.SimulatorTradeWrite(
+                    id, result.tradeDate(), symbol, side, quantity, price,
+                    decimal(raw, "commission"), decimal(raw, "tax"), decimal(raw, "transferFee"),
+                    executedAt, raw));
+        }
+        return output;
+    }
+
+    private List<SimulatorLedgerRepository.SimulatorPositionWrite> parsePositions(
+            Map<String, Object> state, List<Map<String, Object>> rawSnapshots) {
+        List<SimulatorLedgerRepository.SimulatorPositionWrite> output = new ArrayList<>();
+        if (state == null) {
+            return output;
+        }
+        Map<String, Map<String, Object>> snapshots = new LinkedHashMap<>();
+        if (rawSnapshots != null) {
+            for (Map<String, Object> snapshot : rawSnapshots) {
+                if (snapshot != null && snapshot.get("symbol") != null) {
+                    snapshots.put(String.valueOf(snapshot.get("symbol")), snapshot);
+                }
+            }
+        }
+        Object rawPositions = state.get("positions");
+        if (!(rawPositions instanceof Map<?, ?> positions)) {
+            return output;
+        }
+        for (Map.Entry<?, ?> entry : positions.entrySet()) {
+            if (!(entry.getValue() instanceof Map<?, ?> info)) {
+                continue;
+            }
+            String symbol = String.valueOf(entry.getKey());
+            BigDecimal quantity = decimalValue(info.get("volume"));
+            BigDecimal avgCost = decimalValue(info.containsKey("avgPrice") ? info.get("avgPrice") : info.get("avg_price"));
+            if (quantity == null || avgCost == null) {
+                continue;
+            }
+            Map<String, Object> snapshot = snapshots.get(symbol);
+            BigDecimal marketPrice = null;
+            BigDecimal marketValue = null;
+            if (snapshot != null) {
+                BigDecimal snapshotQuantity = decimalValue(snapshot.get("quantity"));
+                if (snapshotQuantity != null && snapshotQuantity.compareTo(quantity) == 0) {
+                    marketPrice = decimalValue(snapshot.get("marketPrice"));
+                    marketValue = decimalValue(snapshot.get("marketValue"));
+                }
+            }
+            if (snapshot == null) {
+                marketPrice = decimalValue(info.containsKey("marketPrice") ? info.get("marketPrice") : info.get("market_price"));
+                marketValue = decimalValue(info.containsKey("marketValue") ? info.get("marketValue") : info.get("market_value"));
+            }
+            output.add(new SimulatorLedgerRepository.SimulatorPositionWrite(
+                    symbol, quantity, avgCost, marketPrice, marketValue));
+        }
+        return output;
+    }
+
+    private EquityPoint equityFromState(Map<String, Object> state,
+                                        List<SimulatorLedgerRepository.SimulatorPositionWrite> positions) {
+        BigDecimal cash = decimalValue(state == null ? null : state.get("cash"));
+        if (cash == null) {
+            cash = BigDecimal.ZERO;
+        }
+        BigDecimal positionValue = BigDecimal.ZERO;
+        for (SimulatorLedgerRepository.SimulatorPositionWrite position : positions) {
+            if (position.marketPrice() == null || position.marketValue() == null) {
+                return null;
+            }
+            positionValue = positionValue.add(position.marketValue());
+        }
+        return new EquityPoint(cash, positionValue, cash.add(positionValue));
+    }
+
+    private static String text(Map<String, Object> map, String key) {
+        Object value = map.get(key);
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static BigDecimal decimal(Map<String, Object> map, String key) {
+        return decimalValue(map.get(key));
+    }
+
+    private static BigDecimal decimalValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private static OffsetDateTime offsetDateTime(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(text.replace("Z", "+00:00"));
+        } catch (Exception exception) {
+            return OffsetDateTime.now(ZoneOffset.UTC);
+        }
+    }
+
+    private record EquityPoint(BigDecimal cash, BigDecimal positionValue, BigDecimal totalValue) {
+    }
+}

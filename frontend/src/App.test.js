@@ -13,6 +13,7 @@ jest.mock('./components/AuthAdminPrivateRoute', () => ({ children }) => <>{child
 jest.mock('./components/layouts/HelixWorkspaceLayout', () => ({ children }) => <>{children}</>);
 jest.mock('./pages/StrategyClone', () => () => <div>策略克隆页面</div>);
 jest.mock('./pages/AdminPointsManagement', () => () => <div>积分管理页面</div>);
+jest.mock('./pages/SimulatorSessions', () => () => <div>模拟交易页面</div>);
 
 function LocationProbe() {
   const { useLocation } = require('react-router-dom');
@@ -26,7 +27,6 @@ const developmentRoutes = [
   ['/param-optimize', '参数优化'],
   ['/portfolio', '组合研究'],
   ['/risk', '风险监控'],
-  ['/sim', '模拟交易'],
   ['/data-export', '数据导出'],
   ['/announcements', '系统公告']
 ];
@@ -37,6 +37,12 @@ test.each(developmentRoutes)('routes %s to the development placeholder', (path, 
   expect(screen.getByRole('heading', { name: featureName })).toBeInTheDocument();
   expect(screen.getByText('开发中')).toBeInTheDocument();
   expect(screen.queryByText('策略克隆页面')).not.toBeInTheDocument();
+});
+
+test('routes /sim to the simulator page', () => {
+  render(<MemoryRouter initialEntries={['/sim']}><App /></MemoryRouter>);
+  expect(screen.getByText('模拟交易页面')).toBeInTheDocument();
+  expect(screen.queryByText('开发中')).not.toBeInTheDocument();
 });
 
 test.each([

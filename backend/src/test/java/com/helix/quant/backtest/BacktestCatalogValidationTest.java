@@ -125,6 +125,9 @@ class BacktestCatalogValidationTest {
                 .containsEntry("strategyCodeHash", "sha256:code")
                 .containsEntry("strategyName", "动量策略")
                 .containsEntry("strategyVersionNo", 3);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>) response.requestSnapshot().get("dataset");
+        assertThat(dataset).containsEntry("displayName", "A股日线");
         assertThat(response.requestSnapshot()).extractingByKey("datasetManifestHash")
                 .isEqualTo(manifestHash());
         verify(runs).insert(any(BacktestRunSnapshot.class));
@@ -300,7 +303,7 @@ class BacktestCatalogValidationTest {
         return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", manifestHash(), "前复权",
                 LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                 "v1", clickHouseManifest(), Map.of(), LocalDate.parse("2024-12-31"),
-                LocalDate.parse("2024-12-31"), Map.of(), "immutable_table");
+                LocalDate.parse("2024-12-31"), Map.of(), "immutable_table", "A股日线");
     }
 
     private static Map<String, Object> clickHouseManifest() {

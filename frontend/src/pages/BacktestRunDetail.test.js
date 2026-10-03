@@ -225,6 +225,65 @@ test('renders structured logs and loads the next page with its cursor', async ()
   expect(typedBacktestClient.getLogs).toHaveBeenLastCalledWith('bt_1', { cursor: '7', limit: 50 }, undefined);
 });
 
+test('shows the trading-day stage and elapsed time while a run is executing', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'running',
+    progress: 20,
+    currentStage: 'running',
+    completedDates: 2,
+    totalDates: 10,
+    createdAt: new Date(Date.now() - 125000).toISOString()
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('正在回测 · 第 2/10 个交易日')).toBeInTheDocument();
+  expect(screen.getByText(/已运行 \d+ 分/)).toBeInTheDocument();
+});
+
+test('shows wait time and the number of tasks ahead while queued', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'queued',
+    progress: 0,
+    currentStage: 'queued',
+    createdAt: new Date(Date.now() - 45000).toISOString(),
+    queuedAhead: 3
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('已提交，等待 Worker')).toBeInTheDocument();
+  expect(screen.getByText('前面还有 3 个任务')).toBeInTheDocument();
+  expect(screen.getByText(/已等待 \d+ 秒/)).toBeInTheDocument();
+});
+
+test('keeps the refresh button idle and leaves logs alone during a background poll', async () => {
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'running',
+    progress: 20,
+    currentStage: 'running',
+    completedDates: 2,
+    totalDates: 10,
+    createdAt: new Date().toISOString()
+  });
+
+  renderPage();
+
+  const refresh = await screen.findByRole('button', { name: /刷新$/ });
+  await waitFor(() => expect(refresh).not.toHaveClass('ant-btn-loading'));
+  const logsBefore = typedBacktestClient.getLogs.mock.calls.length;
+  const runsBefore = typedBacktestClient.getRun.mock.calls.length;
+  await waitFor(() => {
+    expect(typedBacktestClient.getRun.mock.calls.length).toBeGreaterThan(runsBefore);
+  }, { timeout: 4000 });
+
+  expect(typedBacktestClient.getLogs.mock.calls.length).toBe(logsBefore);
+  expect(refresh).not.toHaveClass('ant-btn-loading');
+});
+
 test('isolates log loading failures and retries without losing run status', async () => {
   typedBacktestClient.getRun.mockResolvedValue({
     runId: 'bt_1', status: 'running', progress: 42, currentStage: '运行策略'

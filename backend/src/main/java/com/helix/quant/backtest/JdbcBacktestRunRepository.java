@@ -36,10 +36,15 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                 "SELECT r.run_id, r.owner_id, r.strategy_version_id, r.status, r.progress, r.current_stage, "
                         + "r.idempotency_key, r.request_json, r.created_at, r.quoted_points, r.held_points, "
                         + "r.pricing_policy_version, r.quote_expires_at, r.parent_run_id, r.retry_no, r.error_code, "
-                        + "s.name AS catalog_strategy_name "
+                        + "s.name AS catalog_strategy_name, dv.display_name AS catalog_dataset_name, "
+                        + "(br.summary_json ->> 'totalReturn')::double precision AS total_return, "
+                        + "(br.summary_json ->> 'maxDrawdown')::double precision AS max_drawdown "
                         + "FROM backtest_runs r "
                         + "LEFT JOIN strategy_versions sv ON sv.id = r.strategy_version_id "
                         + "LEFT JOIN strategies s ON s.id = sv.strategy_id AND s.owner_id = r.owner_id "
+                        + "LEFT JOIN dataset_versions dv ON dv.id = r.request_json #>> '{dataset,id}' "
+                        + "AND dv.version = r.request_json #>> '{dataset,version}' "
+                        + "LEFT JOIN backtest_results br ON br.run_id = r.run_id AND br.status = 'succeeded' "
                         + "WHERE r.owner_id = ?");
         List<Object> args = new ArrayList<>(List.of(ownerId));
         if (status != null) {
@@ -85,6 +90,15 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                         + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code FROM backtest_runs "
                         + "WHERE run_id = ? AND owner_id = ?",
                 this::mapOne, runId, ownerId).stream().findFirst();
+    }
+
+    @Override
+    public int countQueuedAhead(OffsetDateTime createdAt, String runId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM backtest_runs WHERE status IN ('queued', 'submitting') "
+                        + "AND (created_at, run_id) < (?, ?)",
+                Integer.class, createdAt, runId);
+        return count == null ? 0 : count;
     }
 
     @Override
@@ -170,7 +184,9 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     private record RunCorrelation(String status, String gatewayRequestId, String celeryTaskId) { }
 
     private BacktestRunResponse mapListItem(ResultSet rs, int rowNum) throws SQLException {
-        return BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"));
+        return BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"),
+                rs.getString("catalog_dataset_name"),
+                readNullableDouble(rs, "total_return"), readNullableDouble(rs, "max_drawdown"));
     }
 
     private BacktestRunSnapshot mapOne(ResultSet rs, int rowNum) throws SQLException {
@@ -190,6 +206,11 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
         } catch (JsonProcessingException exception) {
             throw new BacktestValidationException("回测请求快照无法序列化");
         }
+    }
+
+    private static Double readNullableDouble(ResultSet rs, String column) throws SQLException {
+        double value = rs.getDouble(column);
+        return rs.wasNull() ? null : value;
     }
 
     private Map<String, Object> readJson(String value) {

@@ -152,6 +152,7 @@ test('shows summary metrics, warnings, runtime and curve data for a succeeded re
   renderPage();
 
   expect(await screen.findByText('1,125,000.00')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '进入模拟交易' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '回测结果' })).toBeInTheDocument();
   expect(screen.getByText('12.50%')).toBeInTheDocument();
   expect(screen.getByText('年化收益')).toBeInTheDocument();
@@ -410,7 +411,7 @@ test('shows artifact metadata and downloads an available artifact through the ty
   expect(screen.getByText('parquet')).toBeInTheDocument();
   expect(screen.getByText('1,024 字节')).toBeInTheDocument();
   expect(screen.getByText('2026-09-01T00:00:00Z')).toBeInTheDocument();
-  const download = screen.getByRole('button', { name: /下载/ });
+  const download = screen.getByRole('button', { name: /下载$/ });
   expect(download).toBeInTheDocument();
   await userEvent.click(download);
   expect(typedBacktestClient.downloadArtifact).toHaveBeenCalledWith('bt_1', 'fullResult', undefined);
@@ -428,7 +429,7 @@ test('does not offer a download action for expired artifact metadata', async () 
   renderPage();
 
   expect(await screen.findByText('expired')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /下载/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /下载$/ })).not.toBeInTheDocument();
 });
 
 test('shows an empty state for a missing or empty artifact mapping', async () => {
@@ -441,7 +442,8 @@ test('shows an empty state for a missing or empty artifact mapping', async () =>
 
   renderPage();
 
-  expect(await screen.findByText('暂无可用产物')).toBeInTheDocument();
+  expect(await screen.findByText('大文件产物未启用。结果和报告仍可在本页下载。')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '下载结果 JSON' })).toBeInTheDocument();
 });
 
 test('preserves an unknown artifact status for operational visibility', async () => {
@@ -537,6 +539,63 @@ test('generates and previews a report from a succeeded result', async () => {
   expect(await screen.findByText('报告已生成')).toBeInTheDocument();
   expect(screen.getByTitle('报告预览')).toHaveAttribute('srcdoc', '<html><body>报告</body></html>');
   expect(typedBacktestClient.generateReport).toHaveBeenCalledWith('bt_1', undefined);
+  const downloads = [];
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function recordDownload() {
+    downloads.push(this.download);
+  });
+  const previousCreate = URL.createObjectURL;
+  const previousRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:report');
+  URL.revokeObjectURL = jest.fn();
+  await userEvent.click(screen.getByRole('button', { name: /下载 HTML/ }));
+  await userEvent.click(screen.getByRole('button', { name: '下载结果 JSON' }));
+  expect(downloads).toEqual(['bt_1-回测报告.html', 'bt_1-结果.json']);
+  click.mockRestore();
+  URL.createObjectURL = previousCreate;
+  URL.revokeObjectURL = previousRevoke;
+});
+
+test('explains a frozen risk rule version when the rule body was not saved', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getRun.mockResolvedValue({
+    requestSnapshot: { riskRuleSet: { versionId: 'rr-1', snapshot: {} } }
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('规则版本：rr-1')).toBeInTheDocument();
+  expect(screen.getByText('本次只保存了规则版本，没有规则正文。')).toBeInTheDocument();
+  expect(screen.getByText('本次没有记录到风控拦截。')).toBeInTheDocument();
+});
+
+test('shows frozen risk limits and recorded interceptions', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getRun.mockResolvedValue({
+    requestSnapshot: {
+      riskRuleSet: {
+        versionId: 'rr-2',
+        snapshot: { maxPositionWeight: 0.2 },
+        events: [{ message: '单标的仓位超过上限' }]
+      }
+    }
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('规则版本：rr-2')).toBeInTheDocument();
+  expect(screen.getByText('maxPositionWeight：0.2')).toBeInTheDocument();
+  expect(screen.getByText('单标的仓位超过上限')).toBeInTheDocument();
+  expect(screen.queryByText('本次没有记录到风控拦截。')).not.toBeInTheDocument();
 });
 
 test('shows and expands structured data quality alerts', async () => {

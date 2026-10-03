@@ -65,6 +65,7 @@ import PublicPasswordReset from './pages/public/PublicPasswordReset';
 import HelixWorkspaceLayout from './components/layouts/HelixWorkspaceLayout';
 import TestAgent from './pages/TestAgent';
 import DevelopmentInProgress from './pages/DevelopmentInProgress';
+import SimulatorSessions from './pages/SimulatorSessions';
 import useThemePreference from './theme/useThemePreference';
 
 function App() {
@@ -454,7 +455,14 @@ function App() {
         <Route path="/sim" element={
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
-              <DevelopmentInProgress featureName="模拟交易" />
+              <SimulatorSessions />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/sim/:sessionId" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <SimulatorSessions />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

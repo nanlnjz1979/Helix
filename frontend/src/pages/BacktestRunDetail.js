@@ -82,11 +82,30 @@ function formatTime(value) {
 
 function stageText(run) {
   const raw = run?.currentStage;
-  const label = STAGE_LABELS[raw] || raw || '--';
-  if (run?.completedDates != null && run?.totalDates != null) {
-    return `${label}（${run.completedDates}/${run.totalDates}）`;
+  const label = STAGE_LABELS[raw] || raw;
+  if (!label) return '';
+  if (raw === 'running' && run?.completedDates != null && run?.totalDates != null) {
+    return `${label} · 第 ${run.completedDates}/${run.totalDates} 个交易日`;
   }
   return label;
+}
+
+function formatElapsed(createdAt, now) {
+  const start = new Date(createdAt).getTime();
+  if (Number.isNaN(start)) return '';
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remain = seconds % 60;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`;
+  if (minutes > 0) return `${minutes} 分 ${remain} 秒`;
+  return `${remain} 秒`;
+}
+
+function elapsedLabel(status) {
+  if (status === 'queued' || status === 'submitting' || status === 'created') return '已等待';
+  if (status === 'running' || status === 'persisting' || status === 'cancelling') return '已运行';
+  return '';
 }
 
 export default function BacktestRunDetail() {
@@ -105,14 +124,17 @@ export default function BacktestRunDetail() {
   });
   const [logLoading, setLogLoading] = useState(true);
   const [logError, setLogError] = useState('');
+  const [now, setNow] = useState(() => Date.now());
   const runRequestSequence = useRef(0);
   const logRequestSequence = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
     const requestId = runRequestSequence.current + 1;
     runRequestSequence.current = requestId;
-    setLoading(true);
-    setError('');
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const nextRun = await typedBacktestClient.getRun(runId, currentDevelopmentUserId());
       if (requestId === runRequestSequence.current) {
@@ -125,12 +147,12 @@ export default function BacktestRunDetail() {
         });
       }
     } catch (loadError) {
-      if (requestId === runRequestSequence.current) {
+      if (!silent && requestId === runRequestSequence.current) {
         setRun(null);
         setError(errorMessage(loadError));
       }
     } finally {
-      if (requestId === runRequestSequence.current) setLoading(false);
+      if (!silent && requestId === runRequestSequence.current) setLoading(false);
     }
   }, [runId]);
 
@@ -182,12 +204,11 @@ export default function BacktestRunDetail() {
   useEffect(() => {
     if (!run || !ACTIVE_STATUSES.has(run.status)) return undefined;
     const timer = window.setInterval(() => {
-      load();
+      load({ silent: true });
       loadResult();
-      loadLogs();
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [load, loadLogs, loadResult, run]);
+  }, [load, loadResult, run]);
 
   const applyStreamPayload = useCallback((payload = {}, eventType) => {
     setRun((current) => {
@@ -264,6 +285,20 @@ export default function BacktestRunDetail() {
   });
 
   const statusLabel = useMemo(() => STATUS_LABELS[run?.status] || run?.status || '未知', [run]);
+  const headline = stageText(run);
+  const elapsedTitle = elapsedLabel(run?.status);
+  const elapsed = elapsedTitle && run?.createdAt ? formatElapsed(run.createdAt, now) : '';
+  const queuedAhead = Number(run?.queuedAhead);
+  const showQueue = (run?.status === 'queued' || run?.status === 'submitting')
+    && run?.queuedAhead != null
+    && run?.queuedAhead !== ''
+    && Number.isFinite(queuedAhead);
+
+  useEffect(() => {
+    if (!elapsedTitle || !run?.createdAt) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [elapsedTitle, run?.createdAt]);
 
   const cancel = async () => {
     setActionLoading(true);
@@ -329,11 +364,13 @@ export default function BacktestRunDetail() {
           description={<Space><span>新任务：<code>{retryCreated.runId}</code></span><Button size="small" onClick={() => navigate(`/backtests/${encodeURIComponent(retryCreated.runId)}`)}>查看新任务</Button></Space>}
         />
       )}
-      <Card title="运行状态" extra={<Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>}>
+      <Card title="运行状态" extra={<Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>刷新</Button>}>
         <Progress percent={Math.max(0, Math.min(100, Number(run?.progress || 0)))} format={(percent) => `${percent}%`} />
-        <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }}>
+        {headline && <Text strong style={{ display: 'block', marginTop: 8 }}>{headline}</Text>}
+        {elapsed && <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>{elapsedTitle} {elapsed}</Text>}
+        {showQueue && <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>前面还有 {queuedAhead} 个任务</Text>}
+        <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} style={{ marginTop: 12 }}>
           <Descriptions.Item label="任务 ID">{run?.runId || runId}</Descriptions.Item>
-          <Descriptions.Item label="当前阶段">{stageText(run)}</Descriptions.Item>
           <Descriptions.Item label="创建时间">{formatTime(run?.createdAt) || '--'}</Descriptions.Item>
           <Descriptions.Item label="重试次数">{run?.retryNo ?? 0}</Descriptions.Item>
           {run?.parentRunId && <Descriptions.Item label="原任务">{run.parentRunId}</Descriptions.Item>}

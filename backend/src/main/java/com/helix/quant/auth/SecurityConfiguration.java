@@ -24,7 +24,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authz -> {
                     authz.requestMatchers("/api/v1/my/templates", "/api/v1/my/templates/**").authenticated();
                     authz.requestMatchers("/health/**", "/api/v1/auth/**", "/api/v1/templates", "/api/v1/templates/*",
-                            "/internal/v1/**").permitAll();
+                            "/internal/v1/**", "/error").permitAll();
                     if (devHeaderEnabled) authz.requestMatchers("/api/v1/backtests/**").permitAll();
                     authz.anyRequest().authenticated();
                 })

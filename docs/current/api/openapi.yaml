@@ -16,6 +16,7 @@ tags:
   - name: Strategies
   - name: Templates
   - name: Backtests
+  - name: Simulator
   - name: MarketData
   - name: Entitlements
   - name: Notifications
@@ -470,11 +471,163 @@ paths:
         '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/simulator/accounts:
     get:
-      tags: [Backtests]
+      tags: [Simulator]
       operationId: listSimulatorAccounts
       security: [{bearerAuth: []}]
       responses:
         '200': {description: Simulator accounts, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAccountList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/simulator/sessions:
+    get:
+      tags: [Simulator]
+      operationId: listSimulatorSessions
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Simulator sessions, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSessionList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+    post:
+      tags: [Simulator]
+      operationId: createSimulatorSession
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateSimulatorSessionRequest'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSession'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/simulator/sessions/{sessionId}:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorSession
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Session detail, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSession'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/start:
+    post:
+      tags: [Simulator]
+      operationId: startSimulatorSession
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Started, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSession'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/pause:
+    post:
+      tags: [Simulator]
+      operationId: pauseSimulatorSession
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Paused, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSession'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/stop:
+    post:
+      tags: [Simulator]
+      operationId: stopSimulatorSession
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: liquidate, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200': {description: Stopped, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSession'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/advances:
+    get:
+      tags: [Simulator]
+      operationId: listSimulatorAdvances
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200': {description: Simulator advance history, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAdvanceList'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    post:
+      tags: [Simulator]
+      operationId: createSimulatorAdvance
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/CreateSimulatorAdvanceRequest'}}}}
+      responses:
+        '202': {description: Advance accepted, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAdvance'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/simulator/sessions/{sessionId}/advances:catchUp:
+    post:
+      tags: [Simulator]
+      operationId: catchUpSimulatorSession
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 20}}
+      responses:
+        '202': {description: Catch-up finished or stopped, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCatchUpResponse'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/simulator/sessions/{sessionId}/advances/{advanceId}:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorAdvance
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: advanceId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Advance status, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAdvance'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/positions:
+    get:
+      tags: [Simulator]
+      operationId: listSimulatorPositions
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: date, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Positions, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorPositionList'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/trades:
+    get:
+      tags: [Simulator]
+      operationId: listSimulatorTrades
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: tradeDate, in: query, schema: {type: string, format: date}}
+        - {name: pageSize, in: query, schema: {type: integer, default: 50}}
+      responses:
+        '200': {description: Trades, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorTradeList'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/equity-curve:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorEquityCurve
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Equity curve, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorEquityCurve'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/risk-events:
+    get:
+      tags: [Simulator]
+      operationId: listSimulatorRiskEvents
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Risk events, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/strategies:
     get:
       tags: [Strategies]
@@ -793,6 +946,20 @@ paths:
         '202': {description: 结果已接收或已幂等确认, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestResultAcceptance'}}}}
         '400': {$ref: '#/components/responses/ValidationError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
+  /internal/v1/simulator/advances/{advanceId}/result:
+    post:
+      tags: [Simulator]
+      operationId: acceptInternalSimulatorAdvanceResult
+      summary: 接收模拟日推进结果
+      description: 内部接口；HMAC 校验后按 expectedPortfolioStateVersion 乐观锁写入，冲突返回 409，重放幂等。
+      parameters:
+        - {name: advanceId, in: path, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAdvanceResult'}}}}
+      responses:
+        '202': {description: 结果已接收或已幂等确认, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAdvanceAcceptance'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
   /api/v1/backtests/{runId}/cancel:
     post:
       tags: [Backtests]
@@ -1960,6 +2127,19 @@ components:
         strategyName:
           type: [string, 'null']
           description: Frozen request snapshot name, or the current catalog name when the snapshot has none.
+        datasetDisplayName:
+          type: [string, 'null']
+          description: Current catalog display name for the run dataset. Historical snapshots keep their own displayName.
+        totalReturn:
+          type: [number, 'null']
+          description: Succeeded result total return. Absent until a result summary exists.
+        maxDrawdown:
+          type: [number, 'null']
+          description: Succeeded result max drawdown. Absent until a result summary exists.
+        queuedAhead:
+          type: [integer, 'null']
+          minimum: 0
+          description: Earlier queued or submitting runs. Present only while this run is still waiting.
         requestSnapshot:
           type: object
           description: Immutable run metadata used to identify and compare the backtest.
@@ -1979,6 +2159,7 @@ components:
                 id: {type: string}
                 version: {type: string}
                 adjustmentMode: {type: string}
+                displayName: {type: string}
               additionalProperties: true
           additionalProperties: true
     BacktestEvent:
@@ -2166,7 +2347,180 @@ components:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {type: object}}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SimulatorAccountSummary'}
+    SimulatorAccountSummary:
+      type: object
+      required: [id, status, initialCapital, portfolioStateVersion]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [CREATED, RUNNING, PAUSED, STOPPED]}
+        sourceBacktestRunId: {type: string}
+        startDate: {type: string, format: date}
+        asofDate: {type: [string, 'null'], format: date}
+        initialCapital: {type: number}
+        cash: {type: number}
+        portfolioStateVersion: {type: integer, format: int64}
+        updatedAt: {type: string, format: date-time}
+    SimulatorAdvanceResult:
+      type: object
+      required: [schemaVersion, advanceId, sessionId, tradeDate, status, expectedPortfolioStateVersion]
+      properties:
+        schemaVersion: {type: string, enum: ['1.0']}
+        advanceId: {type: string}
+        sessionId: {type: string}
+        tradeDate: {type: string, format: date}
+        status: {type: string, enum: [succeeded, failed]}
+        errorCode: {type: [string, 'null']}
+        expectedPortfolioStateVersion: {type: integer, format: int64}
+        dayTrades: {type: array, items: {type: object, additionalProperties: true}}
+        portfolioState: {type: object, additionalProperties: true}
+        positionSnapshots:
+          type: array
+          description: End-of-day market marks for all open positions. Missing marks leave the equity point unrecorded.
+          items:
+            type: object
+            required: [symbol, quantity, marketPrice, marketValue, avgCost]
+            properties:
+              symbol: {type: string}
+              quantity: {type: number}
+              marketPrice: {type: number}
+              marketValue: {type: number}
+              avgCost: {type: number}
+        warnings: {type: array, items: {type: object, additionalProperties: true}}
+        generatedAt: {type: string, format: date-time}
+        celeryTaskId: {type: string}
+    SimulatorAdvanceAcceptance:
+      type: object
+      required: [advanceId, duplicate]
+      properties:
+        advanceId: {type: string}
+        duplicate: {type: boolean}
+    CreateSimulatorSessionRequest:
+      type: object
+      required: [sourceBacktestRunId, agreementVersion]
+      properties:
+        sourceBacktestRunId: {type: string}
+        startDate:
+          type: string
+          format: date
+          description: >
+            Optional. Defaults to the next trading day after the source backtest dateRange.end.
+            Explicit values must be trading days within [coverageStart, latestCompleteTradingDate].
+            The default may be after the current latestCompleteTradingDate; advances wait until data is ready.
+        agreementVersion: {type: string}
+    CreateSimulatorAdvanceRequest:
+      type: object
+      properties:
+        tradeDate: {type: string, format: date}
+    SimulatorSessionList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SimulatorSession'}}
+    SimulatorSession:
+      type: object
+      required: [id, status, sourceBacktestRunId, startDate, initialCapital, portfolioStateVersion]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [CREATED, RUNNING, PAUSED, STOPPED]}
+        sourceBacktestRunId: {type: string}
+        strategyVersionId: {type: string}
+        entryPoint: {type: string}
+        startDate: {type: string, format: date}
+        asofDate: {type: [string, 'null'], format: date}
+        initialCapital: {type: number}
+        cash: {type: number}
+        portfolioStateVersion: {type: integer, format: int64}
+        symbols: {type: array, items: {type: string}}
+        dataset: {type: object, additionalProperties: true}
+        qwesdkVersion: {type: string}
+        agreementVersion: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    SimulatorAdvance:
+      type: object
+      required: [id, sessionId, tradeDate, status, portfolioStateVersionBefore]
+      properties:
+        id: {type: string}
+        sessionId: {type: string}
+        tradeDate: {type: string, format: date}
+        status: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED]}
+        errorCode: {type: [string, 'null']}
+        gatewayRequestId: {type: string}
+        celeryTaskId: {type: string}
+        portfolioStateVersionBefore: {type: integer, format: int64}
+        portfolioStateVersionAfter: {type: [integer, 'null'], format: int64}
+        resultSummary: {type: object, additionalProperties: true}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: [string, 'null'], format: date-time}
+    SimulatorAdvanceList:
+      type: object
+      required: [items, page, pageSize, hasNext]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SimulatorAdvance'}}
+        page: {type: integer}
+        pageSize: {type: integer}
+        hasNext: {type: boolean}
+    SimulatorPositionList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SimulatorPosition'}}
+    SimulatorPosition:
+      type: object
+      required: [symbol, quantity, avgCost]
+      properties:
+        symbol: {type: string}
+        quantity: {type: number}
+        avgCost: {type: number}
+        marketPrice: {type: [number, 'null']}
+        marketValue: {type: [number, 'null']}
+    SimulatorTradeList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SimulatorTrade'}}
+    SimulatorTrade:
+      type: object
+      required: [id, tradeDate, symbol, side, quantity, price]
+      properties:
+        id: {type: string}
+        tradeDate: {type: string, format: date}
+        symbol: {type: string}
+        side: {type: string, enum: [buy, sell]}
+        quantity: {type: number}
+        price: {type: number}
+        commission: {type: [number, 'null']}
+        tax: {type: [number, 'null']}
+        transferFee: {type: [number, 'null']}
+        executedAt: {type: [string, 'null'], format: date-time}
+    SimulatorEquityCurve:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SimulatorEquityPoint'}}
+    SimulatorEquityPoint:
+      type: object
+      required: [tradeDate, cash, positionValue, totalValue]
+      properties:
+        tradeDate: {type: string, format: date}
+        cash: {type: number}
+        positionValue: {type: number}
+        totalValue: {type: number}
+        dailyReturn:
+          type: [number, 'null']
+          description: Daily return as a decimal ratio, e.g. 0.01 for 1 percent.
+    SimulatorCatchUpResponse:
+      type: object
+      required: [sessionId, requestedDays, completedDays, stopReason, advances]
+      properties:
+        sessionId: {type: string}
+        requestedDays: {type: integer}
+        completedDays: {type: integer}
+        stopReason: {type: string}
+        advances: {type: array, items: {$ref: '#/components/schemas/SimulatorAdvance'}}
     Dataset:
       type: object
       required: [id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, storageMode]
@@ -2175,6 +2529,7 @@ components:
         version: {type: string}
         manifestHash: {type: string}
         adjustmentMode: {type: string}
+        displayName: {type: [string, 'null'], description: Human-readable dataset name. The id remains the catalog key.}
         storageMode: {enum: [immutable_table, current_view]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}

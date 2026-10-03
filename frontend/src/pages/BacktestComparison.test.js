@@ -183,6 +183,41 @@ test('searches a completed run by its full id suffix', async () => {
   expect(screen.queryByRole('option', { name: /bt_right/ })).not.toBeInTheDocument();
 });
 
+test('shows a frozen dataset name and marks a catalog-only name as current', async () => {
+  typedBacktestClient.listRuns.mockResolvedValue({
+    items: [
+      {
+        runId: 'bt_named',
+        status: 'succeeded',
+        createdAt: '2026-10-02T07:19:02Z',
+        requestSnapshot: {
+          strategyName: '布林带',
+          dateRange: { start: '2025-10-02', end: '2026-09-30' },
+          dataset: { id: 'V', version: '4', adjustmentMode: 'none', displayName: 'A股日线' }
+        }
+      },
+      {
+        runId: 'bt_catalog_dataset',
+        status: 'succeeded',
+        createdAt: '2026-09-30T13:36:20Z',
+        datasetDisplayName: 'A股日线',
+        requestSnapshot: {
+          strategyName: '布林带',
+          dataset: { id: 'V', version: '4', adjustmentMode: 'none' }
+        }
+      }
+    ],
+    page: { hasNext: false }
+  });
+  renderPage();
+
+  await screen.findByText(/共 2 次已完成回测/);
+  await userEvent.click(screen.getByRole('combobox', { name: '左侧回测' }));
+  expect(await screen.findByRole('option', { name: /A股日线 · 不复权 · 版本 4/ })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /A股日线（当前目录） · 不复权 · 版本 4/ })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /V v4/ })).not.toBeInTheDocument();
+});
+
 test('labels a catalog strategy name separately from a missing historical name', async () => {
   typedBacktestClient.listRuns.mockResolvedValue({
     items: [
@@ -214,6 +249,20 @@ test('labels a catalog strategy name separately from a missing historical name',
 
   await userEvent.click(screen.getByRole('combobox', { name: '右侧回测' }));
   expect(await screen.findByRole('option', { name: /策略名称未保存 · sv-missing/ })).toBeInTheDocument();
+});
+
+test('prefills the left run from the list link', async () => {
+  typedBacktestClient.listRuns.mockResolvedValue({ items: completedRuns, page: { hasNext: false } });
+  render(
+    <MemoryRouter initialEntries={['/backtest-comparison?left=bt_left']}>
+      <Routes>
+        <Route path="/backtest-comparison" element={<BacktestComparison />} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole('region', { name: 'A 回测信息' })).toHaveTextContent('KDJ 金叉策略 · v3');
+  expect(screen.queryByRole('region', { name: 'B 回测信息' })).not.toBeInTheDocument();
 });
 
 test('shows validation and retryable error states', async () => {

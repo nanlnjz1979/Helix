@@ -44,7 +44,7 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
         return jdbc.query(
                         "SELECT id, version, manifest_hash, adjustment_mode, coverage_start, coverage_end, quality_status, lifecycle_status, "
                         + "schema_version, manifest_json, component_coverage_json, latest_complete_trading_date, "
-                        + "common_backtest_end, point_in_time_json, storage_mode "
+                        + "common_backtest_end, point_in_time_json, storage_mode, display_name "
                         + "FROM dataset_versions WHERE id = ? AND version = ? AND lifecycle_status = 'ready'",
                 this::mapDataset, datasetId, version).stream().findFirst();
     }
@@ -72,7 +72,7 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
                 readJson(rs.getString("manifest_json")), readJson(rs.getString("component_coverage_json")),
                 rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
                 rs.getObject("common_backtest_end", java.time.LocalDate.class), readJson(rs.getString("point_in_time_json")),
-                rs.getString("storage_mode"));
+                rs.getString("storage_mode"), rs.getString("display_name"));
     }
 
     private Map<String, Object> readSchema(String value) {

@@ -1,0 +1,46 @@
+.run-list-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-list-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.run-list-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.run-list-title .ant-typography {
+  font-size: 16px;
+}
+
+.run-list-metrics {
+  display: flex;
+  gap: 16px;
+  color: #5C6B7A;
+  font-size: 13px;
+}
+
+.run-list-metrics b {
+  margin-left: 6px;
+  color: #1A2332;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-list-metrics b.up { color: #C7362F; }
+.run-list-metrics b.down { color: #1F7A4D; }
+
+.run-list-id {
+  color: #5C6B7A;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

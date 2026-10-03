@@ -6,6 +6,7 @@ import {
   typedEntitlementClient,
   typedHealthClient,
   typedNotificationClient,
+  typedSimulatorClient,
   typedStrategyClient,
   typedTemplateClient
 } from './typedHelixApi';
@@ -948,5 +949,49 @@ describe('typed notification client', () => {
     expect(global.fetch.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer access-token');
     expect(global.fetch.mock.calls[1][0].method).toBe('POST');
     expect(global.fetch.mock.calls[1][0].url).toContain('/api/v1/notifications/ntf_1/read');
+  });
+});
+
+describe('typed simulator client', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    global.fetch = jest.fn();
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  test('posts an advance with bearer token and does not clear the session on 401', async () => {
+    window.localStorage.setItem('token', 'access-token');
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({
+      code: 'AUTHENTICATION_REQUIRED',
+      message: '请先登录后继续'
+    }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
+
+    await expect(typedSimulatorClient.createAdvance('sims_1')).rejects.toThrow(/401/);
+    expect(global.fetch.mock.calls[0][0].url).toContain('/api/v1/simulator/sessions/sims_1/advances');
+    expect(global.fetch.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer access-token');
+    expect(window.localStorage.getItem('token')).toBe('access-token');
+  });
+
+  test('queries paged advance history and date-filtered simulator trades', async () => {
+    global.fetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [], page: 2, pageSize: 25, hasNext: false }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      }));
+
+    await typedSimulatorClient.listAdvances('sims_1', 2, 25);
+    await typedSimulatorClient.listTrades('sims_1', 200, '2026-10-08');
+
+    expect(global.fetch.mock.calls[0][0].url)
+      .toContain('/api/v1/simulator/sessions/sims_1/advances?page=2&pageSize=25');
+    expect(global.fetch.mock.calls[1][0].url)
+      .toContain('/api/v1/simulator/sessions/sims_1/trades?pageSize=200&tradeDate=2026-10-08');
   });
 });

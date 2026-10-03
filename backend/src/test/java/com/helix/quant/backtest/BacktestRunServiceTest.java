@@ -40,6 +40,22 @@ class BacktestRunServiceTest {
     }
 
     @Test
+    void reportsEarlierWaitingRunsOnlyWhileTheRunIsStillWaiting() {
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-10-02T10:00:00Z");
+        when(repository.findByIdForOwner("bt_1", "user-1")).thenReturn(Optional.of(new BacktestRunSnapshot(
+                "bt_1", "user-1", "sv-1", BacktestRunStatus.QUEUED, 0, "queued", "idem", Map.of(), createdAt)));
+        when(repository.countQueuedAhead(createdAt, "bt_1")).thenReturn(3);
+
+        assertThat(service.get("bt_1", "user-1").queuedAhead()).isEqualTo(3);
+
+        when(repository.findByIdForOwner("bt_1", "user-1")).thenReturn(Optional.of(new BacktestRunSnapshot(
+                "bt_1", "user-1", "sv-1", BacktestRunStatus.SUCCEEDED, 100, "completed", "idem", Map.of(), createdAt)));
+
+        assertThat(service.get("bt_1", "user-1").queuedAhead()).isNull();
+        verify(repository, times(1)).countQueuedAhead(createdAt, "bt_1");
+    }
+
+    @Test
     void listsRunsWithNormalizedStatusAndCursorParameters() {
         BacktestRunPage expected = new BacktestRunPage(List.of(), new com.helix.quant.strategy.PageInfo(null, false, 25, 0));
         when(repository.findPage("user-1", "running", "cursor-1", 25)).thenReturn(expected);

@@ -4,6 +4,7 @@ import createClient from 'openapi-fetch/dist/index.cjs';
 import type { Middleware } from 'openapi-fetch';
 import type { components, external, paths } from '../generated/helix-api';
 import { runtimeConfig } from '../config/runtimeConfig';
+import { getAccessToken } from './authSession';
 
 const apiRoot = runtimeConfig.apiBaseUrl.replace(/\/api\/v1\/?$/, '');
 const healthBaseUrl = runtimeConfig.healthBaseUrl || apiRoot;
@@ -58,7 +59,7 @@ const healthApi = createClient<paths>({ baseUrl: healthBaseUrl, fetch: fetchAtRe
 
 const authMiddleware: Middleware = {
   onRequest({ request }) {
-    const token = window.localStorage.getItem('token');
+    const token = getAccessToken();
     if (token) request.headers.set('Authorization', `Bearer ${token}`);
   }
 };
@@ -523,6 +524,128 @@ export const typedBacktestClient = {
         headers: developmentUserHeaders(developmentUserId)
       }),
       'quality'
+    );
+  }
+};
+
+export const typedSimulatorClient = {
+  listSessions(): Promise<components['schemas']['SimulatorSessionList']> {
+    return readTypedResponse(helixApi.GET('/api/v1/simulator/sessions'), 'Simulator session list request');
+  },
+  listAccounts(): Promise<components['schemas']['SimulatorAccountList']> {
+    return readTypedResponse(helixApi.GET('/api/v1/simulator/accounts'), 'Simulator account list request');
+  },
+  createSession(
+    request: components['schemas']['CreateSimulatorSessionRequest']
+  ): Promise<components['schemas']['SimulatorSession']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions', { body: request }),
+      'Create simulator session request'
+    );
+  },
+  getSession(sessionId: string): Promise<components['schemas']['SimulatorSession']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}', { params: { path: { sessionId } } }),
+      'Get simulator session request'
+    );
+  },
+  startSession(sessionId: string): Promise<components['schemas']['SimulatorSession']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions/{sessionId}/start', { params: { path: { sessionId } } }),
+      'Start simulator session request'
+    );
+  },
+  pauseSession(sessionId: string): Promise<components['schemas']['SimulatorSession']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions/{sessionId}/pause', { params: { path: { sessionId } } }),
+      'Pause simulator session request'
+    );
+  },
+  stopSession(sessionId: string, liquidate = false): Promise<components['schemas']['SimulatorSession']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions/{sessionId}/stop', {
+        params: { path: { sessionId }, query: { liquidate } }
+      }),
+      'Stop simulator session request'
+    );
+  },
+  createAdvance(
+    sessionId: string,
+    request: components['schemas']['CreateSimulatorAdvanceRequest'] = {}
+  ): Promise<components['schemas']['SimulatorAdvance']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions/{sessionId}/advances', {
+        params: { path: { sessionId } },
+        ...(request?.tradeDate ? { body: request } : {})
+      }),
+      'Create simulator advance request'
+    );
+  },
+  catchUp(
+    sessionId: string,
+    maxDays = 20
+  ): Promise<components['schemas']['SimulatorCatchUpResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions/{sessionId}/advances:catchUp', {
+        params: { path: { sessionId }, query: { maxDays } }
+      }),
+      'Catch up simulator session request'
+    );
+  },
+  getAdvance(sessionId: string, advanceId: string): Promise<components['schemas']['SimulatorAdvance']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/advances/{advanceId}', {
+        params: { path: { sessionId, advanceId } }
+      }),
+      'Get simulator advance request'
+    );
+  },
+  listAdvances(
+    sessionId: string,
+    page = 1,
+    pageSize = 50
+  ): Promise<components['schemas']['SimulatorAdvanceList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/advances', {
+        params: { path: { sessionId }, query: { page, pageSize } }
+      }),
+      'List simulator advances request'
+    );
+  },
+  listPositions(sessionId: string, date?: string): Promise<components['schemas']['SimulatorPositionList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/positions', {
+        params: { path: { sessionId }, query: date ? { date } : {} }
+      }),
+      'List simulator positions request'
+    );
+  },
+  listTrades(
+    sessionId: string,
+    pageSize = 50,
+    tradeDate?: string
+  ): Promise<components['schemas']['SimulatorTradeList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/trades', {
+        params: { path: { sessionId }, query: { pageSize, ...(tradeDate ? { tradeDate } : {}) } }
+      }),
+      'List simulator trades request'
+    );
+  },
+  getEquityCurve(sessionId: string): Promise<components['schemas']['SimulatorEquityCurve']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/equity-curve', {
+        params: { path: { sessionId } }
+      }),
+      'Get simulator equity curve request'
+    );
+  },
+  listRiskEvents(sessionId: string): Promise<{ items?: Array<Record<string, unknown>> }> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/risk-events', {
+        params: { path: { sessionId } }
+      }),
+      'List simulator risk events request'
     );
   }
 };

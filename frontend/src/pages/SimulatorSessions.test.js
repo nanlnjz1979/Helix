@@ -1,0 +1,418 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import SimulatorSessions, {
+  SIM_AGREEMENT_VERSION,
+  previewCatchUp,
+  statusLabel
+} from './SimulatorSessions';
+
+jest.mock('echarts-for-react', () => function MockChart() {
+  return <div data-testid="simulator-equity-chart" />;
+});
+
+jest.mock('../services/typedHelixApi', () => ({
+  typedSimulatorClient: {
+    listSessions: jest.fn(),
+    createSession: jest.fn(),
+    getSession: jest.fn(),
+    startSession: jest.fn(),
+    pauseSession: jest.fn(),
+    stopSession: jest.fn(),
+    createAdvance: jest.fn(),
+    catchUp: jest.fn(),
+    getAdvance: jest.fn(),
+    listPositions: jest.fn(),
+    listTrades: jest.fn(),
+    listAdvances: jest.fn(),
+    getEquityCurve: jest.fn(),
+    listRiskEvents: jest.fn()
+  },
+  typedBacktestClient: {
+    listRuns: jest.fn(),
+    getRun: jest.fn()
+  }
+}));
+
+const { typedSimulatorClient, typedBacktestClient } = require('../services/typedHelixApi');
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  typedBacktestClient.getRun.mockResolvedValue({
+    id: 'bt_1',
+    strategyName: '均线策略',
+    requestSnapshot: {
+      strategyName: '均线策略',
+      dateRange: { start: '2024-01-02', end: '2024-06-30' }
+    }
+  });
+});
+
+test('statusLabel maps lifecycle enums to Chinese', () => {
+  expect(statusLabel('RUNNING')).toBe('运行中');
+  expect(statusLabel('SUCCEEDED')).toBe('成功');
+  expect(statusLabel('DATASET_NOT_READY')).toBe('DATASET_NOT_READY');
+});
+
+test('previewCatchUp counts weekdays up to latest complete and maxDays', () => {
+  expect(previewCatchUp({
+    asofDate: '2026-08-28',
+    startDate: '2026-08-31',
+    dataset: { latestCompleteTradingDate: '2026-09-02' }
+  }, 20)).toEqual({
+    from: '2026-08-31',
+    to: '2026-09-02',
+    days: 3
+  });
+  expect(previewCatchUp({
+    asofDate: null,
+    startDate: '2026-08-31',
+    dataset: { latestCompleteTradingDate: '2026-12-31' }
+  }, 2).days).toBe(2);
+});
+
+test('lists simulator sessions with strategy title and Chinese status', async () => {
+  typedSimulatorClient.listSessions.mockResolvedValue({
+    items: [{
+      id: 'sims_1',
+      status: 'CREATED',
+      sourceBacktestRunId: 'bt_1',
+      startDate: '2026-10-08',
+      asofDate: null,
+      cash: 100000,
+      updatedAt: '2026-10-08T01:00:00Z'
+    }]
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/sim']}>
+      <Routes>
+        <Route path="/sim" element={<SimulatorSessions />} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole('heading', { name: '模拟交易' })).toBeInTheDocument();
+  expect(await screen.findByText('均线策略')).toBeInTheDocument();
+  expect(screen.getByText('已创建')).toBeInTheDocument();
+  expect(screen.getByText(/sims_1/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /创建模拟会话/ })).toBeInTheDocument();
+});
+
+test('creates session from selected succeeded backtest', async () => {
+  typedSimulatorClient.listSessions.mockResolvedValue({ items: [] });
+  typedBacktestClient.listRuns.mockResolvedValue({
+    items: [{
+      id: 'bt_9',
+      status: 'succeeded',
+      strategyName: '均线策略',
+      requestSnapshot: { dateRange: { start: '2024-01-02', end: '2024-06-30' } }
+    }]
+  });
+  typedSimulatorClient.createSession.mockResolvedValue({
+    id: 'sims_new',
+    status: 'CREATED',
+    startDate: '2024-07-01',
+    sourceBacktestRunId: 'bt_9'
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/sim']}>
+      <Routes>
+        <Route path="/sim" element={<SimulatorSessions />} />
+        <Route path="/sim/:sessionId" element={<div>详情</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  await userEvent.click((await screen.findAllByRole('button', { name: /创建模拟会话/ }))[0]);
+  await waitFor(() => expect(typedBacktestClient.listRuns).toHaveBeenCalledWith({
+    status: 'succeeded',
+    pageSize: 50
+  }));
+
+  const combobox = await screen.findByRole('combobox');
+  await userEvent.click(combobox);
+  const option = await screen.findByText(/均线策略 · bt_9/);
+  await userEvent.click(option);
+  await userEvent.click(screen.getByRole('button', { name: /创建并进入/ }));
+
+  await waitFor(() => {
+    expect(typedSimulatorClient.createSession).toHaveBeenCalledWith({
+      sourceBacktestRunId: 'bt_9',
+      agreementVersion: SIM_AGREEMENT_VERSION
+    });
+  });
+  expect(await screen.findByText('详情')).toBeInTheDocument();
+});
+
+test('auto-creates session from backtest query and navigates to detail', async () => {
+  typedSimulatorClient.listSessions.mockResolvedValue({ items: [] });
+  typedSimulatorClient.createSession.mockResolvedValue({
+    id: 'sims_new',
+    status: 'CREATED',
+    startDate: '2024-07-01',
+    sourceBacktestRunId: 'bt_9'
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/sim?sourceBacktestRunId=bt_9']}>
+      <Routes>
+        <Route path="/sim" element={<SimulatorSessions />} />
+        <Route path="/sim/:sessionId" element={<div>详情</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  await waitFor(() => {
+    expect(typedSimulatorClient.createSession).toHaveBeenCalledWith({
+      sourceBacktestRunId: 'bt_9',
+      agreementVersion: SIM_AGREEMENT_VERSION
+    });
+  });
+  expect(await screen.findByText('详情')).toBeInTheDocument();
+});
+
+test('failed auto-create clears creating banner', async () => {
+  typedSimulatorClient.listSessions.mockResolvedValue({ items: [] });
+  typedSimulatorClient.createSession.mockRejectedValue(new Error('回测结束后尚无可用交易日'));
+
+  render(
+    <MemoryRouter initialEntries={['/sim?sourceBacktestRunId=bt_stale']}>
+      <Routes>
+        <Route path="/sim" element={<SimulatorSessions />} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  expect((await screen.findAllByText(/回测结束后尚无可用交易日/)).length).toBeGreaterThan(0);
+  await waitFor(() => {
+    expect(screen.queryByText('正在创建模拟会话…')).not.toBeInTheDocument();
+  });
+});
+
+function mockDetailSession(overrides = {}) {
+  typedSimulatorClient.getSession.mockResolvedValue({
+    id: 'sims_1',
+    status: 'RUNNING',
+    sourceBacktestRunId: 'bt_1',
+    startDate: '2026-10-08',
+    asofDate: null,
+    initialCapital: 100000,
+    cash: 100000,
+    portfolioStateVersion: 0,
+    qwesdkVersion: '1.0.14',
+    dataset: { latestCompleteTradingDate: '2026-10-10' },
+    ...overrides
+  });
+  typedSimulatorClient.listPositions.mockResolvedValue({ items: [] });
+  typedSimulatorClient.listTrades.mockResolvedValue({ items: [] });
+  typedSimulatorClient.getEquityCurve.mockResolvedValue({ items: [] });
+  typedSimulatorClient.listAdvances.mockResolvedValue({ items: [], page: 1, pageSize: 50, hasNext: false });
+  typedSimulatorClient.listRiskEvents.mockResolvedValue({ items: [] });
+}
+
+function renderDetail() {
+  return render(
+    <MemoryRouter initialEntries={['/sim/sims_1']}>
+      <Routes>
+        <Route path="/sim/:sessionId" element={<SimulatorSessions />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+test('shows session detail clock, strategy title, cash, and Chinese status', async () => {
+  mockDetailSession();
+  renderDetail();
+
+  expect(await screen.findByRole('heading', { name: '均线策略' })).toBeInTheDocument();
+  expect(screen.getByText('运行中')).toBeInTheDocument();
+  expect(screen.getByText('已推进至')).toBeInTheDocument();
+  expect(screen.getByText('尚未推进')).toBeInTheDocument();
+  expect(screen.getByText(/下一交易日/)).toBeInTheDocument();
+  expect(screen.getByText(/现金/)).toBeInTheDocument();
+  expect(screen.getByText('100,000.00')).toBeInTheDocument();
+  expect(screen.getByText('推进一天')).toBeInTheDocument();
+  expect(screen.getByText('推进到最新')).toBeInTheDocument();
+  expect(screen.getByText('暂停')).toBeInTheDocument();
+  expect(screen.getByText(/模拟不等于真实交易/)).toBeInTheDocument();
+  expect(screen.getByText('本次推进')).toBeInTheDocument();
+  expect(screen.getByText(/点上方「推进一天」/)).toBeInTheDocument();
+  expect(screen.queryByText(/QWeSDK/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByText('技术信息'));
+  expect(await screen.findByText(/QWeSDK/)).toBeInTheDocument();
+  expect(screen.getAllByText(/sims_1/).length).toBeGreaterThan(0);
+});
+
+test('links an equity date to its advance history and point-in-time ledger', async () => {
+  mockDetailSession({ asofDate: '2026-10-09' });
+  typedSimulatorClient.getEquityCurve.mockResolvedValue({ items: [
+    { tradeDate: '2026-10-08', cash: 90000, positionValue: 10000, totalValue: 100000, dailyReturn: 0 },
+    { tradeDate: '2026-10-09', cash: 85000, positionValue: 18000, totalValue: 103000, dailyReturn: 0.03 }
+  ] });
+  typedSimulatorClient.listPositions.mockResolvedValue({ items: [
+    { symbol: '000651', quantity: 1000, avgCost: 40, marketPrice: null, marketValue: null }
+  ] });
+  typedSimulatorClient.listAdvances.mockResolvedValue({
+    items: [
+      { id: 'simadv_2', tradeDate: '2026-10-09', status: 'SUCCEEDED', resultSummary: { dayTradeCount: 1 } },
+      { id: 'simadv_1', tradeDate: '2026-10-08', status: 'SUCCEEDED', resultSummary: { dayTradeCount: 2 } },
+      { id: 'simadv_failed', tradeDate: '2026-10-07', status: 'FAILED', errorCode: 'DATASET_NOT_READY' }
+    ],
+    page: 1,
+    pageSize: 50,
+    hasNext: false
+  });
+  renderDetail();
+
+  expect(await screen.findByText('权益曲线与推进历史')).toBeInTheDocument();
+  expect(await screen.findByText('失败')).toBeInTheDocument();
+  expect(screen.getByText('103,000.00')).toBeInTheDocument();
+  expect(await screen.findByText('估值缺失')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /2026-10-08.*2 笔成交/ }));
+
+  await waitFor(() => {
+    expect(typedSimulatorClient.listPositions).toHaveBeenCalledWith('sims_1', '2026-10-08');
+    expect(typedSimulatorClient.listTrades).toHaveBeenCalledWith('sims_1', 200, '2026-10-08');
+  });
+});
+
+test('confirms before stopping a session', async () => {
+  mockDetailSession();
+  typedSimulatorClient.stopSession.mockResolvedValue({ id: 'sims_1', status: 'STOPPED' });
+  renderDetail();
+
+  await userEvent.click(await screen.findByText('停止'));
+  expect(await screen.findByText(/确认停止该模拟会话/)).toBeInTheDocument();
+  expect(typedSimulatorClient.stopSession).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: /确.*认/ }));
+  await waitFor(() => {
+    expect(typedSimulatorClient.stopSession).toHaveBeenCalledWith('sims_1', false);
+  });
+});
+
+test('created session offers start-and-advance primary action', async () => {
+  mockDetailSession({ status: 'CREATED', asofDate: null, startDate: '2026-08-31' });
+  typedSimulatorClient.startSession.mockResolvedValue({
+    id: 'sims_1',
+    status: 'RUNNING',
+    sourceBacktestRunId: 'bt_1',
+    startDate: '2026-08-31',
+    asofDate: null,
+    cash: 100000,
+    initialCapital: 100000,
+    portfolioStateVersion: 0,
+    qwesdkVersion: '1.0.14',
+    dataset: { latestCompleteTradingDate: '2026-09-30' }
+  });
+  typedSimulatorClient.createAdvance.mockResolvedValue({
+    id: 'simadv_1',
+    tradeDate: '2026-08-31',
+    status: 'RUNNING'
+  });
+  renderDetail();
+
+  expect(await screen.findByText(/先启动，再推进第一天/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /启动并推进一天/ }));
+  await waitFor(() => {
+    expect(typedSimulatorClient.startSession).toHaveBeenCalledWith('sims_1');
+    expect(typedSimulatorClient.createAdvance).toHaveBeenCalledWith('sims_1', {});
+  });
+});
+
+test('previews catch-up span before submitting', async () => {
+  mockDetailSession({
+    startDate: '2026-08-31',
+    asofDate: '2026-08-28',
+    dataset: { latestCompleteTradingDate: '2026-09-02' }
+  });
+  typedSimulatorClient.catchUp.mockResolvedValue({
+    sessionId: 'sims_1',
+    requestedDays: 20,
+    completedDays: 0,
+    stopReason: 'CAUGHT_UP',
+    advances: []
+  });
+  renderDetail();
+
+  await userEvent.click(await screen.findByText('推进到最新'));
+  expect(await screen.findByText(/将推进 2026-08-31 → 2026-09-02/)).toBeInTheDocument();
+  expect(screen.getByText(/共 3 个交易日/)).toBeInTheDocument();
+  expect(typedSimulatorClient.catchUp).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: /开始推进/ }));
+  await waitFor(() => {
+    expect(typedSimulatorClient.catchUp).toHaveBeenCalledWith('sims_1', 20);
+  });
+});
+
+test('surfaces failed advance result with retry action', async () => {
+  mockDetailSession({ startDate: '2026-08-31', asofDate: null });
+  typedSimulatorClient.createAdvance.mockResolvedValue({
+    id: 'simadv_1',
+    tradeDate: '2026-08-31',
+    status: 'FAILED',
+    errorCode: 'DATASET_NOT_READY'
+  });
+  renderDetail();
+
+  await userEvent.click(await screen.findByText('推进一天'));
+  expect(await screen.findByText('DATASET_NOT_READY')).toBeInTheDocument();
+  expect(screen.getByText(/该日行情未就绪/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '重试这一天' })).toBeInTheDocument();
+});
+
+test('shows cash delta after a successful advance completes', async () => {
+  mockDetailSession({ startDate: '2026-08-31', asofDate: null, cash: 100000 });
+  typedSimulatorClient.createAdvance.mockResolvedValue({
+    id: 'simadv_1',
+    tradeDate: '2026-08-31',
+    status: 'RUNNING'
+  });
+  typedSimulatorClient.getAdvance
+    .mockResolvedValueOnce({
+      id: 'simadv_1',
+      tradeDate: '2026-08-31',
+      status: 'RUNNING'
+    })
+    .mockResolvedValue({
+      id: 'simadv_1',
+      tradeDate: '2026-08-31',
+      status: 'SUCCEEDED'
+    });
+
+  renderDetail();
+  await userEvent.click(await screen.findByText('推进一天'));
+
+  typedSimulatorClient.getSession.mockResolvedValue({
+    id: 'sims_1',
+    status: 'RUNNING',
+    sourceBacktestRunId: 'bt_1',
+    startDate: '2026-08-31',
+    asofDate: '2026-08-31',
+    initialCapital: 100000,
+    cash: 76585.54,
+    portfolioStateVersion: 1,
+    qwesdkVersion: '1.0.14',
+    dataset: { latestCompleteTradingDate: '2026-09-30' }
+  });
+  typedSimulatorClient.listTrades.mockResolvedValue({
+    items: [{
+      id: 'tr_1',
+      symbol: '000333',
+      side: 'buy',
+      quantity: 100,
+      price: 86.61,
+      executedAt: '2026-08-31'
+    }]
+  });
+
+  await waitFor(() => {
+    expect(screen.getByText(/当日成交 1 笔/)).toBeInTheDocument();
+  }, { timeout: 4000 });
+  expect(screen.getAllByText(/现金/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/76,585\.54/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/-23,414\.46/).length).toBeGreaterThan(0);
+});

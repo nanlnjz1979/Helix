@@ -1,0 +1,197 @@
+package com.helix.quant.simulator;
+
+import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.backtest.BacktestRunRepository;
+import com.helix.quant.backtest.BacktestRunSnapshot;
+import com.helix.quant.backtest.BacktestRunStatus;
+import com.helix.quant.backtest.DatasetVersionRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class SimulatorSessionServiceTest {
+    @Mock SimulatorSessionRepository sessions;
+    @Mock BacktestRunRepository backtests;
+    @Mock BacktestCatalogRepository catalog;
+
+    private SimulatorSessionService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new SimulatorSessionService(sessions, backtests, catalog);
+    }
+
+    @Test
+    void defaultsStartDateToNextTradingDayAfterBacktestEnd() {
+        // backtest dateRange.end = 2024-06-30 (Sun) → next weekday 2024-07-01
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SimulatorSessionResponse response = service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+
+        assertThat(response.startDate()).isEqualTo(LocalDate.of(2024, 7, 1));
+        assertThat(response.status()).isEqualTo("CREATED");
+        assertThat(response.portfolioStateVersion()).isZero();
+        assertThat(response.cash()).isEqualByComparingTo("100000");
+
+        ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
+        verify(sessions).insert(captor.capture());
+        assertThat(captor.getValue().portfolioState().get("positions")).isEqualTo(Map.of());
+        assertThat(captor.getValue().dataset()).containsEntry("latestCompleteTradingDate", "2026-10-01");
+    }
+
+    @Test
+    void allowsDefaultStartBeyondLatestCompleteWhileWaitingForData() {
+        // backtest end = latestComplete = 2026-10-01 (Thu) → default start 2026-10-02
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun(
+                Map.of("start", "2026-09-01", "end", "2026-10-01"))));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SimulatorSessionResponse response = service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+
+        assertThat(response.startDate()).isEqualTo(LocalDate.of(2026, 10, 2));
+        assertThat(response.status()).isEqualTo("CREATED");
+    }
+
+    @Test
+    void rejectsExplicitStartDateAfterLatestComplete() {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", LocalDate.of(2026, 10, 2),
+                        SimulatorSessionService.AGREEMENT_VERSION)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("最新完整交易日");
+    }
+
+    @Test
+    void rejectsStartDateBeforeCoverageStart() {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", LocalDate.of(2023, 12, 29),
+                        SimulatorSessionService.AGREEMENT_VERSION)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("coverageStart");
+    }
+
+    @Test
+    void fallsBackToCoverageEndWhenLatestCompleteMissing() {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                null)));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SimulatorSessionResponse response = service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+
+        assertThat(response.startDate()).isEqualTo(LocalDate.of(2024, 7, 1));
+        ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
+        verify(sessions).insert(captor.capture());
+        assertThat(captor.getValue().dataset()).containsEntry("latestCompleteTradingDate", "2026-10-02");
+    }
+
+    @Test
+    void createsEmptyPortfolioSessionFromSucceededBacktest() {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion(eq("V"), eq("1"))).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SimulatorSessionResponse response = service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+
+        assertThat(response.qwesdkVersion()).isEqualTo("1.0.14");
+        ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
+        verify(sessions).insert(captor.capture());
+        assertThat(captor.getValue().strategyCode()).contains("handle_data");
+    }
+
+    @Test
+    void rejectsNonSucceededBacktest() {
+        BacktestRunSnapshot run = new BacktestRunSnapshot(
+                "bt_1", "owner-1", "sv-1", BacktestRunStatus.FAILED, 100, "failed", "idem",
+                Map.of(), OffsetDateTime.now(ZoneOffset.UTC));
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(run));
+
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("成功回测");
+    }
+
+    @Test
+    void rejectsWrongAgreementVersion() {
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, "old")))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("协议");
+    }
+
+    private BacktestRunSnapshot succeededRun() {
+        return succeededRun(Map.of("start", "2024-01-02", "end", "2024-06-30"));
+    }
+
+    private BacktestRunSnapshot succeededRun(Map<String, String> dateRange) {
+        Map<String, Object> snapshot = Map.of(
+                "strategyCode", "def initialize(context):\n    pass\ndef handle_data(context, data):\n    pass\n",
+                "strategyCodeHash", "sha256:abc",
+                "strategyEntryPoint", "qwesdk_callback_v1",
+                "symbols", List.of("000651"),
+                "initialCapital", "100000",
+                "dataset", Map.of("id", "V", "version", "1", "manifestHash", "sha256:x", "adjustmentMode", "qfq"),
+                "dateRange", dateRange,
+                "costModel", Map.of(),
+                "riskRuleSet", Map.of(),
+                "runtime", Map.of("qwesdkVersion", "1.0.4"));
+        return new BacktestRunSnapshot(
+                "bt_1", "owner-1", "sv-1", BacktestRunStatus.SUCCEEDED, 100, "completed", "idem",
+                snapshot, OffsetDateTime.now(ZoneOffset.UTC));
+    }
+
+    private DatasetVersionRecord dataset(LocalDate coverageStart, LocalDate coverageEnd, LocalDate latestComplete) {
+        return new DatasetVersionRecord(
+                "V", "1", "sha256:x", "qfq", coverageStart, coverageEnd, "ready", "ready",
+                "v1", Map.of(), Map.of(), latestComplete, coverageEnd, Map.of(), "immutable_table", "A股");
+    }
+}
