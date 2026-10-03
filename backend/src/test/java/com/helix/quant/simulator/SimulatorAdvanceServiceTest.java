@@ -8,6 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -29,6 +30,7 @@ class SimulatorAdvanceServiceTest {
     @Mock SimulatorDayAdvanceRepository advances;
     @Mock SimulatorSessionRepository sessions;
     @Mock SimulatorLedgerRepository ledger;
+    @Mock SimulatorCatchUpJobRepository catchUpJobs;
 
     private SimulatorAdvanceService service;
 
@@ -137,6 +139,41 @@ class SimulatorAdvanceServiceTest {
         assertThat(acceptance.duplicate()).isFalse();
         verify(advances).markFailed(eq("simadv_1"), eq("DATASET_NOT_READY"), any());
         verify(sessions, never()).updatePortfolioState(any(), anyLong(), any(), any(), anyLong());
+    }
+
+    @Test
+    void catchUpProgressCompletesInCallbackTransactionAndIgnoresDuplicateCallback() {
+        when(advances.findById("simadv_1")).thenReturn(Optional.of(advance("QUEUED")));
+        when(advances.alreadySucceeded("simadv_1")).thenReturn(false, true);
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session(0)));
+        when(sessions.updatePortfolioState(eq("sims_1"), eq(0L), any(), eq(LocalDate.of(2026, 10, 9)), eq(1L)))
+                .thenReturn(true);
+        SimulatorAdvanceService jobAware = new SimulatorAdvanceService(advances, sessions, ledger,
+                (advanceId, spec, key) -> { throw new AssertionError("callback must not submit Gateway work"); },
+                null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null, catchUpJobs);
+
+        jobAware.accept("simadv_1", succeededResult());
+        jobAware.accept("simadv_1", succeededResult());
+
+        verify(catchUpJobs).completeAdvance("simadv_1", "RUNNING");
+    }
+
+    @Test
+    void failedAdvanceMarksJobFailedWithoutCompletingAnotherDay() {
+        when(advances.findById("simadv_1")).thenReturn(Optional.of(advance("QUEUED")));
+        when(advances.alreadySucceeded("simadv_1")).thenReturn(false);
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session(0)));
+        SimulatorAdvanceService jobAware = new SimulatorAdvanceService(advances, sessions, ledger,
+                (advanceId, spec, key) -> { throw new AssertionError("callback must not submit Gateway work"); },
+                null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null, catchUpJobs);
+        SimulatorAdvanceResult failure = new SimulatorAdvanceResult("1.0", "simadv_1", "sims_1",
+                LocalDate.of(2026, 10, 9), "failed", "DATASET_NOT_READY", 0, List.of(), Map.of(),
+                List.of(), null, "celery-1", List.of());
+
+        jobAware.accept("simadv_1", failure);
+
+        verify(catchUpJobs).failAdvance("simadv_1", "DATASET_NOT_READY");
+        verify(catchUpJobs, never()).completeAdvance(any(), any());
     }
 
     private SimulatorDayAdvanceRecord advance(String status) {

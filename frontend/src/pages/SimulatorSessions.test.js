@@ -23,6 +23,8 @@ jest.mock('../services/typedHelixApi', () => ({
     stopSession: jest.fn(),
     createAdvance: jest.fn(),
     catchUp: jest.fn(),
+    createCatchUpJob: jest.fn(),
+    getCatchUpJob: jest.fn(),
     getAdvance: jest.fn(),
     listPositions: jest.fn(),
     listTrades: jest.fn(),
@@ -40,6 +42,7 @@ const { typedSimulatorClient, typedBacktestClient } = require('../services/typed
 
 beforeEach(() => {
   jest.clearAllMocks();
+  window.localStorage.clear();
   typedBacktestClient.getRun.mockRejectedValue(new Error('source run unavailable'));
 });
 
@@ -335,18 +338,27 @@ test('created session offers start-and-advance primary action', async () => {
   });
 });
 
-test('previews catch-up span before submitting', async () => {
+test('previews catch-up span and starts a durable job with live progress', async () => {
   mockDetailSession({
     startDate: '2026-08-31',
     asofDate: '2026-08-28',
     dataset: { latestCompleteTradingDate: '2026-09-02' }
   });
-  typedSimulatorClient.catchUp.mockResolvedValue({
-    sessionId: 'sims_1',
-    requestedDays: 20,
+  typedSimulatorClient.createCatchUpJob.mockResolvedValue({
+    jobId: 'simcatch_1',
+    status: 'QUEUED',
+    requestedDays: 3,
+    completedDays: 0
+  });
+  typedSimulatorClient.getCatchUpJob.mockResolvedValue({
+    jobId: 'simcatch_1',
+    status: 'QUEUED',
+    requestedDays: 3,
     completedDays: 0,
-    stopReason: 'CAUGHT_UP',
-    advances: []
+    currentTradeDate: null,
+    currentAdvanceId: null,
+    stopReason: null,
+    updatedAt: '2026-10-12T00:00:00Z'
   });
   renderDetail();
 
@@ -356,8 +368,26 @@ test('previews catch-up span before submitting', async () => {
   expect(typedSimulatorClient.catchUp).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: /开始推进/ }));
   await waitFor(() => {
-    expect(typedSimulatorClient.catchUp).toHaveBeenCalledWith('sims_1', 20);
+    expect(typedSimulatorClient.createCatchUpJob).toHaveBeenCalledWith('sims_1', 20);
   });
+  expect(await screen.findByText('已完成 0/3 日')).toBeInTheDocument();
+  expect(window.localStorage.getItem('simulator-catch-up-job:sims_1')).toBe('simcatch_1');
+});
+
+test('restores and polls the durable catch-up job after page refresh', async () => {
+  mockDetailSession();
+  window.localStorage.setItem('simulator-catch-up-job:sims_1', 'simcatch_1');
+  typedSimulatorClient.getCatchUpJob.mockResolvedValue({
+    jobId: 'simcatch_1', status: 'RUNNING', requestedDays: 4, completedDays: 2,
+    currentTradeDate: '2026-10-12', currentAdvanceId: 'simadv_2', stopReason: null,
+    updatedAt: '2026-10-12T09:00:00Z'
+  });
+
+  renderDetail();
+
+  expect(await screen.findByText('已完成 2/4 日')).toBeInTheDocument();
+  expect(screen.getByText(/当前交易日 2026-10-12/)).toBeInTheDocument();
+  expect(typedSimulatorClient.getCatchUpJob).toHaveBeenCalledWith('sims_1', 'simcatch_1');
 });
 
 test('surfaces failed advance result with retry action', async () => {

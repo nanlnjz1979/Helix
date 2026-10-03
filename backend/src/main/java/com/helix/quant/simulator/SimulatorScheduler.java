@@ -17,15 +17,18 @@ public class SimulatorScheduler {
     private final SimulatorSessionRepository sessions;
     private final SimulatorAdvanceService advances;
     private final SimulatorDayAdvanceRepository advanceRepository;
+    private final SimulatorCatchUpJobRepository catchUpJobs;
     private final int batchSize;
 
     public SimulatorScheduler(SimulatorSessionRepository sessions,
                               SimulatorAdvanceService advances,
                               SimulatorDayAdvanceRepository advanceRepository,
+                              SimulatorCatchUpJobRepository catchUpJobs,
                               @Value("${helix.simulator.scheduler.batch-size:20}") int batchSize) {
         this.sessions = sessions;
         this.advances = advances;
         this.advanceRepository = advanceRepository;
+        this.catchUpJobs = catchUpJobs;
         this.batchSize = Math.max(1, batchSize);
     }
 
@@ -34,6 +37,9 @@ public class SimulatorScheduler {
         List<SimulatorSessionRecord> running = sessions.listByStatus("RUNNING", batchSize);
         for (SimulatorSessionRecord session : running) {
             try {
+                if (catchUpJobs.hasActiveJob(session.id())) {
+                    continue;
+                }
                 if (advanceRepository.findInFlight(session.id()).isPresent()) {
                     continue;
                 }

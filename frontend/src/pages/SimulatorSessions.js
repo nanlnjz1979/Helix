@@ -383,6 +383,7 @@ function SimulatorSessionDetail({ sessionId }) {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [advance, setAdvance] = useState(null);
+  const [catchUpJob, setCatchUpJob] = useState(null);
   const [cashBeforeAdvance, setCashBeforeAdvance] = useState(null);
   const [error, setError] = useState('');
   const [detailTab, setDetailTab] = useState('positions');
@@ -442,6 +443,44 @@ function SimulatorSessionDetail({ sessionId }) {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
+    const jobId = window.localStorage.getItem(`simulator-catch-up-job:${sessionId}`);
+    if (!jobId) {
+      setCatchUpJob(null);
+      return undefined;
+    }
+    let alive = true;
+    typedSimulatorClient.getCatchUpJob(sessionId, jobId).then((job) => {
+      if (alive) setCatchUpJob(job);
+    }).catch(() => {
+      if (alive) {
+        window.localStorage.removeItem(`simulator-catch-up-job:${sessionId}`);
+        setCatchUpJob(null);
+      }
+    });
+    return () => { alive = false; };
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!catchUpJob || !['QUEUED', 'RUNNING'].includes(catchUpJob.status)) return undefined;
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const next = await typedSimulatorClient.getCatchUpJob(sessionId, catchUpJob.jobId);
+        if (!alive) return;
+        setCatchUpJob(next);
+        if (!['QUEUED', 'RUNNING'].includes(next.status)) await load();
+      } catch (err) {
+        // A transient read failure leaves the last durable progress visible while polling continues.
+      }
+    };
+    const timer = setInterval(refresh, 1500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [catchUpJob, sessionId, load]);
+
+  useEffect(() => {
     if (!advance || !['QUEUED', 'RUNNING'].includes(advance.status)) return undefined;
     const timer = setInterval(async () => {
       try {
@@ -466,6 +505,7 @@ function SimulatorSessionDetail({ sessionId }) {
   }, [advance, sessionId, load]);
 
   const advanceInFlight = advance && ['QUEUED', 'RUNNING'].includes(advance.status);
+  const catchUpInFlight = catchUpJob && ['QUEUED', 'RUNNING'].includes(catchUpJob.status);
   const nextTradeDate = useMemo(() => resolveNextTradeDate(session), [session]);
   const catchUpPreview = useMemo(() => previewCatchUp(session, 20), [session]);
   const dayTradeCount = useMemo(() => {
@@ -566,7 +606,18 @@ function SimulatorSessionDetail({ sessionId }) {
       content: `将推进 ${catchUpPreview.from} → ${catchUpPreview.to}（共 ${catchUpPreview.days} 个交易日，单次最多 20 日）。`,
       okText: '开始推进',
       cancelText: '取消',
-      onOk: () => runAction('已提交推进到最新', () => typedSimulatorClient.catchUp(sessionId, 20), { trackCash: true })
+      onOk: () => runAction('已提交推进到最新', async () => {
+        const accepted = await typedSimulatorClient.createCatchUpJob(sessionId, 20);
+        window.localStorage.setItem(`simulator-catch-up-job:${sessionId}`, accepted.jobId);
+        setCatchUpJob(accepted);
+        try {
+          const job = await typedSimulatorClient.getCatchUpJob(sessionId, accepted.jobId);
+          setCatchUpJob(job);
+          return job;
+        } catch (err) {
+          return accepted;
+        }
+      })
     });
   };
 
@@ -672,7 +723,7 @@ function SimulatorSessionDetail({ sessionId }) {
                 type="primary"
                 icon={<StepForwardOutlined />}
                 loading={actionLoading}
-                disabled={advanceInFlight}
+                disabled={advanceInFlight || catchUpInFlight}
                 onClick={() => runAction(
                   '已提交推进',
                   () => typedSimulatorClient.createAdvance(sessionId, {}),
@@ -683,7 +734,7 @@ function SimulatorSessionDetail({ sessionId }) {
               </Button>
               <Button
                 loading={actionLoading}
-                disabled={advanceInFlight}
+                disabled={advanceInFlight || catchUpInFlight}
                 onClick={confirmCatchUp}
               >
                 推进到最新
@@ -708,6 +759,22 @@ function SimulatorSessionDetail({ sessionId }) {
           ) : (
             <Text type="secondary">会话已停止，日期不再前进。</Text>
           )}
+          {catchUpJob ? (
+            <Space direction="vertical" size={4}>
+              <Text>已完成 {catchUpJob.completedDays}/{catchUpJob.requestedDays} 日</Text>
+              {catchUpJob.currentTradeDate ? (
+                <Text type="secondary">当前交易日 {catchUpJob.currentTradeDate}</Text>
+              ) : null}
+              {catchUpJob.stopReason ? (
+                <Text type={catchUpJob.status === 'FAILED' ? 'danger' : 'secondary'}>
+                  停止原因 {catchUpJob.stopReason}
+                </Text>
+              ) : null}
+              {catchUpJob.status === 'FAILED' && session?.status === 'RUNNING' ? (
+                <Button loading={actionLoading} onClick={confirmCatchUp}>重试追赶</Button>
+              ) : null}
+            </Space>
+          ) : null}
         </Space>
       </Card>
 

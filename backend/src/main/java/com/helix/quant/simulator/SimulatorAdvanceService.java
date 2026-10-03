@@ -32,20 +32,22 @@ public class SimulatorAdvanceService {
     private final NotificationService notifications;
     private final Clock clock;
     private final BacktestCatalogRepository catalog;
+    private final SimulatorCatchUpJobRepository catchUpJobs;
 
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
                                    SimulatorSessionRepository sessions,
                                    SimulatorLedgerRepository ledger) {
         this(advances, sessions, ledger, (advanceId, spec, key) -> {
             throw new IllegalStateException("Execution Gateway 尚未配置");
-        }, null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null);
+        }, null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null, null);
     }
 
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
                                    SimulatorSessionRepository sessions,
                                    SimulatorLedgerRepository ledger,
                                    SimulatorGatewayClient gateway) {
-        this(advances, sessions, ledger, gateway, null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null);
+        this(advances, sessions, ledger, gateway, null, new SimulatorRiskEvaluator(), null,
+                Clock.systemUTC(), null, null);
     }
 
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
@@ -56,7 +58,7 @@ public class SimulatorAdvanceService {
                                    SimulatorRiskEvaluator riskEvaluator,
                                    NotificationService notifications,
                                    Clock clock) {
-        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, clock, null);
+        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, clock, null, null);
     }
 
     @Autowired
@@ -67,8 +69,22 @@ public class SimulatorAdvanceService {
                                    SimulatorAdvanceWaiter waiter,
                                    SimulatorRiskEvaluator riskEvaluator,
                                    NotificationService notifications,
+                                   BacktestCatalogRepository catalog,
+                                   SimulatorCatchUpJobRepository catchUpJobs) {
+        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications,
+                Clock.systemUTC(), catalog, catchUpJobs);
+    }
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
                                    BacktestCatalogRepository catalog) {
-        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, Clock.systemUTC(), catalog);
+        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications,
+                Clock.systemUTC(), catalog, null);
     }
 
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
@@ -80,6 +96,19 @@ public class SimulatorAdvanceService {
                                    NotificationService notifications,
                                    Clock clock,
                                    BacktestCatalogRepository catalog) {
+        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, clock, catalog, null);
+    }
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock,
+                                   BacktestCatalogRepository catalog,
+                                   SimulatorCatchUpJobRepository catchUpJobs) {
         this.advances = advances;
         this.sessions = sessions;
         this.ledger = ledger;
@@ -89,6 +118,7 @@ public class SimulatorAdvanceService {
         this.notifications = notifications;
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.catalog = catalog;
+        this.catchUpJobs = catchUpJobs;
     }
 
     @Transactional
@@ -160,6 +190,73 @@ public class SimulatorAdvanceService {
         }
         return SimulatorAdvanceResponse.from(advances.findById(advanceId)
                 .orElseThrow(() -> new SimulatorNotFoundException(advanceId)));
+    }
+
+    /** The job scheduler persists the advance and job link before making this external call. */
+    @Transactional
+    public SimulatorDayAdvanceRecord prepareAdvanceForJob(SimulatorSessionRecord session, LocalDate tradeDate) {
+        if (!"RUNNING".equals(session.status())) {
+            throw new SimulatorValidationException("仅 RUNNING 会话可推进");
+        }
+        LocalDate latestAllowed = latestAllowedTradeDate(session);
+        if (tradeDate.isAfter(latestAllowed)) {
+            throw new SimulatorValidationException("tradeDate 超过可推进上限 " + latestAllowed);
+        }
+        Optional<SimulatorDayAdvanceRecord> existing = advances.findBySessionAndTradeDate(session.id(), tradeDate);
+        if (existing.isPresent()) {
+            SimulatorDayAdvanceRecord current = existing.get();
+            if ("FAILED".equalsIgnoreCase(current.status()) || "CANCELLED".equalsIgnoreCase(current.status())) {
+                String key = current.idempotencyKey() == null
+                        ? session.id() + ":" + tradeDate : current.idempotencyKey();
+                advances.requeueFailed(current.id(), buildSimDaySpec(session, current.id(), tradeDate, key),
+                        session.portfolioStateVersion());
+                return advances.findById(current.id()).orElseThrow(() -> new SimulatorNotFoundException(current.id()));
+            }
+            return current;
+        }
+        if (advances.findInFlight(session.id()).isPresent()) {
+            throw new SimulatorAdvanceInFlightException(session.id());
+        }
+
+        String advanceId = "simadv_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String idempotencyKey = session.id() + ":" + tradeDate;
+        Map<String, Object> simDaySpec = buildSimDaySpec(session, advanceId, tradeDate, idempotencyKey);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        SimulatorDayAdvanceRecord queued = new SimulatorDayAdvanceRecord(
+                advanceId, session.id(), tradeDate, "QUEUED", idempotencyKey, simDaySpec,
+                null, null, null, null, session.portfolioStateVersion(), null, now, null);
+        return advances.insert(queued);
+    }
+
+    /** Gateway I/O is deliberately outside a transaction; the queued row is already durable. */
+    public SimulatorAdvanceResponse submitPreparedAdvance(String advanceId) {
+        SimulatorDayAdvanceRecord advance = advances.findById(advanceId)
+                .orElseThrow(() -> new SimulatorNotFoundException(advanceId));
+        if (!"QUEUED".equalsIgnoreCase(advance.status())) {
+            return SimulatorAdvanceResponse.from(advance);
+        }
+        return submitToGateway(advance.id(), advance.request(), advance.idempotencyKey());
+    }
+
+    public List<LocalDate> plannedCatchUpDates(SimulatorSessionRecord session, int maxDays) {
+        int limit = Math.min(Math.max(maxDays, 0), MAX_CATCH_UP_DAYS);
+        if (limit == 0) {
+            return List.of();
+        }
+        LocalDate next;
+        try {
+            next = resolveTradeDate(session, null);
+        } catch (SimulatorValidationException exception) {
+            return List.of();
+        }
+        LocalDate latest = latestAllowedTradeDate(session);
+        List<LocalDate> dates = new ArrayList<>();
+        for (LocalDate date = next; !date.isAfter(latest) && dates.size() < limit; date = date.plusDays(1)) {
+            if (SimulatorSessionService.isWeekday(date)) {
+                dates.add(date);
+            }
+        }
+        return List.copyOf(dates);
     }
 
     public SimulatorCatchUpResponse catchUp(String ownerId, String sessionId, Integer maxDays) {
@@ -351,8 +448,11 @@ public class SimulatorAdvanceService {
 
         Map<String, Object> summary = resultSummary(result);
         if (!"succeeded".equalsIgnoreCase(result.status())) {
-            advances.markFailed(advanceId, result.errorCode() == null ? "SIM_DAY_ADVANCE_FAILED" : result.errorCode(),
-                    summary);
+            String failureCode = result.errorCode() == null ? "SIM_DAY_ADVANCE_FAILED" : result.errorCode();
+            advances.markFailed(advanceId, failureCode, summary);
+            if (catchUpJobs != null) {
+                catchUpJobs.failAdvance(advanceId, failureCode);
+            }
             notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", Map.of(
                     "sessionId", session.id(),
                     "advanceId", advanceId,
@@ -395,6 +495,11 @@ public class SimulatorAdvanceService {
             applyRisk(session, advanceId, result.portfolioState(), equity.totalValue());
         }
         advances.markSucceeded(advanceId, nextVersion, summary);
+        if (catchUpJobs != null) {
+            String finalSessionStatus = sessions.findById(session.id())
+                    .map(SimulatorSessionRecord::status).orElse("STOPPED");
+            catchUpJobs.completeAdvance(advanceId, finalSessionStatus);
+        }
         Map<String, Object> notification = new LinkedHashMap<>();
         notification.put("sessionId", session.id());
         notification.put("advanceId", advanceId);

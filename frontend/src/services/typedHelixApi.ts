@@ -592,6 +592,28 @@ export const typedSimulatorClient = {
       'Catch up simulator session request'
     );
   },
+  createCatchUpJob(
+    sessionId: string,
+    maxDays = 20
+  ): Promise<components['schemas']['SimulatorCatchUpJobCreateResponse']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/simulator/sessions/{sessionId}/catch-up-jobs', {
+        params: { path: { sessionId }, query: { maxDays } }
+      }),
+      'Create simulator catch-up job request'
+    );
+  },
+  getCatchUpJob(
+    sessionId: string,
+    jobId: string
+  ): Promise<components['schemas']['SimulatorCatchUpJobResponse']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/catch-up-jobs/{jobId}', {
+        params: { path: { sessionId, jobId } }
+      }),
+      'Get simulator catch-up job request'
+    );
+  },
   getAdvance(sessionId: string, advanceId: string): Promise<components['schemas']['SimulatorAdvance']> {
     return readTypedResponse(
       helixApi.GET('/api/v1/simulator/sessions/{sessionId}/advances/{advanceId}', {

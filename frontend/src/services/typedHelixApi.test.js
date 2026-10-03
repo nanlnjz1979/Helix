@@ -1002,6 +1002,30 @@ describe('typed simulator client', () => {
     expect(window.localStorage.getItem('token')).toBe('access-token');
   });
 
+  test('creates and reads durable catch-up jobs through generated paths', async () => {
+    window.localStorage.setItem('token', 'access-token');
+    global.fetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        jobId: 'simcatch_1', status: 'QUEUED', requestedDays: 3, completedDays: 0
+      }), { status: 202, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        jobId: 'simcatch_1', status: 'RUNNING', requestedDays: 3, completedDays: 1,
+        currentTradeDate: '2026-10-09', currentAdvanceId: 'simadv_1', stopReason: null,
+        updatedAt: '2026-10-09T09:00:00Z'
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    await expect(typedSimulatorClient.createCatchUpJob('sims_1', 3))
+      .resolves.toMatchObject({ jobId: 'simcatch_1', completedDays: 0 });
+    await expect(typedSimulatorClient.getCatchUpJob('sims_1', 'simcatch_1'))
+      .resolves.toMatchObject({ completedDays: 1, currentAdvanceId: 'simadv_1' });
+
+    expect(global.fetch.mock.calls[0][0].url)
+      .toContain('/api/v1/simulator/sessions/sims_1/catch-up-jobs?maxDays=3');
+    expect(global.fetch.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer access-token');
+    expect(global.fetch.mock.calls[1][0].url)
+      .toContain('/api/v1/simulator/sessions/sims_1/catch-up-jobs/simcatch_1');
+  });
+
   test('queries paged advance history and date-filtered simulator trades', async () => {
     global.fetch
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [], page: 2, pageSize: 25, hasNext: false }), {

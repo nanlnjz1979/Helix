@@ -567,6 +567,8 @@ paths:
     post:
       tags: [Simulator]
       operationId: catchUpSimulatorSession
+      deprecated: true
+      description: Retained as a compatibility API until external client usage is confirmed.
       security: [{bearerAuth: []}]
       parameters:
         - {name: sessionId, in: path, required: true, schema: {type: string}}
@@ -576,6 +578,31 @@ paths:
         '400': {$ref: '#/components/responses/ValidationError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
         '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/simulator/sessions/{sessionId}/catch-up-jobs:
+    post:
+      tags: [Simulator]
+      operationId: createSimulatorCatchUpJob
+      summary: Queue a durable multi-day simulator catch-up job
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 20}}
+      responses:
+        '202': {description: Catch-up job accepted, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCatchUpJobCreateResponse'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/simulator/sessions/{sessionId}/catch-up-jobs/{jobId}:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorCatchUpJob
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: jobId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Current catch-up job progress, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCatchUpJobResponse'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/simulator/sessions/{sessionId}/advances/{advanceId}:
     get:
       tags: [Simulator]
@@ -2528,6 +2555,26 @@ components:
         completedDays: {type: integer}
         stopReason: {type: string}
         advances: {type: array, items: {$ref: '#/components/schemas/SimulatorAdvance'}}
+    SimulatorCatchUpJobCreateResponse:
+      type: object
+      required: [jobId, status, requestedDays, completedDays]
+      properties:
+        jobId: {type: string}
+        status: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED]}
+        requestedDays: {type: integer, minimum: 0, maximum: 20}
+        completedDays: {type: integer, minimum: 0, maximum: 20}
+    SimulatorCatchUpJobResponse:
+      type: object
+      required: [jobId, status, requestedDays, completedDays, currentTradeDate, currentAdvanceId, stopReason, updatedAt]
+      properties:
+        jobId: {type: string}
+        status: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED]}
+        requestedDays: {type: integer, minimum: 0, maximum: 20}
+        completedDays: {type: integer, minimum: 0, maximum: 20}
+        currentTradeDate: {type: [string, 'null'], format: date}
+        currentAdvanceId: {type: [string, 'null']}
+        stopReason: {type: [string, 'null']}
+        updatedAt: {type: string, format: date-time}
     Dataset:
       type: object
       required: [id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, storageMode]

@@ -71,6 +71,10 @@ helix:
       ops-timeout-ms: ${HELIX_EXECUTION_GATEWAY_OPS_TIMEOUT_MS:1000}
       signing-secret: ${HELIX_EXECUTION_GATEWAY_SIGNING_SECRET:${HELIX_INTERNAL_SIGNING_SECRET:change-me-in-local-only-internal-secret}}
   simulator:
+    catch-up-jobs:
+      # Durable catch-up progresses one day per pass; it remains independent of the session auto-advance scan.
+      enabled: ${HELIX_SIMULATOR_CATCH_UP_JOBS_ENABLED:true}
+      poll-ms: ${HELIX_SIMULATOR_CATCH_UP_JOBS_POLL_MS:1500}
     scheduler:
       # 定时扫描 RUNNING 会话并自动推进一天；默认关闭，运维确认后再开启。
       enabled: ${HELIX_SIMULATOR_SCHEDULER_ENABLED:false}

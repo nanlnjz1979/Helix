@@ -158,6 +158,12 @@ class SimulatorAdvanceRequestTest {
         verify(gateway, never()).submitSimDay(anyString(), any(), anyString());
     }
 
+    @Test
+    void plannedCatchUpDatesMatchTheWeekdayResolverAndBoundThePlan() {
+        assertThat(service.plannedCatchUpDates(runningSession(), 20))
+                .containsExactly(LocalDate.of(2026, 10, 8), LocalDate.of(2026, 10, 9));
+    }
+
     private SimulatorSessionRecord runningSession() {
         return session("RUNNING", null);
     }

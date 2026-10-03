@@ -1,0 +1,102 @@
+package com.helix.quant.simulator;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class SimulatorCatchUpJobProcessingTest {
+    @Test
+    void schedulerPassPersistsTheAdvanceLinkBeforeSubmittingAtMostOneDay() {
+        SimulatorCatchUpJobRepository jobs = mock(SimulatorCatchUpJobRepository.class);
+        SimulatorSessionRepository sessions = mock(SimulatorSessionRepository.class);
+        SimulatorAdvanceService advances = mock(SimulatorAdvanceService.class);
+        SimulatorDayAdvanceRepository dayAdvances = mock(SimulatorDayAdvanceRepository.class);
+        SimulatorCatchUpJobService service = new SimulatorCatchUpJobService(jobs, sessions, advances, dayAdvances, null);
+        SimulatorCatchUpJobRecord job = job(null, 0);
+        SimulatorSessionRecord session = session("RUNNING");
+        SimulatorDayAdvanceRecord queued = advance("simadv_1", "QUEUED");
+        when(jobs.claimNext(any(), any())).thenReturn(Optional.of(job));
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session));
+        when(dayAdvances.findBySessionAndTradeDate("sims_1", LocalDate.of(2026, 10, 8)))
+                .thenReturn(Optional.empty());
+        when(dayAdvances.findInFlight("sims_1")).thenReturn(Optional.empty());
+        when(advances.prepareAdvanceForJob(session, LocalDate.of(2026, 10, 8))).thenReturn(queued);
+        when(jobs.attachAdvance(eq("simcatch_1"), any(), eq(LocalDate.of(2026, 10, 8)), eq("simadv_1")))
+                .thenReturn(true);
+
+        service.advanceOneJobPass();
+
+        verify(jobs).attachAdvance(eq("simcatch_1"), any(), eq(LocalDate.of(2026, 10, 8)), eq("simadv_1"));
+        verify(advances).submitPreparedAdvance("simadv_1");
+        verify(advances, never()).prepareAdvanceForJob(any(), eq(LocalDate.of(2026, 10, 9)));
+        verify(jobs).releaseClaim(eq("simcatch_1"), any());
+    }
+
+    @Test
+    void restartRecoveryResubmitsThePersistedAdvanceInsteadOfCreatingAnother() {
+        SimulatorCatchUpJobRepository jobs = mock(SimulatorCatchUpJobRepository.class);
+        SimulatorSessionRepository sessions = mock(SimulatorSessionRepository.class);
+        SimulatorAdvanceService advances = mock(SimulatorAdvanceService.class);
+        SimulatorDayAdvanceRepository dayAdvances = mock(SimulatorDayAdvanceRepository.class);
+        SimulatorCatchUpJobService service = new SimulatorCatchUpJobService(jobs, sessions, advances, dayAdvances, null);
+        SimulatorCatchUpJobRecord job = job("simadv_1", 0);
+        when(jobs.claimNext(any(), any())).thenReturn(Optional.of(job));
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session("RUNNING")));
+        when(dayAdvances.findById("simadv_1")).thenReturn(Optional.of(advance("simadv_1", "QUEUED")));
+
+        service.advanceOneJobPass();
+
+        verify(advances).submitPreparedAdvance("simadv_1");
+        verify(advances, never()).prepareAdvanceForJob(any(), any());
+    }
+
+    @Test
+    void pausedSessionCancelsBeforeStartingAnotherDay() {
+        SimulatorCatchUpJobRepository jobs = mock(SimulatorCatchUpJobRepository.class);
+        SimulatorSessionRepository sessions = mock(SimulatorSessionRepository.class);
+        SimulatorAdvanceService advances = mock(SimulatorAdvanceService.class);
+        SimulatorDayAdvanceRepository dayAdvances = mock(SimulatorDayAdvanceRepository.class);
+        SimulatorCatchUpJobService service = new SimulatorCatchUpJobService(jobs, sessions, advances, dayAdvances, null);
+        when(jobs.claimNext(any(), any())).thenReturn(Optional.of(job(null, 1)));
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session("PAUSED")));
+
+        service.advanceOneJobPass();
+
+        verify(jobs).finish(eq("simcatch_1"), any(), eq("CANCELLED"), eq("SESSION_PAUSED"));
+        verify(advances, never()).prepareAdvanceForJob(any(), any());
+    }
+
+    private SimulatorCatchUpJobRecord job(String currentAdvanceId, int completedDays) {
+        return new SimulatorCatchUpJobRecord("simcatch_1", "owner-1", "sims_1", "RUNNING",
+                List.of(LocalDate.of(2026, 10, 8), LocalDate.of(2026, 10, 9)), completedDays,
+                currentAdvanceId == null ? null : LocalDate.of(2026, 10, 8), currentAdvanceId, null,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC), "claim_1",
+                OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(30));
+    }
+
+    private SimulatorDayAdvanceRecord advance(String id, String status) {
+        return new SimulatorDayAdvanceRecord(id, "sims_1", LocalDate.of(2026, 10, 8), status,
+                "sims_1:2026-10-08", Map.of(), null, null, null, null, 0, null,
+                OffsetDateTime.now(ZoneOffset.UTC), null);
+    }
+
+    private SimulatorSessionRecord session(String status) {
+        return new SimulatorSessionRecord("sims_1", "owner-1", "sv-1", "bt_1", status,
+                "qwesdk_callback_v1", Map.of(), List.of("000651"), Map.of(), Map.of(), "code", "sha256:x",
+                new BigDecimal("100000"), LocalDate.of(2026, 10, 8), null, Map.of(), 0L, "1.0.14", "agreement",
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC), null, null, null);
+    }
+}

@@ -24,15 +24,18 @@ public class SimulatorSessionController {
     private final SimulatorAdvanceService advances;
     private final SimulatorQueryService queries;
     private final PermissionChecker permissions;
+    private final SimulatorCatchUpJobService catchUpJobs;
 
     public SimulatorSessionController(SimulatorSessionService sessions,
                                       SimulatorAdvanceService advances,
                                       SimulatorQueryService queries,
-                                      PermissionChecker permissions) {
+                                      PermissionChecker permissions,
+                                      SimulatorCatchUpJobService catchUpJobs) {
         this.sessions = sessions;
         this.advances = advances;
         this.queries = queries;
         this.permissions = permissions;
+        this.catchUpJobs = catchUpJobs;
     }
 
     @PostMapping
@@ -107,6 +110,25 @@ public class SimulatorSessionController {
         AuthPrincipal principal = requirePrincipal(authentication);
         permissions.requirePermission(principal.userId(), "SIMULATOR_WRITE");
         return ResponseEntity.accepted().body(advances.catchUp(principal.userId(), sessionId, maxDays));
+    }
+
+    @PostMapping("/{sessionId}/catch-up-jobs")
+    public ResponseEntity<SimulatorCatchUpJobCreateResponse> createCatchUpJob(
+            Authentication authentication,
+            @PathVariable String sessionId,
+            @RequestParam(required = false) Integer maxDays) {
+        AuthPrincipal principal = requirePrincipal(authentication);
+        permissions.requirePermission(principal.userId(), "SIMULATOR_WRITE");
+        return ResponseEntity.accepted().body(catchUpJobs.create(principal.userId(), sessionId, maxDays));
+    }
+
+    @GetMapping("/{sessionId}/catch-up-jobs/{jobId}")
+    public SimulatorCatchUpJobResponse getCatchUpJob(Authentication authentication,
+                                                     @PathVariable String sessionId,
+                                                     @PathVariable String jobId) {
+        AuthPrincipal principal = requirePrincipal(authentication);
+        permissions.requirePermission(principal.userId(), "SIMULATOR_READ");
+        return catchUpJobs.get(principal.userId(), sessionId, jobId);
     }
 
     @GetMapping("/{sessionId}/advances/{advanceId}")

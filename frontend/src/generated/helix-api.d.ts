@@ -138,7 +138,18 @@ export interface paths {
     post: operations["createSimulatorAdvance"];
   };
   "/api/v1/simulator/sessions/{sessionId}/advances:catchUp": {
+    /**
+     * @deprecated
+     * @description Retained as a compatibility API until external client usage is confirmed.
+     */
     post: operations["catchUpSimulatorSession"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/catch-up-jobs": {
+    /** Queue a durable multi-day simulator catch-up job */
+    post: operations["createSimulatorCatchUpJob"];
+  };
+  "/api/v1/simulator/sessions/{sessionId}/catch-up-jobs/{jobId}": {
+    get: operations["getSimulatorCatchUpJob"];
   };
   "/api/v1/simulator/sessions/{sessionId}/advances/{advanceId}": {
     get: operations["getSimulatorAdvance"];
@@ -1319,6 +1330,26 @@ export interface components {
       completedDays: number;
       stopReason: string;
       advances: components["schemas"]["SimulatorAdvance"][];
+    };
+    SimulatorCatchUpJobCreateResponse: {
+      jobId: string;
+      /** @enum {string} */
+      status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+      requestedDays: number;
+      completedDays: number;
+    };
+    SimulatorCatchUpJobResponse: {
+      jobId: string;
+      /** @enum {string} */
+      status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+      requestedDays: number;
+      completedDays: number;
+      /** Format: date */
+      currentTradeDate: string | null;
+      currentAdvanceId: string | null;
+      stopReason: string | null;
+      /** Format: date-time */
+      updatedAt: string;
     };
     Dataset: {
       id: string;
@@ -2813,6 +2844,10 @@ export interface operations {
       409: components["responses"]["ConflictError"];
     };
   };
+  /**
+   * @deprecated
+   * @description Retained as a compatibility API until external client usage is confirmed.
+   */
   catchUpSimulatorSession: {
     parameters: {
       query?: {
@@ -2832,6 +2867,45 @@ export interface operations {
       400: components["responses"]["ValidationError"];
       404: components["responses"]["NotFoundError"];
       409: components["responses"]["ConflictError"];
+    };
+  };
+  /** Queue a durable multi-day simulator catch-up job */
+  createSimulatorCatchUpJob: {
+    parameters: {
+      query?: {
+        maxDays?: number;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Catch-up job accepted */
+      202: {
+        content: {
+          "application/json": components["schemas"]["SimulatorCatchUpJobCreateResponse"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+      409: components["responses"]["ConflictError"];
+    };
+  };
+  getSimulatorCatchUpJob: {
+    parameters: {
+      path: {
+        sessionId: string;
+        jobId: string;
+      };
+    };
+    responses: {
+      /** @description Current catch-up job progress */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorCatchUpJobResponse"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
     };
   };
   getSimulatorAdvance: {
