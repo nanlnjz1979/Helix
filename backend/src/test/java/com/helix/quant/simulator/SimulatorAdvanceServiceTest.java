@@ -156,7 +156,7 @@ class SimulatorAdvanceServiceTest {
                         "meta", Map.of("capitalBase", "100000")),
                 version, "1.0.14", "sim-agreement-1",
                 OffsetDateTime.of(2026, 10, 8, 0, 0, 0, 0, ZoneOffset.UTC),
-                OffsetDateTime.of(2026, 10, 8, 0, 0, 0, 0, ZoneOffset.UTC));
+                OffsetDateTime.of(2026, 10, 8, 0, 0, 0, 0, ZoneOffset.UTC), null, null, null);
     }
 
     private SimulatorAdvanceResult succeededResult() {

@@ -2421,11 +2421,18 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/SimulatorSession'}}
     SimulatorSession:
       type: object
-      required: [id, status, sourceBacktestRunId, startDate, initialCapital, portfolioStateVersion]
+      required: [id, status, sourceBacktestRunId, sourceStrategyName, sourceDateRange, startDate, initialCapital, portfolioStateVersion]
       properties:
         id: {type: string}
         status: {type: string, enum: [CREATED, RUNNING, PAUSED, STOPPED]}
         sourceBacktestRunId: {type: string}
+        sourceStrategyName: {type: [string, 'null']}
+        sourceDateRange:
+          type: [object, 'null']
+          required: [start, end]
+          properties:
+            start: {type: [string, 'null'], format: date}
+            end: {type: [string, 'null'], format: date}
         strategyVersionId: {type: string}
         entryPoint: {type: string}
         startDate: {type: string, format: date}

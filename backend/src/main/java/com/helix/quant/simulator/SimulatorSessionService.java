@@ -108,6 +108,9 @@ public class SimulatorSessionService {
                 ? copyMap((Map<String, Object>) raw) : Map.of();
 
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        String sourceStrategyName = text(snapshot.get("strategyName"));
+        LocalDate sourceDateRangeStart = dateValue(dateRangeValue(snapshot, "start"));
+        LocalDate sourceDateRangeEnd = dateValue(dateRangeValue(snapshot, "end"));
         SimulatorSessionRecord created = new SimulatorSessionRecord(
                 "sims_" + UUID.randomUUID().toString().replace("-", ""),
                 ownerId,
@@ -129,7 +132,10 @@ public class SimulatorSessionService {
                 qwesdkVersion,
                 AGREEMENT_VERSION,
                 now,
-                now);
+                now,
+                sourceStrategyName,
+                sourceDateRangeStart,
+                sourceDateRangeEnd);
         return SimulatorSessionResponse.from(sessions.insert(created));
     }
 
@@ -189,6 +195,22 @@ public class SimulatorSessionService {
             return LocalDate.parse(String.valueOf(end));
         } catch (RuntimeException exception) {
             throw new SimulatorValidationException("回测 dateRange.end 格式无效");
+        }
+    }
+
+    private static Object dateRangeValue(Map<String, Object> snapshot, String key) {
+        Object raw = snapshot.get("dateRange");
+        return raw instanceof Map<?, ?> range ? range.get(key) : null;
+    }
+
+    private static LocalDate dateValue(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(String.valueOf(value));
+        } catch (RuntimeException exception) {
+            return null;
         }
     }
 

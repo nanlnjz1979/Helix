@@ -27,5 +27,8 @@ public record SimulatorSessionRecord(
         String qwesdkVersion,
         String agreementVersion,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt) {
+        OffsetDateTime updatedAt,
+        String sourceStrategyName,
+        LocalDate sourceDateRangeStart,
+        LocalDate sourceDateRangeEnd) {
 }

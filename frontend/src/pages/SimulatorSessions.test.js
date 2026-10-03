@@ -40,14 +40,7 @@ const { typedSimulatorClient, typedBacktestClient } = require('../services/typed
 
 beforeEach(() => {
   jest.clearAllMocks();
-  typedBacktestClient.getRun.mockResolvedValue({
-    id: 'bt_1',
-    strategyName: '均线策略',
-    requestSnapshot: {
-      strategyName: '均线策略',
-      dateRange: { start: '2024-01-02', end: '2024-06-30' }
-    }
-  });
+  typedBacktestClient.getRun.mockRejectedValue(new Error('source run unavailable'));
 });
 
 test('statusLabel maps lifecycle enums to Chinese', () => {
@@ -79,6 +72,8 @@ test('lists simulator sessions with strategy title and Chinese status', async ()
       id: 'sims_1',
       status: 'CREATED',
       sourceBacktestRunId: 'bt_1',
+      sourceStrategyName: 'session-list-strategy',
+      sourceDateRange: { start: '2024-01-02', end: '2024-06-30' },
       startDate: '2026-10-08',
       asofDate: null,
       cash: 100000,
@@ -95,7 +90,10 @@ test('lists simulator sessions with strategy title and Chinese status', async ()
   );
 
   expect(await screen.findByRole('heading', { name: '模拟交易' })).toBeInTheDocument();
-  expect(await screen.findByText('均线策略')).toBeInTheDocument();
+  expect(await screen.findByText('session-list-strategy')).toBeInTheDocument();
+  expect(screen.getByText(/2024-01-02 ~ 2024-06-30/)).toBeInTheDocument();
+  expect(typedSimulatorClient.listSessions).toHaveBeenCalledTimes(1);
+  expect(typedBacktestClient.getRun).not.toHaveBeenCalled();
   expect(screen.getByText('已创建')).toBeInTheDocument();
   expect(screen.getByText(/sims_1/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /创建模拟会话/ })).toBeInTheDocument();
@@ -198,6 +196,8 @@ function mockDetailSession(overrides = {}) {
     id: 'sims_1',
     status: 'RUNNING',
     sourceBacktestRunId: 'bt_1',
+    sourceStrategyName: 'session-detail-strategy',
+    sourceDateRange: { start: '2024-01-02', end: '2024-06-30' },
     startDate: '2026-10-08',
     asofDate: null,
     initialCapital: 100000,
@@ -224,11 +224,13 @@ function renderDetail() {
   );
 }
 
-test('shows session detail clock, strategy title, cash, and Chinese status', async () => {
+test('shows session detail metadata, clock, cash, and Chinese status without loading source run', async () => {
   mockDetailSession();
   renderDetail();
 
-  expect(await screen.findByRole('heading', { name: '均线策略' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'session-detail-strategy' })).toBeInTheDocument();
+  expect(screen.getByText(/2024-01-02 ~ 2024-06-30/)).toBeInTheDocument();
+  expect(typedBacktestClient.getRun).not.toHaveBeenCalled();
   expect(screen.getByText('运行中')).toBeInTheDocument();
   expect(screen.getByText('已推进至')).toBeInTheDocument();
   expect(screen.getByText('尚未推进')).toBeInTheDocument();
@@ -245,6 +247,16 @@ test('shows session detail clock, strategy title, cash, and Chinese status', asy
   await userEvent.click(screen.getByText('技术信息'));
   expect(await screen.findByText(/QWeSDK/)).toBeInTheDocument();
   expect(screen.getAllByText(/sims_1/).length).toBeGreaterThan(0);
+});
+
+test('uses legacy labels when a session has no frozen strategy metadata', async () => {
+  mockDetailSession({ sourceStrategyName: null, sourceDateRange: null });
+  renderDetail();
+
+  expect(await screen.findByRole('heading', { name: '未命名策略' })).toBeInTheDocument();
+  expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('sims_1').length).toBeGreaterThan(0);
+  expect(typedBacktestClient.getRun).not.toHaveBeenCalled();
 });
 
 test('links an equity date to its advance history and point-in-time ledger', async () => {

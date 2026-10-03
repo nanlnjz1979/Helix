@@ -1,5 +1,7 @@
 package com.helix.quant.simulator;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.helix.quant.backtest.BacktestCatalogRepository;
 import com.helix.quant.backtest.BacktestRunRepository;
 import com.helix.quant.backtest.BacktestRunSnapshot;
@@ -148,6 +150,29 @@ class SimulatorSessionServiceTest {
     }
 
     @Test
+    void freezesStrategyNameAndDateRangeFromSucceededBacktestSnapshot() throws Exception {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2024, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SimulatorSessionResponse response = service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+
+        JsonNode json = new ObjectMapper().findAndRegisterModules().valueToTree(response);
+        assertThat(json.path("sourceStrategyName").asText()).isEqualTo("趋势策略");
+        assertThat(response.sourceDateRange().start()).isEqualTo(LocalDate.of(2024, 1, 2));
+        assertThat(response.sourceDateRange().end()).isEqualTo(LocalDate.of(2024, 6, 30));
+        ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
+        verify(sessions).insert(captor.capture());
+        assertThat(captor.getValue().sourceStrategyName()).isEqualTo("趋势策略");
+        assertThat(captor.getValue().sourceDateRangeStart()).isEqualTo(LocalDate.of(2024, 1, 2));
+        assertThat(captor.getValue().sourceDateRangeEnd()).isEqualTo(LocalDate.of(2024, 6, 30));
+    }
+
+    @Test
     void rejectsNonSucceededBacktest() {
         BacktestRunSnapshot run = new BacktestRunSnapshot(
                 "bt_1", "owner-1", "sv-1", BacktestRunStatus.FAILED, 100, "failed", "idem",
@@ -173,17 +198,18 @@ class SimulatorSessionServiceTest {
     }
 
     private BacktestRunSnapshot succeededRun(Map<String, String> dateRange) {
-        Map<String, Object> snapshot = Map.of(
-                "strategyCode", "def initialize(context):\n    pass\ndef handle_data(context, data):\n    pass\n",
-                "strategyCodeHash", "sha256:abc",
-                "strategyEntryPoint", "qwesdk_callback_v1",
-                "symbols", List.of("000651"),
-                "initialCapital", "100000",
-                "dataset", Map.of("id", "V", "version", "1", "manifestHash", "sha256:x", "adjustmentMode", "qfq"),
-                "dateRange", dateRange,
-                "costModel", Map.of(),
-                "riskRuleSet", Map.of(),
-                "runtime", Map.of("qwesdkVersion", "1.0.4"));
+        Map<String, Object> snapshot = Map.ofEntries(
+                Map.entry("strategyName", "趋势策略"),
+                Map.entry("strategyCode", "def initialize(context):\n    pass\ndef handle_data(context, data):\n    pass\n"),
+                Map.entry("strategyCodeHash", "sha256:abc"),
+                Map.entry("strategyEntryPoint", "qwesdk_callback_v1"),
+                Map.entry("symbols", List.of("000651")),
+                Map.entry("initialCapital", "100000"),
+                Map.entry("dataset", Map.of("id", "V", "version", "1", "manifestHash", "sha256:x", "adjustmentMode", "qfq")),
+                Map.entry("dateRange", dateRange),
+                Map.entry("costModel", Map.of()),
+                Map.entry("riskRuleSet", Map.of()),
+                Map.entry("runtime", Map.of("qwesdkVersion", "1.0.4")));
         return new BacktestRunSnapshot(
                 "bt_1", "owner-1", "sv-1", BacktestRunStatus.SUCCEEDED, 100, "completed", "idem",
                 snapshot, OffsetDateTime.now(ZoneOffset.UTC));

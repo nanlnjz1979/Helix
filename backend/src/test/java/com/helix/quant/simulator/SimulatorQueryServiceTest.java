@@ -51,7 +51,8 @@ class SimulatorQueryServiceTest {
         return new SimulatorSessionRecord("sims_1", "owner-1", "sv-1", "bt_1", "RUNNING",
                 "qwesdk_callback_v1", Map.of(), List.of(), Map.of(), Map.of(), "code", "sha256:x",
                 new BigDecimal("100000"), LocalDate.of(2026, 10, 8), null, Map.of(), 0,
-                "1.0.14", "sim-agreement-v1", OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+                "1.0.14", "sim-agreement-v1", OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC),
+                null, null, null);
     }
 
     private SimulatorDayAdvanceRecord advance(String id) {

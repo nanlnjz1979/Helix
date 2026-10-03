@@ -1217,6 +1217,13 @@ export interface components {
       /** @enum {string} */
       status: "CREATED" | "RUNNING" | "PAUSED" | "STOPPED";
       sourceBacktestRunId: string;
+      sourceStrategyName: string | null;
+      sourceDateRange: ({
+        /** Format: date */
+        start: string | null;
+        /** Format: date */
+        end: string | null;
+      }) | null;
       strategyVersionId?: string;
       entryPoint?: string;
       /** Format: date */

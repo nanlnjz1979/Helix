@@ -964,6 +964,31 @@ describe('typed simulator client', () => {
     global.fetch = originalFetch;
   });
 
+  test('returns frozen strategy metadata from session list and detail contracts', async () => {
+    const session = {
+      id: 'sims_1',
+      status: 'CREATED',
+      sourceBacktestRunId: 'bt_1',
+      sourceStrategyName: '趋势策略',
+      sourceDateRange: { start: '2024-01-02', end: '2024-06-30' },
+      startDate: '2024-07-01',
+      initialCapital: 100000,
+      portfolioStateVersion: 0
+    };
+    global.fetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [session] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(session), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      }));
+
+    await expect(typedSimulatorClient.listSessions())
+      .resolves.toMatchObject({ items: [{ sourceStrategyName: '趋势策略', sourceDateRange: session.sourceDateRange }] });
+    await expect(typedSimulatorClient.getSession('sims_1'))
+      .resolves.toMatchObject({ sourceStrategyName: '趋势策略', sourceDateRange: session.sourceDateRange });
+  });
+
   test('posts an advance with bearer token and does not clear the session on 401', async () => {
     window.localStorage.setItem('token', 'access-token');
     global.fetch.mockResolvedValue(new Response(JSON.stringify({

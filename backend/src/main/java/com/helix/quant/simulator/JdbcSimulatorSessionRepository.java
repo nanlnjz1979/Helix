@@ -31,7 +31,8 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
                        dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
                        strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at
+                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+                       source_strategy_name, source_date_range_start, source_date_range_end
                 FROM simulator_sessions WHERE id = ?
                 """, this::mapOne, sessionId).stream().findFirst();
     }
@@ -42,7 +43,8 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
                        dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
                        strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at
+                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+                       source_strategy_name, source_date_range_start, source_date_range_end
                 FROM simulator_sessions WHERE id = ? AND owner_id = ?
                 """, this::mapOne, sessionId, ownerId).stream().findFirst();
     }
@@ -53,7 +55,8 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
                        dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
                        strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at
+                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+                       source_strategy_name, source_date_range_start, source_date_range_end
                 FROM simulator_sessions WHERE owner_id = ?
                 ORDER BY updated_at DESC
                 LIMIT ?
@@ -66,7 +69,8 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
                        dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
                        strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at
+                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+                       source_strategy_name, source_date_range_start, source_date_range_end
                 FROM simulator_sessions WHERE status = ?
                 ORDER BY updated_at ASC
                 LIMIT ?
@@ -80,16 +84,18 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 (id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
                  dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
                  strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                 portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at)
+                 portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+                 source_strategy_name, source_date_range_start, source_date_range_end)
                 VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb,
-                        ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 session.id(), session.ownerId(), session.strategyVersionId(), session.sourceBacktestRunId(),
                 session.status(), session.entryPoint(), json(session.dataset()), json(session.symbols()),
                 json(session.costModel()), json(session.riskRuleSet()), session.strategyCode(),
                 session.strategyCodeHash(), session.initialCapital(), session.startDate(), session.asofDate(),
                 json(session.portfolioState()), session.portfolioStateVersion(), session.qwesdkVersion(),
-                session.agreementVersion(), session.createdAt(), session.updatedAt());
+                session.agreementVersion(), session.createdAt(), session.updatedAt(), session.sourceStrategyName(),
+                session.sourceDateRangeStart(), session.sourceDateRangeEnd());
         return session;
     }
 
@@ -149,7 +155,10 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 rs.getString("qwesdk_version"),
                 rs.getString("agreement_version"),
                 rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class));
+                rs.getObject("updated_at", OffsetDateTime.class),
+                rs.getString("source_strategy_name"),
+                rs.getObject("source_date_range_start", LocalDate.class),
+                rs.getObject("source_date_range_end", LocalDate.class));
     }
 
     private String json(Object value) {

@@ -97,7 +97,7 @@ class SimulatorCatchUpAndRiskTest {
                 Map.of("schemaVersion", "1.0", "cash", "80000", "positions", Map.of(),
                         "nextOrderId", 1, "strategyContext", Map.of(), "meta", Map.of("capitalBase", "100000")),
                 1L, "1.0.14", "sim-agreement-v1",
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC), null, null, null);
 
         List<SimulatorRiskEvaluator.RiskFinding> findings = new SimulatorRiskEvaluator()
                 .evaluate(session, session.portfolioState(), new BigDecimal("80000"));
@@ -115,6 +115,6 @@ class SimulatorCatchUpAndRiskTest {
                 Map.of("schemaVersion", "1.0", "cash", "100000", "positions", Map.of(),
                         "nextOrderId", 1, "strategyContext", Map.of(), "meta", Map.of("capitalBase", "100000")),
                 version, "1.0.14", "sim-agreement-v1",
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC), null, null, null);
     }
 }

@@ -171,6 +171,6 @@ class SimulatorAdvanceRequestTest {
                         "nextOrderId", 1, "strategyContext", Map.of(),
                         "meta", Map.of("capitalBase", "100000")),
                 0L, "1.0.14", "sim-agreement-v1",
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC), null, null, null);
     }
 }

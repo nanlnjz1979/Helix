@@ -121,32 +121,9 @@ function backtestLabel(run) {
   return `${name} · ${run.id} · ${dates}`;
 }
 
-function strategyTitleFromRun(run) {
-  if (!run) return '未命名策略';
-  const snapshot = run.requestSnapshot || {};
-  return snapshot.strategyName || run.strategyName || '未命名策略';
-}
-
-function dateRangeFromRun(run) {
-  const range = run?.requestSnapshot?.dateRange || {};
+function formatDateRange(range) {
   if (range.start && range.end) return `${range.start} ~ ${range.end}`;
   return '';
-}
-
-async function loadBacktestMeta(runIds) {
-  const unique = [...new Set((runIds || []).filter(Boolean))];
-  const entries = await Promise.all(unique.map(async (runId) => {
-    try {
-      const run = await typedBacktestClient.getRun(runId);
-      return [runId, {
-        strategyName: strategyTitleFromRun(run),
-        dateRange: dateRangeFromRun(run)
-      }];
-    } catch (err) {
-      return [runId, { strategyName: '未命名策略', dateRange: '' }];
-    }
-  }));
-  return Object.fromEntries(entries);
 }
 
 /** Dedupe auto-create when React Strict Mode remounts the effect. */
@@ -182,7 +159,6 @@ function SimulatorSessionList() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
-  const [backtestMeta, setBacktestMeta] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -197,10 +173,7 @@ function SimulatorSessionList() {
     setError('');
     try {
       const page = await typedSimulatorClient.listSessions();
-      const nextItems = page?.items || [];
-      setItems(nextItems);
-      const meta = await loadBacktestMeta(nextItems.map((row) => row.sourceBacktestRunId));
-      setBacktestMeta(meta);
+      setItems(page?.items || []);
     } catch (err) {
       setError(err?.message || '加载失败');
     } finally {
@@ -320,12 +293,11 @@ function SimulatorSessionList() {
                 title: '策略',
                 key: 'strategy',
                 render: (_, row) => {
-                  const meta = backtestMeta[row.sourceBacktestRunId] || {};
                   return (
                     <div>
-                      <div><Text strong>{meta.strategyName || '未命名策略'}</Text></div>
+                      <div><Text strong>{row.sourceStrategyName || '未命名策略'}</Text></div>
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        {meta.dateRange || '—'} · <code>{row.id}</code>
+                        {formatDateRange(row.sourceDateRange || {}) || '—'} · <code>{row.id}</code>
                       </Text>
                     </div>
                   );
@@ -399,8 +371,6 @@ function SimulatorSessionList() {
 function SimulatorSessionDetail({ sessionId }) {
   const navigate = useNavigate();
   const [session, setSession] = useState(null);
-  const [strategyName, setStrategyName] = useState('');
-  const [strategyRange, setStrategyRange] = useState('');
   const [positions, setPositions] = useState([]);
   const [trades, setTrades] = useState([]);
   const [riskEvents, setRiskEvents] = useState([]);
@@ -441,15 +411,6 @@ function SimulatorSessionDetail({ sessionId }) {
       setHistoryHasNext(Boolean(nextHistory?.hasNext));
       const latestDate = curveItems[curveItems.length - 1]?.tradeDate || nextSession?.asofDate;
       if (!selectedTradeDate && latestDate) setSelectedTradeDate(latestDate);
-      if (nextSession?.sourceBacktestRunId) {
-        try {
-          const run = await typedBacktestClient.getRun(nextSession.sourceBacktestRunId);
-          setStrategyName(strategyTitleFromRun(run));
-          setStrategyRange(dateRangeFromRun(run));
-        } catch (err) {
-          setStrategyName((prev) => prev || '未命名策略');
-        }
-      }
       return {
         session: nextSession,
         trades: nextTrades?.items || []
@@ -634,7 +595,8 @@ function SimulatorSessionDetail({ sessionId }) {
     return <Card title="模拟会话"><Alert type="error" showIcon message={error} action={<Button onClick={load}>重试</Button>} /></Card>;
   }
 
-  const title = strategyName || '模拟会话';
+  const title = session?.sourceStrategyName || '未命名策略';
+  const strategyRange = formatDateRange(session?.sourceDateRange || {});
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>

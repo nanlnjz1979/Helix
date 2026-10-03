@@ -22,7 +22,12 @@ public record SimulatorSessionResponse(
         String qwesdkVersion,
         String agreementVersion,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt) {
+        OffsetDateTime updatedAt,
+        String sourceStrategyName,
+        SourceDateRange sourceDateRange) {
+
+    public record SourceDateRange(LocalDate start, LocalDate end) {
+    }
 
     public static SimulatorSessionResponse from(SimulatorSessionRecord session) {
         BigDecimal cash = null;
@@ -36,6 +41,8 @@ public record SimulatorSessionResponse(
                 session.id(), session.status(), session.sourceBacktestRunId(), session.strategyVersionId(),
                 session.entryPoint(), session.startDate(), session.asofDate(), session.initialCapital(), cash,
                 session.portfolioStateVersion(), session.symbols(), session.dataset(), session.qwesdkVersion(),
-                session.agreementVersion(), session.createdAt(), session.updatedAt());
+                session.agreementVersion(), session.createdAt(), session.updatedAt(), session.sourceStrategyName(),
+                session.sourceDateRangeStart() == null && session.sourceDateRangeEnd() == null ? null
+                        : new SourceDateRange(session.sourceDateRangeStart(), session.sourceDateRangeEnd()));
     }
 }
