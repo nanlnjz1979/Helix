@@ -194,13 +194,25 @@ public class SimulatorAdvanceService {
 
     /** The job scheduler persists the advance and job link before making this external call. */
     @Transactional
-    public SimulatorDayAdvanceRecord prepareAdvanceForJob(SimulatorSessionRecord session, LocalDate tradeDate) {
+    public SimulatorDayAdvanceRecord prepareAndAttachAdvanceForJob(SimulatorSessionRecord session,
+                                                                   LocalDate tradeDate,
+                                                                   String jobId,
+                                                                   String claimToken) {
         String sessionId = session.id();
         session = sessions.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
         if (!"RUNNING".equals(session.status())) {
             throw new SimulatorValidationException("仅 RUNNING 会话可推进");
         }
+        SimulatorDayAdvanceRecord advance = prepareAdvanceForLockedSession(session, tradeDate);
+        if (catchUpJobs == null || !catchUpJobs.attachAdvance(jobId, claimToken, tradeDate, advance.id())) {
+            throw new SimulatorStateConflictException(jobId);
+        }
+        return advance;
+    }
+
+    private SimulatorDayAdvanceRecord prepareAdvanceForLockedSession(SimulatorSessionRecord session,
+                                                                      LocalDate tradeDate) {
         LocalDate latestAllowed = latestAllowedTradeDate(session);
         if (tradeDate.isAfter(latestAllowed)) {
             throw new SimulatorValidationException("tradeDate 超过可推进上限 " + latestAllowed);

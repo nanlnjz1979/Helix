@@ -192,12 +192,17 @@ class SimulatorAdvanceServiceTest {
                 staleRunningSnapshot.sourceStrategyName(), staleRunningSnapshot.sourceDateRangeStart(),
                 staleRunningSnapshot.sourceDateRangeEnd());
         when(sessions.findByIdForUpdate("sims_1")).thenReturn(Optional.of(pausedSession));
+        SimulatorAdvanceService jobAware = new SimulatorAdvanceService(advances, sessions, ledger,
+                (advanceId, spec, key) -> { throw new AssertionError("must not submit a paused session"); },
+                null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null, catchUpJobs);
 
-        assertThatThrownBy(() -> service.prepareAdvanceForJob(staleRunningSnapshot, LocalDate.of(2026, 10, 2)))
+        assertThatThrownBy(() -> jobAware.prepareAndAttachAdvanceForJob(
+                staleRunningSnapshot, LocalDate.of(2026, 10, 2), "simcatch_1", "claim_1"))
                 .isInstanceOf(SimulatorValidationException.class)
                 .hasMessageContaining("RUNNING");
 
         verify(advances, never()).insert(any());
+        verify(catchUpJobs, never()).attachAdvance(any(), any(), any(), any());
     }
 
     private SimulatorDayAdvanceRecord advance(String status) {

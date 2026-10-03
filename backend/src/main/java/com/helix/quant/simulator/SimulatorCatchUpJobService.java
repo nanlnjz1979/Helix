@@ -122,9 +122,12 @@ public class SimulatorCatchUpJobService {
             }
             if (existing.isPresent()) {
                 advance = existing.get();
+                if (!jobs.attachAdvance(job.id(), claimToken, date, advance.id())) {
+                    return;
+                }
             } else {
                 try {
-                    advance = advances.prepareAdvanceForJob(session, date);
+                    advance = advances.prepareAndAttachAdvanceForJob(session, date, job.id(), claimToken);
                 } catch (SimulatorValidationException exception) {
                     SimulatorSessionRecord latest = sessions.findById(session.id()).orElse(session);
                     if (!"RUNNING".equals(latest.status())) {
@@ -133,9 +136,6 @@ public class SimulatorCatchUpJobService {
                     }
                     throw exception;
                 }
-            }
-            if (!jobs.attachAdvance(job.id(), claimToken, date, advance.id())) {
-                return;
             }
         }
 

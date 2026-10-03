@@ -33,15 +33,17 @@ class SimulatorCatchUpJobProcessingTest {
         when(dayAdvances.findBySessionAndTradeDate("sims_1", LocalDate.of(2026, 10, 8)))
                 .thenReturn(Optional.empty());
         when(dayAdvances.findInFlight("sims_1")).thenReturn(Optional.empty());
-        when(advances.prepareAdvanceForJob(session, LocalDate.of(2026, 10, 8))).thenReturn(queued);
-        when(jobs.attachAdvance(eq("simcatch_1"), any(), eq(LocalDate.of(2026, 10, 8)), eq("simadv_1")))
-                .thenReturn(true);
+        when(advances.prepareAndAttachAdvanceForJob(eq(session), eq(LocalDate.of(2026, 10, 8)),
+                eq("simcatch_1"), any()))
+                .thenReturn(queued);
 
         service.advanceOneJobPass();
 
-        verify(jobs).attachAdvance(eq("simcatch_1"), any(), eq(LocalDate.of(2026, 10, 8)), eq("simadv_1"));
+        verify(advances).prepareAndAttachAdvanceForJob(eq(session), eq(LocalDate.of(2026, 10, 8)),
+                eq("simcatch_1"), any());
+        verify(jobs, never()).attachAdvance(any(), any(), any(), any());
         verify(advances).submitPreparedAdvance("simadv_1");
-        verify(advances, never()).prepareAdvanceForJob(any(), eq(LocalDate.of(2026, 10, 9)));
+        verify(advances, never()).prepareAndAttachAdvanceForJob(any(), eq(LocalDate.of(2026, 10, 9)), any(), any());
         verify(jobs).releaseClaim(eq("simcatch_1"), any());
     }
 
@@ -60,7 +62,7 @@ class SimulatorCatchUpJobProcessingTest {
         service.advanceOneJobPass();
 
         verify(advances).submitPreparedAdvance("simadv_1");
-        verify(advances, never()).prepareAdvanceForJob(any(), any());
+        verify(advances, never()).prepareAndAttachAdvanceForJob(any(), any(), any(), any());
     }
 
     @Test
@@ -76,7 +78,7 @@ class SimulatorCatchUpJobProcessingTest {
         service.advanceOneJobPass();
 
         verify(jobs).finish(eq("simcatch_1"), any(), eq("CANCELLED"), eq("SESSION_PAUSED"));
-        verify(advances, never()).prepareAdvanceForJob(any(), any());
+        verify(advances, never()).prepareAndAttachAdvanceForJob(any(), any(), any(), any());
     }
 
     @Test
@@ -91,7 +93,7 @@ class SimulatorCatchUpJobProcessingTest {
         when(dayAdvances.findBySessionAndTradeDate("sims_1", LocalDate.of(2026, 10, 8)))
                 .thenReturn(Optional.empty());
         when(dayAdvances.findInFlight("sims_1")).thenReturn(Optional.empty());
-        when(advances.prepareAdvanceForJob(any(), eq(LocalDate.of(2026, 10, 8))))
+        when(advances.prepareAndAttachAdvanceForJob(any(), eq(LocalDate.of(2026, 10, 8)), any(), any()))
                 .thenThrow(new SimulatorValidationException("仅 RUNNING 会话可推进"));
 
         service.advanceOneJobPass();
