@@ -8,6 +8,8 @@ import java.util.Optional;
 public interface SimulatorSessionRepository {
     Optional<SimulatorSessionRecord> findById(String sessionId);
 
+    Optional<SimulatorSessionRecord> findByIdForUpdate(String sessionId);
+
     Optional<SimulatorSessionRecord> findByIdForOwner(String sessionId, String ownerId);
 
     List<SimulatorSessionRecord> listByOwner(String ownerId, int limit);

@@ -38,6 +38,18 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
     }
 
     @Override
+    public Optional<SimulatorSessionRecord> findByIdForUpdate(String sessionId) {
+        return jdbc.query("""
+                SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
+                       dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
+                       strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
+                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+                       source_strategy_name, source_date_range_start, source_date_range_end
+                FROM simulator_sessions WHERE id = ? FOR UPDATE
+                """, this::mapOne, sessionId).stream().findFirst();
+    }
+
+    @Override
     public Optional<SimulatorSessionRecord> findByIdForOwner(String sessionId, String ownerId) {
         return jdbc.query("""
                 SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,

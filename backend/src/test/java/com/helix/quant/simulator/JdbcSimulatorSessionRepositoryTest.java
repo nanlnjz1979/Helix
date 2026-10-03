@@ -22,6 +22,19 @@ import static org.mockito.Mockito.when;
 
 class JdbcSimulatorSessionRepositoryTest {
     @Test
+    void locksSessionRowWhenPreparingCatchUpAdvance() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<SimulatorSessionRecord>>any(), any(Object[].class)))
+                .thenReturn(List.of());
+
+        new JdbcSimulatorSessionRepository(jdbc, new ObjectMapper()).findByIdForUpdate("sims_1");
+
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), ArgumentMatchers.<RowMapper<SimulatorSessionRecord>>any(), any(Object[].class));
+        assertThat(sql.getValue()).contains("WHERE id = ? FOR UPDATE");
+    }
+
+    @Test
     void insertsFrozenStrategyMetadata() {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);

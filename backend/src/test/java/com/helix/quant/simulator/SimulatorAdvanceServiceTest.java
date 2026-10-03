@@ -176,6 +176,30 @@ class SimulatorAdvanceServiceTest {
         verify(catchUpJobs, never()).completeAdvance(any(), any());
     }
 
+    @Test
+    void jobPreparationRejectsStaleRunningSnapshotAfterPause() {
+        SimulatorSessionRecord staleRunningSnapshot = session(0);
+        SimulatorSessionRecord pausedSession = new SimulatorSessionRecord(
+                staleRunningSnapshot.id(), staleRunningSnapshot.ownerId(), staleRunningSnapshot.strategyVersionId(),
+                staleRunningSnapshot.sourceBacktestRunId(), "PAUSED", staleRunningSnapshot.entryPoint(),
+                staleRunningSnapshot.dataset(), staleRunningSnapshot.symbols(), staleRunningSnapshot.costModel(),
+                staleRunningSnapshot.riskRuleSet(), staleRunningSnapshot.strategyCode(),
+                staleRunningSnapshot.strategyCodeHash(), staleRunningSnapshot.initialCapital(),
+                staleRunningSnapshot.startDate(), staleRunningSnapshot.asofDate(),
+                staleRunningSnapshot.portfolioState(), staleRunningSnapshot.portfolioStateVersion(),
+                staleRunningSnapshot.qwesdkVersion(), staleRunningSnapshot.agreementVersion(),
+                staleRunningSnapshot.createdAt(), staleRunningSnapshot.updatedAt(),
+                staleRunningSnapshot.sourceStrategyName(), staleRunningSnapshot.sourceDateRangeStart(),
+                staleRunningSnapshot.sourceDateRangeEnd());
+        when(sessions.findByIdForUpdate("sims_1")).thenReturn(Optional.of(pausedSession));
+
+        assertThatThrownBy(() -> service.prepareAdvanceForJob(staleRunningSnapshot, LocalDate.of(2026, 10, 2)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("RUNNING");
+
+        verify(advances, never()).insert(any());
+    }
+
     private SimulatorDayAdvanceRecord advance(String status) {
         return new SimulatorDayAdvanceRecord(
                 "simadv_1", "sims_1", LocalDate.of(2026, 10, 9), status, "sims_1:2026-10-09",

@@ -195,6 +195,9 @@ public class SimulatorAdvanceService {
     /** The job scheduler persists the advance and job link before making this external call. */
     @Transactional
     public SimulatorDayAdvanceRecord prepareAdvanceForJob(SimulatorSessionRecord session, LocalDate tradeDate) {
+        String sessionId = session.id();
+        session = sessions.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
         if (!"RUNNING".equals(session.status())) {
             throw new SimulatorValidationException("仅 RUNNING 会话可推进");
         }

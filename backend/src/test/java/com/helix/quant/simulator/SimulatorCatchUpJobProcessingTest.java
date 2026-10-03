@@ -79,6 +79,28 @@ class SimulatorCatchUpJobProcessingTest {
         verify(advances, never()).prepareAdvanceForJob(any(), any());
     }
 
+    @Test
+    void pauseBetweenInitialReadAndLockedPreparationCancelsWithoutLinkingAnAdvance() {
+        SimulatorCatchUpJobRepository jobs = mock(SimulatorCatchUpJobRepository.class);
+        SimulatorSessionRepository sessions = mock(SimulatorSessionRepository.class);
+        SimulatorAdvanceService advances = mock(SimulatorAdvanceService.class);
+        SimulatorDayAdvanceRepository dayAdvances = mock(SimulatorDayAdvanceRepository.class);
+        SimulatorCatchUpJobService service = new SimulatorCatchUpJobService(jobs, sessions, advances, dayAdvances, null);
+        when(jobs.claimNext(any(), any())).thenReturn(Optional.of(job(null, 0)));
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session("RUNNING")), Optional.of(session("PAUSED")));
+        when(dayAdvances.findBySessionAndTradeDate("sims_1", LocalDate.of(2026, 10, 8)))
+                .thenReturn(Optional.empty());
+        when(dayAdvances.findInFlight("sims_1")).thenReturn(Optional.empty());
+        when(advances.prepareAdvanceForJob(any(), eq(LocalDate.of(2026, 10, 8))))
+                .thenThrow(new SimulatorValidationException("仅 RUNNING 会话可推进"));
+
+        service.advanceOneJobPass();
+
+        verify(jobs).finish(eq("simcatch_1"), any(), eq("CANCELLED"), eq("SESSION_PAUSED"));
+        verify(jobs, never()).attachAdvance(any(), any(), any(), any());
+        verify(advances, never()).submitPreparedAdvance(any());
+    }
+
     private SimulatorCatchUpJobRecord job(String currentAdvanceId, int completedDays) {
         return new SimulatorCatchUpJobRecord("simcatch_1", "owner-1", "sims_1", "RUNNING",
                 List.of(LocalDate.of(2026, 10, 8), LocalDate.of(2026, 10, 9)), completedDays,
