@@ -116,26 +116,19 @@ public class SimulatorCatchUpJobService {
                 return;
             }
             LocalDate date = job.plannedDates().get(job.completedDays());
-            Optional<SimulatorDayAdvanceRecord> existing = dayAdvances.findBySessionAndTradeDate(session.id(), date);
-            if (existing.isEmpty() && dayAdvances.findInFlight(session.id()).isPresent()) {
+            if (dayAdvances.findBySessionAndTradeDate(session.id(), date).isEmpty()
+                    && dayAdvances.findInFlight(session.id()).isPresent()) {
                 return;
             }
-            if (existing.isPresent()) {
-                advance = existing.get();
-                if (!jobs.attachAdvance(job.id(), claimToken, date, advance.id())) {
+            try {
+                advance = advances.prepareAndAttachAdvanceForJob(session, date, job.id(), claimToken);
+            } catch (SimulatorValidationException exception) {
+                SimulatorSessionRecord latest = sessions.findById(session.id()).orElse(session);
+                if (!"RUNNING".equals(latest.status())) {
+                    jobs.finish(job.id(), claimToken, "CANCELLED", "SESSION_" + latest.status());
                     return;
                 }
-            } else {
-                try {
-                    advance = advances.prepareAndAttachAdvanceForJob(session, date, job.id(), claimToken);
-                } catch (SimulatorValidationException exception) {
-                    SimulatorSessionRecord latest = sessions.findById(session.id()).orElse(session);
-                    if (!"RUNNING".equals(latest.status())) {
-                        jobs.finish(job.id(), claimToken, "CANCELLED", "SESSION_" + latest.status());
-                        return;
-                    }
-                    throw exception;
-                }
+                throw exception;
             }
         }
 
