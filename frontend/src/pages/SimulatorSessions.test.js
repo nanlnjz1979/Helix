@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -100,6 +100,76 @@ test('lists simulator sessions with strategy title and Chinese status', async ()
   expect(screen.getByText('已创建')).toBeInTheDocument();
   expect(screen.getByText(/sims_1/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /创建模拟会话/ })).toBeInTheDocument();
+});
+
+test('offers only status-eligible batch actions and reports partial failures per session', async () => {
+  typedSimulatorClient.listSessions.mockResolvedValue({ items: [
+    { id: 'running_1', status: 'RUNNING', sourceStrategyName: 'running session' },
+    { id: 'running_2', status: 'RUNNING', sourceStrategyName: 'running session two' },
+    { id: 'created_1', status: 'CREATED', sourceStrategyName: 'created session' },
+    { id: 'paused_1', status: 'PAUSED', sourceStrategyName: 'paused session' },
+    { id: 'stopped_1', status: 'STOPPED', sourceStrategyName: 'stopped session' }
+  ] });
+  typedSimulatorClient.pauseSession
+    .mockRejectedValueOnce(new Error('permission denied'))
+    .mockResolvedValueOnce({ id: 'running_2', status: 'PAUSED' });
+  typedSimulatorClient.startSession.mockResolvedValue({ status: 'RUNNING' });
+
+  render(
+    <MemoryRouter initialEntries={['/sim']}>
+      <Routes><Route path="/sim" element={<SimulatorSessions />} /></Routes>
+    </MemoryRouter>
+  );
+
+  await screen.findByText('running session');
+  const select = (name) => within(screen.getByText(name).closest('tr')).getByRole('checkbox');
+  await userEvent.click(select('running session'));
+  await userEvent.click(select('running session two'));
+  await userEvent.click(select('created session'));
+  await userEvent.click(select('paused session'));
+  expect(screen.getByText('已选择 4 个会话')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /暂停 2 个/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /启动 2 个/ })).toBeInTheDocument();
+  expect(within(screen.getByText('stopped session').closest('tr')).getByRole('checkbox')).toBeDisabled();
+
+  await userEvent.click(screen.getByRole('button', { name: /暂停 2 个/ }));
+  await waitFor(() => expect(typedSimulatorClient.pauseSession).toHaveBeenCalledWith('running_1'));
+  expect(typedSimulatorClient.pauseSession).toHaveBeenCalledWith('running_2');
+  expect(typedSimulatorClient.startSession).not.toHaveBeenCalled();
+  await waitFor(() => expect(typedSimulatorClient.listSessions).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText(/1 个成功，1 个失败/)).toBeInTheDocument();
+  expect(screen.getByText(/running_1.*permission denied/)).toBeInTheDocument();
+  expect(screen.queryByText('已选择 4 个会话')).not.toBeInTheDocument();
+
+  await userEvent.click(select('created session'));
+  await userEvent.click(select('paused session'));
+  await userEvent.click(screen.getByRole('button', { name: /启动 2 个/ }));
+  await waitFor(() => expect(typedSimulatorClient.startSession).toHaveBeenCalledWith('created_1'));
+  expect(typedSimulatorClient.startSession).toHaveBeenCalledWith('paused_1');
+  await waitFor(() => expect(typedSimulatorClient.listSessions).toHaveBeenCalledTimes(3));
+});
+
+test('caps selectable simulator sessions at twenty', async () => {
+  typedSimulatorClient.listSessions.mockResolvedValue({
+    items: Array.from({ length: 21 }, (_, index) => ({
+      id: `session_${index + 1}`,
+      status: 'RUNNING',
+      sourceStrategyName: `session ${index + 1}`
+    }))
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/sim']}>
+      <Routes><Route path="/sim" element={<SimulatorSessions />} /></Routes>
+    </MemoryRouter>
+  );
+
+  await screen.findByText('session 1');
+  for (let index = 1; index <= 20; index += 1) {
+    await userEvent.click(within(screen.getByText(`session ${index}`).closest('tr')).getByRole('checkbox'));
+  }
+  expect(screen.getByText('已选择 20 个会话')).toBeInTheDocument();
+  expect(within(screen.getByText('session 21').closest('tr')).getByRole('checkbox')).toBeDisabled();
 });
 
 test('creates session from selected succeeded backtest', async () => {
@@ -226,6 +296,66 @@ function renderDetail() {
     </MemoryRouter>
   );
 }
+
+test('detail shortcuts refresh and move through available dates without repeating key actions', async () => {
+  mockDetailSession({ asofDate: '2026-10-09' });
+  typedSimulatorClient.getEquityCurve.mockResolvedValue({ items: [
+    { tradeDate: '2026-10-08', cash: 90000, positionValue: 10000, totalValue: 100000, dailyReturn: 0 },
+    { tradeDate: '2026-10-09', cash: 85000, positionValue: 18000, totalValue: 103000, dailyReturn: 0.03 }
+  ] });
+  typedSimulatorClient.listAdvances.mockResolvedValue({
+    items: [
+      { id: 'simadv_2', tradeDate: '2026-10-09', status: 'SUCCEEDED' },
+      { id: 'simadv_1', tradeDate: '2026-10-08', status: 'SUCCEEDED' }
+    ], page: 1, pageSize: 50, hasNext: false
+  });
+
+  renderDetail();
+  await screen.findByRole('heading', { name: 'session-detail-strategy' });
+  await waitFor(() => expect(screen.getByText(/查看日期/).parentElement).toHaveTextContent('2026-10-09'));
+
+  fireEvent.keyDown(window, { key: '[', repeat: false });
+  await waitFor(() => expect(screen.getByText(/查看日期/).parentElement).toHaveTextContent('2026-10-08'));
+  fireEvent.keyDown(window, { key: ']', repeat: false });
+  await waitFor(() => expect(screen.getByText(/查看日期/).parentElement).toHaveTextContent('2026-10-09'));
+  fireEvent.keyDown(window, { key: 'r', repeat: false });
+  await waitFor(() => expect(typedSimulatorClient.getSession).toHaveBeenCalledTimes(2));
+  fireEvent.keyDown(window, { key: 'r', repeat: true });
+  expect(typedSimulatorClient.getSession).toHaveBeenCalledTimes(2);
+  expect(typedSimulatorClient.startSession).not.toHaveBeenCalled();
+  expect(typedSimulatorClient.pauseSession).not.toHaveBeenCalled();
+  expect(typedSimulatorClient.stopSession).not.toHaveBeenCalled();
+});
+
+test('detail shortcuts are ignored while editable or combobox controls have focus', async () => {
+  mockDetailSession();
+  renderDetail();
+  await screen.findByRole('heading', { name: 'session-detail-strategy' });
+  await waitFor(() => expect(typedSimulatorClient.getSession).toHaveBeenCalledTimes(1));
+  fireEvent.keyDown(window, { key: 'r', repeat: false });
+  await waitFor(() => expect(typedSimulatorClient.getSession).toHaveBeenCalledTimes(2));
+
+  const controls = ['input', 'textarea', 'select'].map((tag) => document.createElement(tag));
+  const contentEditable = document.createElement('div');
+  contentEditable.setAttribute('contenteditable', 'true');
+  const combobox = document.createElement('div');
+  combobox.setAttribute('role', 'combobox');
+  combobox.tabIndex = 0;
+  [...controls, contentEditable, combobox].forEach((control) => {
+    control.tabIndex = 0;
+    document.body.appendChild(control);
+  });
+
+  for (const control of [ ...controls, contentEditable, combobox ]) {
+    control.focus();
+    const event = new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true });
+    control.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+
+  expect(typedSimulatorClient.getSession).toHaveBeenCalledTimes(2);
+  [...controls, contentEditable, combobox].forEach((control) => control.remove());
+});
 
 test('shows session detail metadata, clock, cash, and Chinese status without loading source run', async () => {
   mockDetailSession();

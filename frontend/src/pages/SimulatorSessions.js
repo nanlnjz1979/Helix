@@ -166,6 +166,9 @@ function SimulatorSessionList() {
   const [succeededRuns, setSucceededRuns] = useState([]);
   const [runsLoading, setRunsLoading] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState('');
+  const [selectedSessionIds, setSelectedSessionIds] = useState([]);
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkResult, setBulkResult] = useState(null);
   const sourceBacktestRunId = searchParams.get('sourceBacktestRunId') || '';
 
   const load = useCallback(async () => {
@@ -254,6 +257,37 @@ function SimulatorSessionList() {
     }
   };
 
+  const selectedSessions = items.filter((item) => selectedSessionIds.includes(item.id));
+  const pauseSessions = selectedSessions.filter((item) => item.status === 'RUNNING');
+  const startSessions = selectedSessions.filter((item) => item.status === 'CREATED' || item.status === 'PAUSED');
+
+  const runBulkAction = async (action) => {
+    const targets = action === 'pause' ? pauseSessions : startSessions;
+    if (!targets.length || targets.length > 20 || bulkLoading) return;
+    setBulkLoading(true);
+    setBulkResult(null);
+    try {
+      const outcomes = await Promise.allSettled(targets.map((item) => (
+        action === 'pause'
+          ? typedSimulatorClient.pauseSession(item.id)
+          : typedSimulatorClient.startSession(item.id)
+      )));
+      const results = outcomes.map((outcome, index) => ({
+        sessionId: targets[index].id,
+        status: outcome.status,
+        error: outcome.status === 'rejected'
+          ? outcome.reason?.message || String(outcome.reason || '请求失败')
+          : undefined
+      }));
+      const failed = results.filter((result) => result.status === 'rejected');
+      setBulkResult({ succeeded: results.length - failed.length, failed });
+      setSelectedSessionIds([]);
+      await load();
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
@@ -277,6 +311,35 @@ function SimulatorSessionList() {
         />
       )}
       {error && <Alert type="error" showIcon message={error} action={<Button onClick={load}>重试</Button>} />}
+      {selectedSessionIds.length > 0 ? (
+        <Space wrap aria-live="polite">
+          <Text>已选择 {selectedSessionIds.length} 个会话</Text>
+          {pauseSessions.length > 0 ? (
+            <Button loading={bulkLoading} disabled={selectedSessionIds.length > 20} onClick={() => runBulkAction('pause')}>
+              暂停 {pauseSessions.length} 个
+            </Button>
+          ) : null}
+          {startSessions.length > 0 ? (
+            <Button loading={bulkLoading} disabled={selectedSessionIds.length > 20} onClick={() => runBulkAction('start')}>
+              启动 {startSessions.length} 个
+            </Button>
+          ) : null}
+        </Space>
+      ) : null}
+      {bulkResult ? (
+        <Alert
+          type={bulkResult.failed.length ? 'warning' : 'success'}
+          showIcon
+          message={`${bulkResult.succeeded} 个成功，${bulkResult.failed.length} 个失败`}
+          description={bulkResult.failed.length ? (
+            <ul style={{ margin: 0, paddingInlineStart: 20 }}>
+              {bulkResult.failed.map((result) => (
+                <li key={result.sessionId}>{result.sessionId}：{result.error}</li>
+              ))}
+            </ul>
+          ) : undefined}
+        />
+      ) : null}
       <Card loading={loading && !creating}>
         {!loading && !creating && items.length === 0 ? (
           <Empty description="暂无模拟会话">
@@ -287,7 +350,24 @@ function SimulatorSessionList() {
             rowKey="id"
             dataSource={items}
             pagination={false}
-            onRow={(row) => ({ onClick: () => navigate(`/sim/${encodeURIComponent(row.id)}`), style: { cursor: 'pointer' } })}
+            rowSelection={{
+              selectedRowKeys: selectedSessionIds,
+              onChange: (keys) => {
+                setSelectedSessionIds(keys);
+                setBulkResult(null);
+              },
+              getCheckboxProps: (row) => ({
+                disabled: !['CREATED', 'PAUSED', 'RUNNING'].includes(row.status)
+                  || (selectedSessionIds.length >= 20 && !selectedSessionIds.includes(row.id))
+              })
+            }}
+            onRow={(row) => ({
+              onClick: (event) => {
+                if (event.target.closest('.ant-table-selection-column')) return;
+                navigate(`/sim/${encodeURIComponent(row.id)}`);
+              },
+              style: { cursor: 'pointer' }
+            })}
             columns={[
               {
                 title: '策略',
@@ -441,6 +521,36 @@ function SimulatorSessionDetail({ sessionId }) {
   }, [sessionId, selectedTradeDate]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      const target = event.target;
+      if (event.repeat || target?.closest?.(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]'
+      )) return;
+
+      if (event.key === 'r') {
+        event.preventDefault();
+        load();
+        return;
+      }
+      if (event.key !== '[' && event.key !== ']') return;
+
+      const dates = [...new Set([
+        ...equityCurve.map((point) => point.tradeDate),
+        ...advanceHistory.map((row) => row.tradeDate)
+      ].filter(Boolean))].sort();
+      if (!dates.length) return;
+      event.preventDefault();
+      let currentIndex = dates.indexOf(selectedTradeDate);
+      if (currentIndex < 0) currentIndex = event.key === '[' ? dates.length : -1;
+      const nextIndex = currentIndex + (event.key === '[' ? -1 : 1);
+      if (nextIndex >= 0 && nextIndex < dates.length) setSelectedTradeDate(dates[nextIndex]);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [advanceHistory, equityCurve, load, selectedTradeDate]);
 
   useEffect(() => {
     const jobId = window.localStorage.getItem(`simulator-catch-up-job:${sessionId}`);
