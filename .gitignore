@@ -154,3 +154,6 @@ frontend/playwright-report/
 # Release gate output
 test-results/release-gate/
 test-results/test-agent/
+
+# Machine-local Impeccable build preference
+.impeccable/config.local.json
