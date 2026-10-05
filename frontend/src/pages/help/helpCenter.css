@@ -1,0 +1,194 @@
+/* 帮助中心公共样式。
+   与 indicatorGuide.css / workspaceTheme.css 保持同一套视觉：直角、无投影、左对齐。
+   配色一律走变量，夜间选择器与 workspaceTheme.css 对齐，避免浅底浅字。 */
+.help-center {
+  --help-ink: #1A2332;
+  --help-muted: #5C6B7A;
+  --help-line: #D5DCE6;
+  --help-surface: #fff;
+  --help-soft: #F7F9FB;
+  --help-focus: #1A2332;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 36px;
+  align-items: start;
+  max-width: 1120px;
+  color: var(--help-ink);
+}
+.workspace-theme-dark .help-center {
+  --help-ink: #edf5f3;
+  --help-muted: #9aacae;
+  --help-line: #26353a;
+  --help-surface: #111a1e;
+  --help-soft: #0e171a;
+  --help-focus: #E8EDF2;
+}
+
+/* 左侧目录 */
+.help-toc {
+  position: sticky;
+  top: 16px;
+  font-size: 14px;
+}
+.help-toc-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--help-muted);
+}
+.help-toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.help-toc a {
+  display: block;
+  padding: 7px 10px;
+  color: var(--help-muted);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+.help-toc a:hover {
+  color: var(--help-ink);
+  background: var(--help-soft);
+}
+.help-toc a.is-active {
+  color: var(--help-ink);
+  font-weight: 600;
+  border-left-color: var(--help-focus);
+  background: var(--help-soft);
+}
+.help-toc a:focus-visible,
+.help-main a:focus-visible,
+.help-main button:focus-visible,
+.help-main input:focus-visible {
+  outline: 2px solid var(--help-focus);
+  outline-offset: 2px;
+}
+
+.help-main {
+  min-width: 0;
+}
+.help-main h1 {
+  margin: 0 0 10px;
+  font-size: 26px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.help-main h2 {
+  margin: 32px 0 10px;
+  font-size: 17px;
+  font-weight: 600;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--help-line);
+  scroll-margin-top: 80px;
+}
+.help-main h3 {
+  margin: 20px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.help-main p,
+.help-main li {
+  font-size: 14px;
+  line-height: 1.7;
+}
+.help-main code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  padding: 1px 5px;
+  background: var(--help-soft);
+  border: 1px solid var(--help-line);
+}
+.help-lead {
+  color: var(--help-muted);
+  margin: 0 0 4px;
+}
+
+/* 提示块：只在真会踩坑的地方用，控制密度 */
+.help-callout {
+  border-left: 3px solid var(--help-focus);
+  background: var(--help-soft);
+  padding: 12px 14px;
+  margin: 16px 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* 步骤卡 */
+.help-steps {
+  counter-reset: help-step;
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+.help-steps > li {
+  position: relative;
+  padding: 14px 16px 14px 52px;
+  border: 1px solid var(--help-line);
+  background: var(--help-surface);
+}
+.help-steps > li::before {
+  counter-increment: help-step;
+  content: counter(help-step);
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--help-focus);
+  color: var(--help-surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+.help-steps strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.help-steps p {
+  margin: 0;
+  color: var(--help-muted);
+}
+
+/* 搜索框 */
+.help-search {
+  width: min(360px, 100%);
+  height: 36px;
+  border: 1px solid var(--help-line);
+  background: var(--help-surface);
+  color: var(--help-ink);
+  padding: 0 10px;
+  font: inherit;
+  margin: 6px 0 14px;
+}
+.help-empty {
+  color: var(--help-muted);
+  font-size: 14px;
+}
+
+/* 窄屏：目录收到内容上方 */
+@media (max-width: 920px) {
+  .help-center {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .help-toc {
+    position: static;
+  }
+  .help-toc ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .help-toc a {
+    border-left: 0;
+    border: 1px solid var(--help-line);
+  }
+}

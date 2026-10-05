@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import catalog from './indicatorCatalog.json';
 import './indicatorGuide.css';
 
@@ -77,7 +76,6 @@ export default function IndicatorGuide() {
 
   return (
     <article className="indicator-guide">
-      <Link className="indicator-back" to="/faq">返回帮助中心</Link>
       <h1>指标函数</h1>
       <p>在策略表达式里调用。先看下面的写法，再用搜索找到函数，复制表达式。</p>
       <ul className="indicator-nav">
@@ -90,7 +88,7 @@ export default function IndicatorGuide() {
       <div>
         <input
           id="indicator-search"
-          className="indicator-search"
+          className="help-search"
           value={query}
           placeholder="搜索中文名或函数名…"
           onChange={(event) => setQuery(event.target.value)}

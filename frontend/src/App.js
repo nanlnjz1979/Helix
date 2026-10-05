@@ -21,6 +21,8 @@ import SecurityCenter from './pages/SecurityCenter';
 import Entitlements from './pages/Entitlements';
 import FAQ from './pages/FAQ';
 import IndicatorGuide from './pages/help/IndicatorGuide';
+import HelpCenterLayout from './pages/help/HelpCenterLayout';
+import GettingStarted from './pages/help/GettingStarted';
 // 导入管理员页面组件
 import AdminDashboard from './pages/AdminDashboard';
 import AdminUsers from './pages/AdminUsers';
@@ -511,14 +513,21 @@ function App() {
         <Route path="/faq" element={
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
-              <FAQ />
+              <HelpCenterLayout><FAQ /></HelpCenterLayout>
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/faq/start" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <HelpCenterLayout><GettingStarted /></HelpCenterLayout>
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
         <Route path="/faq/indicators" element={
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
-              <IndicatorGuide />
+              <HelpCenterLayout><IndicatorGuide /></HelpCenterLayout>
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

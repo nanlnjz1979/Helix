@@ -1,181 +1,295 @@
+import React, { useEffect, useMemo, useState } from 'react';
 import { Collapse } from 'antd';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import './FAQ.css';
-import './help/indicatorGuide.css';
 
 const { Panel } = Collapse;
 
-const FAQ = () => {
-  // 账户相关问题
-  const accountFAQs = [
-    {
-      question: '如何注册量化交易平台账户？',
-      answer: '您可以点击网站右上角的"注册"按钮，填写必要的个人信息并完成邮箱验证即可完成注册。注册过程中，请确保提供真实有效的信息以便我们为您提供更好的服务。'
-    },
-    {
-      question: '忘记密码怎么办？',
-      answer: '在登录页面点击"忘记密码"链接，按照提示输入您的注册邮箱，系统将发送密码重置链接到您的邮箱。请通过该链接重置您的密码。如果您未收到邮件，请检查垃圾邮件文件夹。'
-    },
-    {
-      question: '如何保障账户安全？',
-      answer: '我们建议您：1) 使用强密码并定期更换；2) 启用两步验证；3) 不要与他人分享您的登录凭证；4) 定期检查您的账户活动记录；5) 使用安全的网络连接访问平台。'
-    },
-    {
-      question: '可以在多台设备上同时登录账户吗？',
-      answer: '是的，您可以在多台设备上同时登录账户。但为了账户安全，我们会向您的注册邮箱发送登录提醒。如果您发现可疑登录活动，请立即联系客服并修改密码。'
-    }
-  ];
+// 文案依据：
+//   账户/登录/MFA/设备  -> frontend/src/pages/SecurityCenter.js、Register.js、Login.js
+//   策略/模板/版本       -> docs/current/Helix量化管理需求文档.md §6.1、§6.2
+//   回测状态与拒绝原因   -> docs/current/术语与错误码字典.md §2、§3
+//   积分报价/冻结/结算   -> 同需求文档 §6.7.3、§6.7.4
+//   数据中心             -> frontend/src/pages/DataCenter.js
+// 原则：每条都要能在代码或文档里找到依据。不写行情时效、实盘自动交易、
+// 付费套餐/退款等未验证内容（PRODUCT.md 明确要求不得作无据承诺）。
+// 导出供测试直接检查文案（渲染后的 DOM 只包含展开项，检查不到收起的内容）
+export const SECTIONS = [
+  {
+    key: 'account',
+    title: '账户与登录',
+    items: [
+      {
+        id: 'q-register',
+        question: '如何注册 Helix 账号？',
+        answer: '在登录页点击「注册」，填写邮箱和密码，完成邮箱验证后即可登录。如果没收到验证邮件，先检查垃圾邮件文件夹。',
+      },
+      {
+        id: 'q-forgot-password',
+        question: '忘记密码怎么办？',
+        answer: '在登录页点击「忘记密码」，输入注册邮箱，系统会发送一次性重置链接。为安全起见，密码重置成功后该账号的全部活跃会话会被撤销，需要重新登录。',
+        links: [{ to: '/security', label: '安全与设备' }],
+      },
+      {
+        id: 'q-mfa',
+        question: '如何开启两步验证（MFA）？',
+        answer: '进入「账户与支持 → 安全与设备」，点击「启用 MFA」，用认证器应用扫描二维码（或手动输入给出的 otpauth 地址），再填入 6 位验证码确认。开启后每次登录需要额外输入一次验证码。',
+        links: [{ to: '/security', label: '安全与设备' }],
+      },
+      {
+        id: 'q-devices',
+        question: '怎么查看我的账号在哪些设备登录过？',
+        answer: '「安全与设备」页会列出当前浏览器、活跃会话和已登记设备。可以逐个「撤销设备」或「撤销会话」，也可以「退出全部设备」——注意这会把当前设备一起退出。',
+        links: [{ to: '/security', label: '安全与设备' }],
+      },
+      {
+        id: 'q-multi-login',
+        question: '可以同时在多台设备上登录吗？',
+        answer: '可以。每次登录会登记为一个独立会话，你可以在「安全与设备」里查看每个会话的过期时间，并单独撤销不需要的那些。',
+        links: [{ to: '/security', label: '安全与设备' }],
+      },
+    ],
+  },
+  {
+    key: 'strategy',
+    title: '策略与模板',
+    items: [
+      {
+        id: 'q-strategy-language',
+        question: '策略用什么语言写？',
+        answer: 'Python。每个策略包含名称、描述、策略类型、Python 代码和参数定义。代码校验在 QWeSDK Worker 环境里执行，不在浏览器里跑。',
+        links: [{ to: '/my-strategies', label: '策略' }],
+      },
+      {
+        id: 'q-strategy-version',
+        question: '策略版本是什么意思？改了策略会影响以前的回测吗？',
+        answer: '不会。每次保存策略都会生成一个不可变版本和代码哈希。回测使用的是发起那一刻的版本快照，之后继续修改策略，已经跑过的回测结果不受影响，仍然可以复现。',
+      },
+      {
+        id: 'q-template-clone',
+        question: '从模板创建策略后，模板更新会影响我吗？',
+        answer: '不会。从模板创建策略时会复制代码和参数，之后模板发布新版本与你的策略无关；反过来，你修改策略也不影响模板。模板版本本身是不可变的。',
+        links: [{ to: '/templates', label: '模板库' }],
+      },
+      {
+        id: 'q-clone-price',
+        question: '克隆别人的模板要花积分吗？',
+        answer: '个人模板如果由作者设置了克隆价格，克隆时按该版本的价格扣除积分，同额积分给到模板作者；作者克隆自己的模板不扣积分。积分只是平台内部额度。',
+        links: [{ to: '/templates', label: '模板库' }],
+      },
+    ],
+  },
+  {
+    key: 'backtest',
+    title: '回测',
+    items: [
+      {
+        id: 'q-run-create',
+        question: '怎么发起一次回测？',
+        answer: '进入「回测」，选择策略和参数、数据集、回测区间、初始资金和基准后提交。提交时后端会按你的权益生成报价并冻结相应积分，成功后返回一个 runId 用于跟踪。',
+        links: [{ to: '/backtest', label: '回测' }],
+      },
+      {
+        id: 'q-run-status',
+        question: '回测有哪些状态？',
+        answer: '依次为：已创建、提交中、排队中、运行中、正在保存结果、成功；此外还有取消中、已取消、失败、已超时。回测列表里能看到当前状态，运行详情里能看到更细的进展。',
+        links: [{ to: '/backtest', label: '回测' }],
+      },
+      {
+        id: 'q-run-rejected',
+        question: '提交回测被拒绝了，是什么原因？',
+        answer: '常见原因有六类：可用积分不足；今日回测次数已达上限；正在运行的回测数量已达上限；所选数据集未覆盖回测区间；数据质量问题阻止本次回测；当前权益不包含所选数据集。页面提示会写明具体是哪一种。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+      {
+        id: 'q-run-retry',
+        question: '失败的回测能重试吗？',
+        answer: '失败和已超时的任务可以按发起时的快照重试。运行中、成功等状态不能重试；能否取消同样取决于当前状态。',
+      },
+      {
+        id: 'q-run-time',
+        question: '回测要跑多久？',
+        answer: '取决于回测区间、标的数量和策略复杂度。任务在队列中等待的时长和实际执行的时长，都能在运行详情里看到。',
+      },
+    ],
+  },
+  {
+    key: 'data',
+    title: '数据',
+    items: [
+      {
+        id: 'q-dataset-where',
+        question: '在哪里查看我能用哪些数据？',
+        answer: '「数据 → 数据中心」会列出当前账号已授权的数据集版本，包含覆盖范围和质量状态。没有可用的数据集时，页面会提示当前账号没有可用于回测的数据集版本。',
+        links: [{ to: '/data', label: '数据中心' }],
+      },
+      {
+        id: 'q-dataset-missing',
+        question: '为什么我看不到某个数据集？',
+        answer: '数据集的可见范围由你的人员类别默认策略，以及针对你个人的数据授权共同决定。如果确认自己应该有权限却看不到，请联系平台管理员核对授权。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+      {
+        id: 'q-dataset-quality',
+        question: '数据质量有问题会怎样？',
+        answer: '分两种：一般质量告警只做提示，不影响执行；会影响回测正确性的质量问题会阻断本次回测，任务在提交阶段就被拒绝，并给出质量详情。',
+      },
+    ],
+  },
+  {
+    key: 'points',
+    title: '积分与权益',
+    items: [
+      {
+        id: 'q-points-what',
+        question: '积分是什么？可以提现吗？',
+        answer: '积分是平台内部的使用额度，不代表现金、充值资金或投资收益，不支持提现或现金兑换。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+      {
+        id: 'q-points-hold',
+        question: '为什么会有「冻结积分」？',
+        answer: '发起需要计分的回测时，系统会按报价预留（冻结）相应积分。任务完成后按实际用量结算，没用掉的部分会释放回可用余额。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+      {
+        id: 'q-points-refund',
+        question: '回测失败了会退积分吗？',
+        answer: '平台、Worker 或数据服务故障导致的失败，默认全额退款。用户主动取消、超时或策略自身报错，按发起时冻结的那一版类别策略处理。所有结算和退款都是幂等的，重复回调不会重复扣减。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+      {
+        id: 'q-category',
+        question: '我的权限和额度是谁定的？',
+        answer: '由「人员类别」决定，例如一般用户、量化研究员。类别配置了可用的功能、可见的数据范围、资源额度（并发回测数、每日回测数等）和积分规则。管理员也可以给单个用户加一个有到期时间的临时例外。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+      {
+        id: 'q-points-expire',
+        question: '积分会过期吗？',
+        answer: '会。「积分与权益」页里单列了「已过期积分」，过期后不可恢复。临近过期的积分也会显示出来，方便你优先用掉。',
+        links: [{ to: '/credits', label: '积分与权益' }],
+      },
+    ],
+  },
+  {
+    key: 'support',
+    title: '遇到问题',
+    items: [
+      {
+        id: 'q-support',
+        question: '遇到问题该去哪里求助？',
+        answer: '先在本页搜索关键词；如果和策略表达式有关，到「指标函数」里查函数写法和参数默认值。如果页面提示里带了 traceId，请把它一并提供给平台管理员——它是关联服务端日志的唯一线索，能明显加快定位。',
+        links: [{ to: '/faq/indicators', label: '指标函数' }],
+      },
+    ],
+  },
+];
 
-  // 平台功能相关问题
-  const platformFAQs = [
-    {
-      question: '什么是量化交易？',
-      answer: '量化交易是利用计算机程序和数学模型来辅助交易决策的一种交易方式。它通过对历史数据的分析，寻找市场规律和交易机会，然后自动执行交易策略。这种方式可以减少人为情绪对交易的影响，提高交易效率和一致性。'
-    },
-    {
-      question: '如何使用仪表盘功能？',
-      answer: '仪表盘提供了您账户的概览信息，包括资产状况、交易历史、策略运行状态等。登录后，您可以在左侧菜单栏点击"仪表盘"进入。您还可以根据自己的需求自定义仪表盘显示内容和布局。'
-    },
-    {
-      question: '市场行情数据更新频率是多少？',
-      answer: '我们的市场行情数据实时更新，更新频率根据不同的交易品种和数据源有所不同。大多数主流交易品种的行情数据更新频率为毫秒级，确保您获得最新的市场动态。'
-    },
-    {
-      question: '如何查看和编辑我的个人资料？',
-      answer: '登录后，点击右上角的用户头像，在下拉菜单中选择"个人资料"即可进入个人资料页面。在该页面，您可以查看和编辑个人信息、联系方式、安全设置等。'
-    }
-  ];
+const ALL_ITEMS = SECTIONS.flatMap((section) => section.items);
 
-  // 交易相关问题
-  const tradingFAQs = [
-    {
-      question: '如何创建和测试交易策略？',
-      answer: '您可以在"交易策略"页面创建新的交易策略，使用我们提供的策略编辑器编写代码。创建完成后，您可以使用"策略回测"功能，选择历史数据时间段对策略进行回测，评估策略的盈利能力、风险水平等指标。'
-    },
-    {
-      question: '什么是策略回测？如何进行回测？',
-      answer: '策略回测是使用历史市场数据来模拟交易策略的运行，评估其性能的过程。在"策略回测"页面，选择您要回测的策略，设置回测参数（如初始资金、测试时间段等），然后点击"开始回测"按钮即可。回测完成后，系统会生成详细的回测报告。'
-    },
-    {
-      question: '如何启动自动交易？',
-      answer: '在完成策略创建和回测并确认策略表现良好后，您可以在"自动交易"页面选择要启动的策略，设置实盘交易参数（如资金分配、交易品种等），然后点击"启动交易"按钮。系统将根据策略自动执行交易操作。'
-    },
-    {
-      question: '如何查看交易历史记录？',
-      answer: '您可以在"交易历史"页面查看所有的交易记录，包括手动交易和自动交易。您可以根据时间、交易品种、交易类型等条件筛选和搜索交易记录，导出交易历史数据用于分析。'
-    }
-  ];
+export default function FAQ() {
+  const location = useLocation();
+  const [query, setQuery] = useState('');
+  const [activeKeys, setActiveKeys] = useState([]);
+  const [copiedId, setCopiedId] = useState('');
 
-  // 费用和收费相关问题
-  const feeFAQs = [
-    {
-      question: '使用量化交易平台需要支付哪些费用？',
-      answer: '我们提供免费版和付费版两种服务。免费版包含基本功能，付费版提供更多高级功能和数据服务。此外，实际交易产生的佣金和手续费由您选择的交易所收取，我们不收取额外费用。'
-    },
-    {
-      question: '付费版和免费版有什么区别？',
-      answer: '付费版相比免费版，提供更多的策略模板、更高级的回测功能、更大的数据存储空间、优先的技术支持等。具体的功能差异可以在"会员中心"页面查看详细说明。'
-    },
-    {
-      question: '如何升级到付费版？',
-      answer: '登录后，点击"会员中心"或直接联系客服，选择适合您的付费套餐，按照提示完成支付即可升级。升级后，您将立即享受付费版的所有功能。'
-    },
-    {
-      question: '是否支持退款？',
-      answer: '我们提供30天无条件退款保证。如果您在购买付费版后30天内对服务不满意，可以联系客服申请全额退款。30天后，根据我们的退款政策，将视具体情况处理退款申请。'
-    }
-  ];
+  const normalized = query.trim().toLowerCase();
+  const sections = useMemo(() => {
+    if (!normalized) return SECTIONS;
+    return SECTIONS
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) =>
+          `${item.question} ${item.answer}`.toLowerCase().includes(normalized)
+        ),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [normalized]);
 
-  // 技术支持相关问题
-  const techFAQs = [
-    {
-      question: '遇到技术问题如何寻求帮助？',
-      answer: '您可以通过以下方式获取帮助：1) 查看我们的帮助文档和教程；2) 在"常见问题"页面查找答案；3) 联系在线客服；4) 发送邮件至support@lianghuaquant.com；5) 加入我们的社区论坛与其他用户交流。'
-    },
-    {
-      question: '平台支持哪些编程语言编写交易策略？',
-      answer: '目前我们的平台主要支持JavaScript和Python两种编程语言编写交易策略。我们提供了丰富的API文档和示例代码，帮助您快速上手编写自己的交易策略。'
-    },
-    {
-      question: '如何连接外部数据源？',
-      answer: '您可以在"系统设置"-"数据源"页面配置外部数据源连接。我们支持多种常见的数据源格式和协议。如果您需要连接特定的数据源，请联系客服获取详细的配置指南。'
-    },
-    {
-      question: '平台是否提供API接口？',
-      answer: '是的，我们提供完整的REST API和WebSocket API接口，允许您通过编程方式访问平台的各种功能，如获取市场数据、管理交易策略、查询账户信息等。详细的API文档可以在"开发者中心"页面查看。'
+  // 深链：/faq#q-forgot-password 要能直接展开并定位到那一题
+  useEffect(() => {
+    const id = location.hash.replace(/^#/, '');
+    if (!id || !ALL_ITEMS.some((item) => item.id === id)) return;
+    setActiveKeys((keys) => (keys.includes(id) ? keys : [...keys, id]));
+    window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    });
+  }, [location.hash]);
+
+  const copyLink = async (id) => {
+    const url = `${window.location.origin}${location.pathname}#${id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((current) => (current === id ? '' : current)), 2000);
+    } catch {
+      setCopiedId('');
     }
-  ];
+  };
+
+  const total = SECTIONS.reduce((sum, section) => sum + section.items.length, 0);
 
   return (
-    <div className="faq-container">
-      <h1 className="faq-title">常见问题</h1>
-      <div className="faq-guide">
-        <Link to="/faq/indicators">指标函数说明</Link>
-        <p>查 RSI、MACD、均线和 K 线形态怎么写进策略表达式，包括参数默认值和结果怎么读。</p>
-      </div>
-      
-      <div className="faq-section">
-        <h2 className="faq-section-title">账户相关</h2>
-        <Collapse defaultActiveKey={['0']} type="card" size="large">
-          {accountFAQs.map((faq, index) => (
-            <Panel key={index} header={faq.question}>
-              <p>{faq.answer}</p>
-            </Panel>
-          ))}
-        </Collapse>
+    <article>
+      <h1>常见问题</h1>
+      <p className="help-lead">
+        共 {total} 条。可以搜索，也可以点某一题右上角的「链接」把地址发给同事或客服。
+      </p>
+      <label htmlFor="faq-search">搜索</label>
+      <div>
+        <input
+          id="faq-search"
+          className="help-search"
+          value={query}
+          placeholder="搜索问题或关键词…"
+          onChange={(event) => setQuery(event.target.value)}
+        />
       </div>
 
-      <div className="faq-section">
-        <h2 className="faq-section-title">平台功能</h2>
-        <Collapse type="card" size="large">
-          {platformFAQs.map((faq, index) => (
-            <Panel key={index} header={faq.question}>
-              <p>{faq.answer}</p>
-            </Panel>
-          ))}
-        </Collapse>
-      </div>
+      {sections.length === 0 && (
+        <p className="help-empty">没有匹配的问题。换个关键词试试，或到「快速开始」看整体流程。</p>
+      )}
 
-      <div className="faq-section">
-        <h2 className="faq-section-title">交易相关</h2>
-        <Collapse type="card" size="large">
-          {tradingFAQs.map((faq, index) => (
-            <Panel key={index} header={faq.question}>
-              <p>{faq.answer}</p>
-            </Panel>
-          ))}
-        </Collapse>
-      </div>
-
-      <div className="faq-section">
-        <h2 className="faq-section-title">费用和收费</h2>
-        <Collapse type="card" size="large">
-          {feeFAQs.map((faq, index) => (
-            <Panel key={index} header={faq.question}>
-              <p>{faq.answer}</p>
-            </Panel>
-          ))}
-        </Collapse>
-      </div>
-
-      <div className="faq-section">
-        <h2 className="faq-section-title">技术支持</h2>
-        <Collapse type="card" size="large">
-          {techFAQs.map((faq, index) => (
-            <Panel key={index} header={faq.question}>
-              <p>{faq.answer}</p>
-            </Panel>
-          ))}
-        </Collapse>
-      </div>
-
-      <div className="faq-contact">
-        <p>如果您的问题没有在上述常见问题中找到答案，请联系我们的客服团队获取帮助：</p>
-        <p>邮箱：support@lianghuaquant.com</p>
-        <p>工作时间：周一至周五 9:00-18:00</p>
-      </div>
-    </div>
+      {sections.map((section) => (
+        <section key={section.key}>
+          <h2 id={`faq-${section.key}`}>{section.title}</h2>
+          <Collapse
+            type="card"
+            activeKey={activeKeys}
+            onChange={(keys) => setActiveKeys(Array.isArray(keys) ? keys : [keys])}
+          >
+            {section.items.map((item) => (
+              <Panel
+                key={item.id}
+                header={
+                  <span className="faq-question" id={item.id}>
+                    {item.question}
+                  </span>
+                }
+              >
+                <p className="faq-answer">{item.answer}</p>
+                {item.links && (
+                  <p className="faq-links">
+                    相关：
+                    {item.links.map((link) => (
+                      <Link key={link.to} to={link.to}>{link.label}</Link>
+                    ))}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="faq-copy-link"
+                  onClick={() => copyLink(item.id)}
+                  aria-label={`复制「${item.question}」的链接`}
+                >
+                  {copiedId === item.id ? '已复制链接' : '链接'}
+                </button>
+              </Panel>
+            ))}
+          </Collapse>
+        </section>
+      ))}
+    </article>
   );
-};
-
-export default FAQ;
+}

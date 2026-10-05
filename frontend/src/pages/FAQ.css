@@ -1,140 +1,88 @@
-/* FAQ页面样式 */
-.faq-container {
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: 20px;
-}
+/* 常见问题样式。
+   配色全部取自 helpCenter.css 定义的 --help-* 变量，随日间/夜间自动切换。
+   视觉与 indicatorGuide.css 保持一致：直角、无投影、左对齐。 */
 
-.faq-title {
-  font-size: 28px;
-  font-weight: bold;
-  margin-bottom: 30px;
-  color: #1890ff;
-  text-align: center;
-}
-
-.faq-section {
-  margin-bottom: 40px;
-}
-
-.faq-section-title {
-  font-size: 22px;
-  font-weight: bold;
-  margin-bottom: 20px;
-  color: #333;
-  padding-bottom: 10px;
-  border-bottom: 2px solid #f0f0f0;
-}
-
-/* 自定义手风琴样式 */
-.faq-section .ant-collapse {
-  border: none;
-}
-
-.faq-section .ant-collapse-item {
-  margin-bottom: 12px;
-  border-radius: 8px;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-.faq-section .ant-collapse-header {
-  padding: 16px 24px;
-  background-color: #fafafa;
-  font-size: 16px;
+.faq-question {
+  font-size: 14px;
   font-weight: 500;
-  color: #333;
-  border-radius: 8px;
-  transition: all 0.3s ease;
+  color: var(--help-ink);
 }
 
-.faq-section .ant-collapse-header:hover {
-  background-color: #f0f0f0;
+/* antd Collapse：去掉默认圆角与投影，改成扁平方块 */
+.help-center .ant-collapse {
+  border: 0;
+  background: transparent;
+}
+.help-center .ant-collapse-item {
+  margin-bottom: 8px;
+  border: 1px solid var(--help-line);
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--help-surface);
+}
+.help-center .ant-collapse-item:last-child {
+  border-bottom: 1px solid var(--help-line);
+}
+.help-center .ant-collapse-header {
+  padding: 12px 44px 12px 14px;
+  background: var(--help-surface);
+  border-radius: 0;
+  align-items: center;
+}
+.help-center .ant-collapse-header:hover {
+  background: var(--help-soft);
+}
+.help-center .ant-collapse-header-text {
+  color: var(--help-ink);
+}
+.help-center .ant-collapse-expand-icon {
+  color: var(--help-muted);
+}
+.help-center .ant-collapse-content {
+  border-top: 1px solid var(--help-line);
+  background: var(--help-soft);
+}
+.help-center .ant-collapse-content-box {
+  padding: 14px;
 }
 
-.faq-section .ant-collapse-content {
-  padding: 20px 24px;
-  background-color: #fff;
-  border-top: 1px solid #f0f0f0;
-}
-
-.faq-section .ant-collapse-content-box {
-  padding: 0;
-}
-
-.faq-section .ant-collapse-content p {
-  font-size: 15px;
-  line-height: 1.8;
-  color: #666;
+.faq-answer {
   margin: 0;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--help-ink);
+}
+.faq-links {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--help-muted);
+}
+.faq-links a {
+  margin-left: 8px;
+  color: var(--help-ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--help-line);
+}
+.faq-links a:hover {
+  border-bottom-color: var(--help-ink);
 }
 
-/* 联系我们部分样式 */
-.faq-contact {
-  margin-top: 50px;
-  padding: 30px;
-  background-color: #f0f9ff;
-  border-radius: 12px;
-  text-align: center;
+.faq-copy-link {
+  margin-top: 12px;
+  border: 1px solid var(--help-line);
+  background: var(--help-surface);
+  color: var(--help-muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.faq-copy-link:hover {
+  color: var(--help-ink);
+  border-color: var(--help-ink);
 }
 
-.faq-contact p {
-  margin: 8px 0;
-  font-size: 16px;
-  color: #666;
-}
-
-/* 响应式设计 */
-@media (max-width: 768px) {
-  .faq-container {
-    padding: 15px;
-  }
-  
-  .faq-title {
-    font-size: 24px;
-  }
-  
-  .faq-section-title {
-    font-size: 20px;
-  }
-  
-  .faq-section .ant-collapse-header {
-    padding: 14px 20px;
-    font-size: 15px;
-  }
-  
-  .faq-section .ant-collapse-content {
-    padding: 16px 20px;
-  }
-  
-  .faq-section .ant-collapse-content p {
-    font-size: 14px;
-  }
-  
-  .faq-contact {
-    padding: 20px;
-  }
-  
-  .faq-contact p {
-    font-size: 14px;
-  }
-}
-
-@media (max-width: 480px) {
-  .faq-title {
-    font-size: 20px;
-  }
-  
-  .faq-section-title {
-    font-size: 18px;
-  }
-  
-  .faq-section .ant-collapse-header {
-    padding: 12px 16px;
-    font-size: 14px;
-  }
-  
-  .faq-section .ant-collapse-content {
-    padding: 14px 16px;
-  }
+/* 深链定位到某一题时，留出顶部间距，避免被吸顶元素压住 */
+.faq-question {
+  scroll-margin-top: 90px;
 }
