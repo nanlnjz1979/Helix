@@ -88,3 +88,9 @@
   margin-top: 2px;
   color: #8c8c8c;
 }
+
+@media (max-width: 640px) {
+  .helix-api-status {
+    z-index: 20;
+  }
+}

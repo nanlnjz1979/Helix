@@ -26,17 +26,34 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
+import com.helix.quant.system.Ids;
 
+/**
+ * 回测运行核心服务：创建（含报价、积分冻结、配额预留、Outbox 投递）、重试、列表与详情查询。
+ *
+ * <p>创建流程（同一事务）：校验身份与请求 → 幂等去重 → 额度校验 → 目录校验（策略版本可访问、模板须为
+ * Python QWeSDK 且已发布、参数按 parameterSchema 校验、数据集 Manifest 与目录一致且 ready）→ 报价与积分
+ * 校验 → 冻结请求快照（策略源码/参数/数据集 manifest/超时策略等）→ 插入运行 → 预留配额 → 冻结积分 →
+ * 写 Outbox 事件（BACKTEST_SUBMIT_REQUESTED）触发提交；DuplicateKeyException 竞态时回查已有运行返回。
+ *
+ * <p>重试：仅 FAILED/TIMED_OUT/CANCELLED 可重试，基于父运行快照重建请求，retryNo 递增。
+ * 多个构造器用于兼容不同装配程度；strategyCompiler 为可选依赖（可用时对源码做编译校验）。
+ */
 @Service
 public class BacktestRunService {
+    /** 列表默认分页大小。 */
     private static final int DEFAULT_PAGE_SIZE = 50;
+    /** 列表分页大小上限。 */
     private static final int MAX_PAGE_SIZE = 200;
+    /** 单次回测股票池上限。 */
     private static final int MAX_SYMBOLS = 200;
+    /** ClickHouse 标识符白名单正则，用于校验 Manifest 表名，防注入。 */
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    /** 股票代码白名单正则。 */
     private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
+    /** Manifest 必须提供的复权方式表映射（不复权/前复权/后复权）。 */
     private static final Set<String> REQUIRED_ADJUSTMENT_TABLES = Set.of("none", "qfq", "hfq");
 
     private final BacktestRunRepository repository;
@@ -48,6 +65,7 @@ public class BacktestRunService {
     private final PointsLedgerRepository pointsLedger;
     private final BacktestQuotaService quotaService;
     private final ObjectMapper objectMapper;
+    private final BacktestTimeoutEstimator timeoutEstimator = new BacktestTimeoutEstimator();
     private StrategyCompiler strategyCompiler;
 
     public BacktestRunService(BacktestRunRepository repository, ObjectMapper objectMapper) {
@@ -114,11 +132,29 @@ public class BacktestRunService {
         this(repository, catalog, outbox, limitChecker, datasetAuthorizations, null, null, objectMapper);
     }
 
+    /**
+     * 创建一次回测运行。
+     *
+     * @param ownerId        发起人（归属人）
+     * @param idempotencyKey 幂等键（长度 8-200），同 (ownerId, key) 重复请求返回首次结果
+     * @param request        创建请求
+     * @return 运行视图（含积分余额）
+     * @throws BacktestValidationException 入参/目录/额度等校验失败
+     * @throws PointsInsufficientException 可用积分不足
+     * @implNote 副作用：插入运行、预留配额、冻结积分、写 Outbox 事件。
+     */
     @Transactional
     public BacktestRunResponse create(String ownerId, String idempotencyKey, CreateBacktestRequest request) {
         return createInternal(ownerId, idempotencyKey, request, null, 0);
     }
 
+    /**
+     * 基于一次终态运行发起重试。
+     *
+     * @param idempotencyKey 幂等键，重复请求返回首次重试结果
+     * @throws BacktestNotFoundException      父运行不存在或非本人
+     * @throws BacktestRetryConflictException 父运行状态不可重试
+     */
     @Transactional
     public BacktestRunResponse retry(String ownerId, String runId, String idempotencyKey) {
         validateIdentity(ownerId, idempotencyKey);
@@ -253,7 +289,10 @@ public class BacktestRunService {
         riskRuleSet.put("versionId", request.riskRuleSetVersionId());
         riskRuleSet.put("snapshot", Map.of());
         snapshot.put("riskRuleSet", riskRuleSet);
-        snapshot.put("limits", defaultExecutionLimits());
+        BacktestTimeoutEstimator.Estimate timeoutEstimate = timeoutEstimator.estimate(request,
+                datasetVersion == null ? null : datasetVersion.manifestJson());
+        snapshot.put("timeoutPolicy", timeoutEstimate.policy());
+        snapshot.put("limits", defaultExecutionLimits(timeoutEstimate.seconds()));
         snapshot.put("runtime", Map.of("qwesdkVersion", "1.0.4"));
         if (datasetVersion != null) {
             dataset.put("frequency", "daily");
@@ -282,7 +321,7 @@ public class BacktestRunService {
                 "heldPoints", quote.heldPoints().add(quote.quotedPoints())));
 
         BacktestRunSnapshot created = new BacktestRunSnapshot(
-                "bt_" + UUID.randomUUID().toString().replace("-", ""), ownerId,
+                Ids.generate("bt_"), ownerId,
                 request.strategyVersionId(), BacktestRunStatus.CREATED, 0, null, idempotencyKey,
                 snapshot, OffsetDateTime.now(ZoneOffset.UTC), quote.quotedPoints(), quote.quotedPoints(),
                 quote.policyVersion(), quote.expiresAt(), parentRunId, retryNo);
@@ -390,6 +429,13 @@ public class BacktestRunService {
                 0, now, now.plusMinutes(5), Map.of(), Map.of());
     }
 
+    /**
+     * 分页查询当前用户的运行列表。
+     *
+     * @param status   状态过滤（大小写不敏感，非法值抛校验异常），可空
+     * @param cursor   游标，可空
+     * @param pageSize 每页大小，为空取默认 50，范围 1..200
+     */
     @Transactional(readOnly = true)
     public BacktestRunPage list(String ownerId, String status, String cursor, Integer pageSize) {
         if (ownerId == null || ownerId.isBlank()) {
@@ -403,6 +449,7 @@ public class BacktestRunService {
         return repository.findPage(ownerId, normalizedStatus, blankToNull(cursor), resolvedPageSize);
     }
 
+    /** 查询运行详情（带归属校验）；QUEUED/SUBMITTING 时附带排队位次。 */
     @Transactional(readOnly = true)
     public BacktestRunResponse get(String runId, String ownerId) {
         BacktestRunSnapshot snapshot = repository.findByIdForOwner(runId, ownerId)
@@ -484,6 +531,7 @@ public class BacktestRunService {
                 new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { });
     }
 
+    /** 冻结请求快照前的数据集校验：Manifest 结构、哈希、覆盖率与表映射须与目录一致。 */
     @SuppressWarnings("unchecked")
     private void validateClickHouseManifest(DatasetVersionRecord datasetVersion) {
         // 在报价、积分冻结和 Outbox 写入前验证快照，避免无效数据集产生不可撤销的业务副作用。
@@ -617,6 +665,9 @@ public class BacktestRunService {
     }
 
     private void validateStrategyVersionAccess(String ownerId, StrategyVersionRecord strategyVersion) {
+        if (strategyVersion.strategyDeleted()) {
+            throw new BacktestValidationException("策略已删除，无法发起回测");
+        }
         if ("archived".equals(strategyVersion.status())) {
             throw new BacktestValidationException("策略版本已归档，不能发起回测");
         }
@@ -628,12 +679,12 @@ public class BacktestRunService {
         }
     }
 
-    private Map<String, Object> defaultExecutionLimits() {
+    private Map<String, Object> defaultExecutionLimits(int wallSeconds) {
         return Map.of(
-                "wallSeconds", 300,
-                "cpuSeconds", 300,
+                "wallSeconds", wallSeconds,
+                "cpuSeconds", wallSeconds,
                 "memoryBytes", 4294967296L,
-                "maxOutputBytes", 1048576,
+                "maxOutputBytes", 16 * 1024 * 1024,
                 "maxProcesses", 128);
     }
 

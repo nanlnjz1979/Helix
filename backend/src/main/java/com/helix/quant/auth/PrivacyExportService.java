@@ -11,8 +11,13 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * 隐私导出服务：生成用户个人数据快照（15 分钟有效）并记录审计；下载为一次性。
+ * 快照仅含身份与安全元数据（账号、MFA 状态、会话、设备），不含口令哈希等敏感字段。
+ */
 @Service
 public class PrivacyExportService {
+    // 导出数据范围标识：身份与安全元数据 v1。
     static final String SCOPE = "identity_security_metadata_v1";
     private final PrivacyExportRepository repository;
     private final PrivacyExportDataSource dataSource;

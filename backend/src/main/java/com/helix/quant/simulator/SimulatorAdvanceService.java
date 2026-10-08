@@ -3,6 +3,7 @@ package com.helix.quant.simulator;
 import com.helix.quant.backtest.BacktestCatalogRepository;
 import com.helix.quant.backtest.DatasetVersionRecord;
 import com.helix.quant.notification.NotificationService;
+import com.helix.quant.system.Ids;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,8 +20,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * 模拟日推进的核心服务：向 Execution Gateway 提交单日执行、受理其回调并落账。
+ *
+ * <p>关键不变量：</p>
+ * <ul>
+ *   <li>仅 RUNNING 会话可推进；同一会话同一时刻只允许一个进行中推进（幂等键 sessionId:tradeDate）。</li>
+ *   <li>回调落账以 {@code portfolioStateVersion} 乐观锁串行化，成功后版本 +1；重复回调按幂等受理。</li>
+ *   <li>多个构造器用于测试与逐步引入依赖；缺省依赖以安全默认值兜底（如空网关、系统时钟）。</li>
+ * </ul>
+ */
 @Service
 public class SimulatorAdvanceService {
+    /** 单次 catch-up 允许推进的交易日数上限。 */
     public static final int MAX_CATCH_UP_DAYS = 20;
 
     private final SimulatorDayAdvanceRepository advances;
@@ -121,6 +133,7 @@ public class SimulatorAdvanceService {
         this.catchUpJobs = catchUpJobs;
     }
 
+    /** 面向用户的推进入口：校验归属后委托 {@link #requestAdvanceForSession}。 */
     @Transactional
     public SimulatorAdvanceResponse requestAdvance(String ownerId, String sessionId,
                                                    CreateSimulatorAdvanceRequest request) {
@@ -129,6 +142,12 @@ public class SimulatorAdvanceService {
         return requestAdvanceForSession(session, request == null ? null : request.tradeDate());
     }
 
+    /**
+     * 为已加载的会话提交某交易日的推进。
+     *
+     * <p>幂等与状态机：该交易日已有推进时，SUCCEEDED/QUEUED/RUNNING 直接返回既有记录；
+     * FAILED/CANCELLED 走重试（{@link #submitExisting}）；否则新建 QUEUED 记录再提交 Gateway。</p>
+     */
     @Transactional
     SimulatorAdvanceResponse requestAdvanceForSession(SimulatorSessionRecord session, LocalDate tradeDateHint) {
         if (!"RUNNING".equals(session.status())) {
@@ -157,7 +176,7 @@ public class SimulatorAdvanceService {
             throw new SimulatorAdvanceInFlightException(session.id());
         }
 
-        String advanceId = "simadv_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String advanceId = Ids.generate("simadv_");
         String idempotencyKey = session.id() + ":" + tradeDate;
         Map<String, Object> simDaySpec = buildSimDaySpec(session, advanceId, tradeDate, idempotencyKey);
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -168,6 +187,7 @@ public class SimulatorAdvanceService {
         return submitToGateway(advanceId, simDaySpec, idempotencyKey);
     }
 
+    /** 复用既有（失败/取消）推进记录，重置为 QUEUED 后重新提交 Gateway。 */
     private SimulatorAdvanceResponse submitExisting(SimulatorSessionRecord session,
                                                     SimulatorDayAdvanceRecord existing,
                                                     LocalDate tradeDate) {
@@ -178,6 +198,7 @@ public class SimulatorAdvanceService {
         return submitToGateway(existing.id(), simDaySpec, idempotencyKey);
     }
 
+    /** 提交 Gateway 并记录关联信息；提交异常时把推进标记为 GATEWAY_SUBMIT_FAILED。 */
     private SimulatorAdvanceResponse submitToGateway(String advanceId, Map<String, Object> simDaySpec,
                                                      String idempotencyKey) {
         try {
@@ -211,6 +232,7 @@ public class SimulatorAdvanceService {
         return advance;
     }
 
+    /** 在已加行锁的会话上准备推进记录（复用既有失败记录或新建 QUEUED）。 */
     private SimulatorDayAdvanceRecord prepareAdvanceForLockedSession(SimulatorSessionRecord session,
                                                                       LocalDate tradeDate) {
         LocalDate latestAllowed = latestAllowedTradeDate(session);
@@ -233,7 +255,7 @@ public class SimulatorAdvanceService {
             throw new SimulatorAdvanceInFlightException(session.id());
         }
 
-        String advanceId = "simadv_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String advanceId = Ids.generate("simadv_");
         String idempotencyKey = session.id() + ":" + tradeDate;
         Map<String, Object> simDaySpec = buildSimDaySpec(session, advanceId, tradeDate, idempotencyKey);
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -253,6 +275,7 @@ public class SimulatorAdvanceService {
         return submitToGateway(advance.id(), advance.request(), advance.idempotencyKey());
     }
 
+    /** 计算从会话下一交易日开始的至多 maxDays 个工作日（受 {@link #MAX_CATCH_UP_DAYS} 上限约束）。 */
     public List<LocalDate> plannedCatchUpDates(SimulatorSessionRecord session, int maxDays) {
         int limit = Math.min(Math.max(maxDays, 0), MAX_CATCH_UP_DAYS);
         if (limit == 0) {
@@ -274,6 +297,7 @@ public class SimulatorAdvanceService {
         return List.copyOf(dates);
     }
 
+    /** 同步 catch-up：逐日推进并等待终态，直到完成、失败、达到上限或会话不再 RUNNING。 */
     public SimulatorCatchUpResponse catchUp(String ownerId, String sessionId, Integer maxDays) {
         int limit = maxDays == null ? MAX_CATCH_UP_DAYS : Math.min(Math.max(maxDays, 1), MAX_CATCH_UP_DAYS);
         SimulatorSessionRecord session = sessions.findByIdForOwner(sessionId, ownerId)
@@ -329,6 +353,7 @@ public class SimulatorAdvanceService {
         return new SimulatorCatchUpResponse(sessionId, limit, completed.size(), stopReason, List.copyOf(completed));
     }
 
+    /** 查询推进详情（先校验会话归属当前用户）。 */
     public SimulatorAdvanceResponse getAdvance(String ownerId, String sessionId, String advanceId) {
         sessions.findByIdForOwner(sessionId, ownerId)
                 .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
@@ -336,6 +361,7 @@ public class SimulatorAdvanceService {
                 .orElseThrow(() -> new SimulatorNotFoundException(advanceId)));
     }
 
+    // 显式指定交易日时校验区间（须晚于 asofDate 且不早于 startDate）；未指定时取 asofDate 的下一工作日
     private LocalDate resolveTradeDate(SimulatorSessionRecord session, LocalDate requested) {
         if (requested != null) {
             if (session.asofDate() != null && !requested.isAfter(session.asofDate())) {
@@ -356,6 +382,7 @@ public class SimulatorAdvanceService {
         return next;
     }
 
+    // 允许推进的最晚交易日：优先 live catalog，其次会话快照，最后回退到昨天并受 coverageEnd 约束
     private LocalDate latestAllowedTradeDate(SimulatorSessionRecord session) {
         LocalDate latest = resolveLiveLatestComplete(session);
         if (latest != null) {
@@ -377,6 +404,7 @@ public class SimulatorAdvanceService {
         return latest;
     }
 
+    // 从数据集目录查询该数据集版本的最新完整交易日；catalog 缺失或数据未就绪时返回 null 触发回退
     private LocalDate resolveLiveLatestComplete(SimulatorSessionRecord session) {
         if (catalog == null || session.dataset() == null) {
             return null;
@@ -425,6 +453,12 @@ public class SimulatorAdvanceService {
         return null;
     }
 
+    /**
+     * 构造提交给 Gateway 的 SimDaySpec。
+     *
+     * <p>{@code warmupDays=60} 为策略预热窗口；{@code expectedPortfolioStateVersion} 供 Gateway 侧
+     * 感知版本，最终一致性仍由回调落账时的乐观锁保证。</p>
+     */
     private Map<String, Object> buildSimDaySpec(SimulatorSessionRecord session, String advanceId,
                                                 LocalDate tradeDate, String idempotencyKey) {
         Map<String, Object> spec = new LinkedHashMap<>();
@@ -447,6 +481,12 @@ public class SimulatorAdvanceService {
         return spec;
     }
 
+    /**
+     * 受理 Gateway 回调的推进结果（幂等）。
+     *
+     * <p>流程：校验载荷 → 已成功则直接返回 duplicate → 失败则标记并通知 → 成功则以乐观锁更新
+     * 组合状态、写入成交/持仓/净值/风险事件，最后标记 SUCCEEDED 并通知。</p>
+     */
     @Transactional
     public SimulatorAdvanceAcceptance accept(String advanceId, SimulatorAdvanceResult result) {
         validate(advanceId, result);
@@ -527,6 +567,7 @@ public class SimulatorAdvanceService {
         return new SimulatorAdvanceAcceptance(advanceId, false);
     }
 
+    /** 评估风险规则并写入风险事件；命中需暂停的规则时把 RUNNING 会话转为 PAUSED。 */
     private void applyRisk(SimulatorSessionRecord session, String advanceId,
                            Map<String, Object> portfolioState, BigDecimal totalValue) {
         List<SimulatorRiskEvaluator.RiskFinding> findings =
@@ -555,6 +596,7 @@ public class SimulatorAdvanceService {
         }
     }
 
+    /** 发布通知；通知失败被吞掉，不影响推进结果。 */
     private void notify(String userId, String eventType, Map<String, Object> payload) {
         if (notifications == null || userId == null || userId.isBlank()) {
             return;
@@ -566,6 +608,7 @@ public class SimulatorAdvanceService {
         }
     }
 
+    /** 校验回调载荷的基本字段与 schemaVersion（仅做形式校验，不校验业务状态）。 */
     private void validate(String advanceId, SimulatorAdvanceResult result) {
         if (result == null) {
             throw new SimulatorValidationException("SimAdvanceResult 不能为空");

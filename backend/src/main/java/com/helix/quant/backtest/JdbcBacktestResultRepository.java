@@ -13,6 +13,11 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * {@link BacktestResultRepository} 的 JDBC 实现，操作 {@code backtest_results} 表。
+ * {@code insertIfAbsent} 以 run 唯一键幂等：重复回传返回 false；JSON 列（summary/series/warnings/runtime）
+ * 以 jsonb 写入，反序列化失败抛 IllegalStateException。
+ */
 @Repository
 public class JdbcBacktestResultRepository implements BacktestResultRepository {
     private final JdbcOperations jdbc;

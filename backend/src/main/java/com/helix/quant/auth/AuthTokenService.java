@@ -11,6 +11,14 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
 
+import com.helix.quant.system.Ids;
+
+/**
+ * AuthTokenPort 的自包含实现：基于 HMAC-SHA256 的自定义令牌（非 JWT）。
+ * 访问令牌载荷为 userId.sessionId.签发时间.过期时间，签名以常数时间比较校验；
+ * 刷新令牌载荷为 sessionId.随机数，服务端只保存其 SHA-256 哈希。
+ * 签名密钥长度须 ≥32 字符，否则构造失败。
+ */
 public class AuthTokenService implements AuthTokenPort {
     private final byte[] signingKey;
     private final Clock clock;
@@ -104,6 +112,6 @@ public class AuthTokenService implements AuthTokenPort {
     }
 
     public static String newId(String prefix) {
-        return prefix + UUID.randomUUID().toString().replace("-", "");
+        return Ids.generate(prefix);
     }
 }

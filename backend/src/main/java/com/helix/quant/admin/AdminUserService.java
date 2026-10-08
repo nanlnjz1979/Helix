@@ -5,6 +5,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
 
+/**
+ * 后台用户管理服务：用户列表/详情查询，以及敏感操作（改状态、撤销会话、重置密码、重置 MFA）。
+ *
+ * <p>关键防护与不变量：
+ * <ul>
+ *   <li>不能禁用当前操作人自身；不能禁用最后一个处于 active 的管理员；</li>
+ *   <li>不能撤销当前操作人自身的全部会话；不能重置自身的 MFA；</li>
+ *   <li>所有敏感操作都写审计（{@link AdminUserAudit}），失败路径同样落 FAILED 记录。</li>
+ * </ul>
+ */
 @Service
 public class AdminUserService {
     private final AdminUserRepository repository;
@@ -18,6 +28,7 @@ public class AdminUserService {
         this.passwordReset = passwordReset;
     }
 
+    /** 分页查询用户；pageSize 缺省 50、上限 200，各过滤条件 trim 归一化（空串转 null）。 */
     public AdminUserPage list(AdminUserQuery query) {
         if (query == null) throw new AdminUserValidationException("用户查询不能为空");
         int pageSize = query.pageSize() <= 0 ? 50 : query.pageSize();
@@ -26,10 +37,17 @@ public class AdminUserService {
                 trim(query.mfa()), trim(query.cursor()), pageSize));
     }
 
+    /** 查询用户详情（含设备与最近审计）；不存在抛 {@link AdminUserNotFoundException}。 */
     public AdminUserDetail detail(String userId) {
         return find(userId);
     }
 
+    /**
+     * 变更用户启用状态（active/disabled）。
+     *
+     * <p>规则：状态未变化时视为幂等——仍写审计并原样返回；禁止禁用当前操作人自身；
+     * 禁止禁用最后一个 active 管理员。写库影响行数为 0 视为用户不存在。
+     */
     @Transactional
     public AdminUserDetail changeStatus(String actorId, String userId, AdminUserStatusRequest request) {
         requireText(actorId, "操作人不能为空");
@@ -60,6 +78,7 @@ public class AdminUserService {
         return after;
     }
 
+    /** 撤销目标用户全部未过期的活跃会话；禁止撤销当前操作人自身的会话；返回被撤销的会话数。 */
     @Transactional
     public AdminUserSessionRevokeResponse revokeSessions(String actorId, String userId, String rawReason) {
         requireText(actorId, "操作人不能为空");
@@ -73,6 +92,12 @@ public class AdminUserService {
         return new AdminUserSessionRevokeResponse(revoked);
     }
 
+    /**
+     * 触发管理员发起的密码重置。
+     *
+     * <p>无论下游 {@link AdminPasswordResetPort} 是否抛异常，都返回 accepted=true 并写审计
+     * （异常记 FAILED），以免向外暴露重置是否真正成功；异常在此被吞掉，不再上抛。
+     */
     @Transactional
     public AdminActionAccepted requestPasswordReset(String actorId, String userId, String rawReason) {
         requireText(actorId, "操作人不能为空");
@@ -90,6 +115,7 @@ public class AdminUserService {
         return new AdminActionAccepted(true);
     }
 
+    /** 重置目标用户的 MFA（清除密钥/恢复码并撤销其活跃会话）；禁止重置当前操作人自身的 MFA。 */
     @Transactional
     public AdminActionAccepted resetMfa(String actorId, String userId, String rawReason) {
         requireText(actorId, "操作人不能为空");
@@ -102,11 +128,13 @@ public class AdminUserService {
         return new AdminActionAccepted(true);
     }
 
+    /** 读取用户详情；不存在抛未找到异常。 */
     private AdminUserDetail find(String userId) {
         requireText(userId, "用户 ID 不能为空");
         return repository.findDetail(userId).orElseThrow(() -> new AdminUserNotFoundException(userId));
     }
 
+    /** 操作理由归一化：去空白后非空，且长度不超过 500。 */
     private static String reason(String value) {
         String normalized = requireText(value, "操作理由不能为空");
         if (normalized.length() > 500) throw new AdminUserValidationException("操作理由不能超过 500 个字符");
@@ -122,6 +150,7 @@ public class AdminUserService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    /** 生成审计用的用户快照 JSON（仅含 status/role/mfaEnabled，不含任何敏感字段）。 */
     private static String summaryJson(AdminUserDetail value) {
         return "{\"status\":\"" + value.status() + "\",\"role\":\""
                 + (value.role() == null ? "" : value.role()) + "\",\"mfaEnabled\":" + value.mfaEnabled() + "}";

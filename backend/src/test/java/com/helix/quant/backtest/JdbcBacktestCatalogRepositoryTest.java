@@ -31,6 +31,7 @@ class JdbcBacktestCatalogRepositoryTest {
         when(row.getString("parameter_schema")).thenReturn("{}");
         when(row.getString("template_version_id")).thenReturn(null);
         when(row.getString("code")).thenReturn(null);
+        when(row.getBoolean("strategy_deleted")).thenReturn(true);
         when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<StrategyVersionRecord>>any(), eq("sv-draft")))
                 .thenAnswer(invocation -> {
                     RowMapper<StrategyVersionRecord> mapper = invocation.getArgument(1);
@@ -42,6 +43,7 @@ class JdbcBacktestCatalogRepositoryTest {
 
         assertThat(result.ownerId()).isEqualTo("user-1");
         assertThat(result.strategyName()).isEqualTo("均线突破策略");
+        assertThat(result.strategyDeleted()).isTrue();
         verify(jdbc).query(ArgumentMatchers.contains("s.name AS strategy_name"),
                 ArgumentMatchers.<RowMapper<StrategyVersionRecord>>any(), eq("sv-draft"));
     }

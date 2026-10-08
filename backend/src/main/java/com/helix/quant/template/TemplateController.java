@@ -15,6 +15,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 模板的公开接口（{@code /api/v1/templates}）：列表、详情、指定版本，以及克隆为策略。
+ * 列表/详情无需登录；克隆需登录且需 {@code STRATEGY_WRITE} 权限。
+ */
 @RestController
 @RequestMapping("/api/v1/templates")
 public class TemplateController {
@@ -27,10 +31,12 @@ public class TemplateController {
         this.permissions = permissions;
     }
 
+    // 测试用构造：权限校验为空操作。
     TemplateController(TemplateService service) {
         this(service, (userId, permission) -> { });
     }
 
+    /** 分页列出模板，支持按名称模糊与风险等级过滤。 */
     @GetMapping
     public TemplatePage list(
             @RequestParam(required = false) String q,
@@ -40,11 +46,13 @@ public class TemplateController {
         return service.list(q, riskLevel, cursor, pageSize);
     }
 
+    /** 取模板当前可见版本的元信息。 */
     @GetMapping("/{templateId}")
     public Template get(@PathVariable String templateId) {
         return service.get(templateId);
     }
 
+    /** 把模板最新发布版本克隆为当前用户的一份新策略，返回 201。 */
     @org.springframework.web.bind.annotation.PostMapping("/{templateId}/clone")
     public ResponseEntity<StrategyCreated> cloneTemplate(Authentication authentication,
                                                           @PathVariable String templateId) {
@@ -54,11 +62,13 @@ public class TemplateController {
                 .body(service.cloneTemplate(principal.userId(), templateId));
     }
 
+    /** 取指定版本的元信息。 */
     @GetMapping("/{templateId}/versions/{versionId}")
     public Template getVersion(@PathVariable String templateId, @PathVariable String versionId) {
         return service.getVersion(templateId, versionId);
     }
 
+    /** 克隆指定版本；需携带 {@code Idempotency-Key}，重复请求返回首次结果。 */
     @org.springframework.web.bind.annotation.PostMapping("/{templateId}/versions/{versionId}/clone")
     public ResponseEntity<StrategyCreated> cloneVersion(Authentication authentication,
                                                          @PathVariable String templateId,
@@ -70,6 +80,7 @@ public class TemplateController {
                 .body(service.cloneTemplateVersion(principal.userId(), templateId, versionId, idempotencyKey));
     }
 
+    /** 从认证上下文取出登录主体，未登录则抛认证失败异常。 */
     private AuthPrincipal requirePrincipal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {
             throw new AuthenticationFailureException("请先登录后继续");

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert, Button, Card, Collapse, Empty, Modal, Select, Space, Table, Tabs, Tag, Timeline, Typography, message
-} from 'antd';
+import { Alert, Button, Card, Collapse, Empty, Modal, Select, Space, Tabs, Tag, Timeline, Typography, message } from 'antd';
+import Table from '../components/SkeletonTable';
 import { ArrowLeftOutlined, PlayCircleOutlined, PauseCircleOutlined, PlusOutlined, ReloadOutlined, StepForwardOutlined, StopOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';

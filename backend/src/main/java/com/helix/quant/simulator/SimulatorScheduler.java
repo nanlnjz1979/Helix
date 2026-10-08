@@ -9,6 +9,12 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
+/**
+ * 自动推进调度器：定期为 RUNNING 会话提交下一交易日的推进。
+ *
+ * <p>仅在 {@code helix.simulator.scheduler.enabled=true} 时装配。单次轮询最多处理 batchSize 个会话，
+ * 跳过有活跃 catch-up 任务或已有进行中推进的会话，避免与手动/catch-up 路径重复提交。</p>
+ */
 @Component
 @ConditionalOnProperty(prefix = "helix.simulator.scheduler", name = "enabled", havingValue = "true")
 public class SimulatorScheduler {
@@ -32,6 +38,7 @@ public class SimulatorScheduler {
         this.batchSize = Math.max(1, batchSize);
     }
 
+    // 轮询 RUNNING 会话并尝试推进一天；单会话失败不影响其余会话
     @Scheduled(fixedDelayString = "${helix.simulator.scheduler.poll-ms:60000}")
     public void advanceRunningSessions() {
         List<SimulatorSessionRecord> running = sessions.listByStatus("RUNNING", batchSize);

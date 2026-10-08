@@ -16,6 +16,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.net.URI;
 
+/**
+ * 面向用户的回测运行入口。
+ *
+ * <p>路径前缀 {@code /api/v1/backtests}，提供创建（POST，须带 Idempotency-Key）、列表（GET，游标分页）、
+ * 详情（GET /{runId}）、取消（POST /{runId}/cancel）、重试（POST /{runId}/retry）；创建/重试返回 202
+ * 并在 Location 头给出新运行地址。
+ *
+ * <p>鉴权基于 {@link AuthPrincipal}（开发态可回退到 {@code X-Helix-User-Id}），按操作要求
+ * {@code BACKTEST_CREATE} / {@code BACKTEST_READ} 权限；{@link #requireDevIdentityMode()} 保证正式认证
+ * 未启用时开发入口整体关闭。
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestRunController {
@@ -44,6 +55,10 @@ public class BacktestRunController {
         this(service, devUserHeaderEnabled, permissions, null);
     }
 
+    /**
+     * 创建回测运行：POST /api/v1/backtests。须带 Idempotency-Key；成功返回 202，
+     * 并在 Location 头给出新运行地址。
+     */
     @PostMapping
     public ResponseEntity<BacktestRunResponse> create(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -58,6 +73,7 @@ public class BacktestRunController {
                 .body(response);
     }
 
+    /** 列出当前用户的回测运行：GET /api/v1/backtests（status/cursor/pageSize 均可选）。 */
     @GetMapping
     public BacktestRunPage list(
             @RequestParam(value = "status", required = false) String status,
@@ -69,6 +85,7 @@ public class BacktestRunController {
         return service.list(ownerId, status, cursor, pageSize);
     }
 
+    /** 查询运行详情：GET /api/v1/backtests/{runId}。 */
     @GetMapping("/{runId}")
     public BacktestRunResponse get(
             @PathVariable String runId,
@@ -79,6 +96,7 @@ public class BacktestRunController {
         return service.get(runId, ownerId);
     }
 
+    /** 请求取消：POST /api/v1/backtests/{runId}/cancel，返回 202。 */
     @PostMapping("/{runId}/cancel")
     public ResponseEntity<BacktestRunResponse> cancel(
             @PathVariable String runId,
@@ -90,6 +108,7 @@ public class BacktestRunController {
         return ResponseEntity.accepted().body(cancellationService.cancel(ownerId, runId));
     }
 
+    /** 重试终态运行：POST /api/v1/backtests/{runId}/retry，须带 Idempotency-Key，成功返回 202。 */
     @PostMapping("/{runId}/retry")
     public ResponseEntity<BacktestRunResponse> retry(
             @PathVariable String runId,
@@ -104,12 +123,14 @@ public class BacktestRunController {
                 .body(response);
     }
 
+    /** 正式认证未启用（dev header 关闭）且无认证主体时，关闭开发入口。 */
     private void requireDevIdentityMode() {
         if (!devUserHeaderEnabled && org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication() == null) {
             throw new IllegalStateException("正式认证尚未启用，回测开发入口已关闭");
         }
     }
 
+    /** 优先取认证主体；否则在开发态回退到 X-Helix-User-Id 头；两者皆无则抛错。 */
     private String resolveOwner(String headerOwner) {
         AuthPrincipal principal = org.springframework.security.core.context.SecurityContextHolder.getContext()
                 .getAuthentication() == null ? null

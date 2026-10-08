@@ -8,8 +8,13 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * DeviceRepository 的 JDBC 实现（表 devices）。
+ * upsert 以唯一键 (user_id, installation_id) 冲突更新，并在重新注册时清空 revoked_at 以复活设备；
+ * 查询与撤销均以 revoked_at IS NULL 为有效条件。
+ */
 @Repository
 public class JdbcDeviceRepository implements DeviceRepository {
     private final JdbcOperations jdbc;
@@ -21,7 +26,7 @@ public class JdbcDeviceRepository implements DeviceRepository {
     @Override
     public RegisteredDevice upsert(String userId, String platform, String installationId, String pushTokenHash,
                                    String appVersion, String notificationPermission) {
-        String deviceId = "dev_" + UUID.randomUUID().toString().replace("-", "");
+        String deviceId = Ids.generate("dev_");
         jdbc.update("INSERT INTO devices "
                         + "(id, user_id, platform, installation_id, push_token_hash, app_version, notification_permission) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?) "

@@ -1,12 +1,12 @@
 import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MyStrategies, { sortStrategies } from './MyStrategies';
 import { typedStrategyClient } from '../services/typedHelixApi';
 
 jest.mock('../services/typedHelixApi', () => ({
-  typedStrategyClient: { list: jest.fn(), get: jest.fn() }
+  typedStrategyClient: { list: jest.fn(), get: jest.fn(), delete: jest.fn() }
 }));
 
 const LocationProbe = () => <output data-testid="location">{useLocation().pathname}{useLocation().search}</output>;
@@ -14,6 +14,7 @@ const LocationProbe = () => <output data-testid="location">{useLocation().pathna
 describe('MyStrategies workspace', () => {
   beforeEach(() => {
     typedStrategyClient.list.mockReset();
+    typedStrategyClient.delete.mockReset();
   });
 
   test('loads contract fields without fabricating unavailable backtest metrics', async () => {
@@ -54,6 +55,66 @@ describe('MyStrategies workspace', () => {
     expect(resultButton).toBeEnabled();
     fireEvent.click(resultButton);
     expect(screen.getByTestId('location')).toHaveTextContent('/backtests/bt_latest/result');
+  });
+
+  test('requires confirmation before deleting a strategy', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: [{ id: 'st_1', name: '均线策略', status: 'active' }]
+    });
+
+    render(<MemoryRouter><MyStrategies /></MemoryRouter>);
+
+    expect(await screen.findByText('均线策略')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '删除策略 均线策略' }));
+    expect(await screen.findByText(/历史回测结果会保留/)).toBeInTheDocument();
+
+    expect(typedStrategyClient.delete).not.toHaveBeenCalled();
+    expect(screen.getByText('均线策略').closest('.ms-card')).not.toHaveClass('ms-card--exiting');
+    expect(screen.getByText('均线策略')).toBeInTheDocument();
+  });
+
+  test('animates a strategy out only after deletion succeeds', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: [{ id: 'st_1', name: '均线策略', status: 'active' }]
+    });
+    let resolveDelete;
+    typedStrategyClient.delete.mockReturnValue(new Promise((resolve) => {
+      resolveDelete = resolve;
+    }));
+
+    render(<MemoryRouter><MyStrategies /></MemoryRouter>);
+
+    expect(await screen.findByText('均线策略')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '删除策略 均线策略' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认删除' }));
+
+    await waitFor(() => expect(typedStrategyClient.delete).toHaveBeenCalledWith('st_1'));
+    await act(async () => {
+      resolveDelete();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('均线策略').closest('.ms-card')).toHaveClass('ms-card--exiting');
+    expect(await screen.findByText('暂无策略')).toBeInTheDocument();
+    expect(screen.queryByText('均线策略')).not.toBeInTheDocument();
+  });
+
+  test('keeps the strategy card when deletion fails', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: [{ id: 'st_1', name: '均线策略', status: 'active' }]
+    });
+    typedStrategyClient.delete.mockRejectedValue(new Error('策略删除失败 (503): upstream unavailable'));
+
+    render(<MemoryRouter><MyStrategies /></MemoryRouter>);
+
+    expect(await screen.findByText('均线策略')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '删除策略 均线策略' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认删除' }));
+
+    expect(await screen.findByText('策略删除失败')).toBeInTheDocument();
+    expect(screen.getByText(/503/)).toBeInTheDocument();
+    expect(screen.getByText('均线策略')).toBeInTheDocument();
+    expect(screen.getByText('均线策略').closest('.ms-card')).not.toHaveClass('ms-card--exiting');
+    expect(typedStrategyClient.list).toHaveBeenCalledTimes(1);
   });
 
   test('shows a forbidden error with retry instead of converting it to an empty state', async () => {

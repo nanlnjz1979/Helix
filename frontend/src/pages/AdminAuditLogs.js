@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Empty, Input, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Input, Space, Tag, Typography } from 'antd';
+import Table from '../components/SkeletonTable';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
 

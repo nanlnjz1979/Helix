@@ -3,6 +3,14 @@ package com.helix.quant.template;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+/**
+ * 模板审核提交记录（审核流水）。构造时校验关键标识与发布费非负。
+ *
+ * @param status             审核状态
+ * @param publishFeePoints   该次提交绑定的发布费
+ * @param qweSdkReportSummary QWeSDK 静态检查报告摘要
+ * @param decisionReason     审核决定原因
+ */
 public record TemplateSubmission(
         String id,
         String templateId,

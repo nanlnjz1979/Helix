@@ -5,6 +5,12 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
+/**
+ * 未配置 Execution Gateway 时的占位实现。
+ *
+ * <p>当 {@code helix.execution.gateway.enabled} 非 {@code true}（含缺省）时装配。任何调用都抛
+ * {@link IllegalStateException}，使上层在网关缺失时快速失败而非静默降级。</p>
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "helix.execution.gateway",

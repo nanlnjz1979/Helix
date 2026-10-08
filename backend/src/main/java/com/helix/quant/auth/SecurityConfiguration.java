@@ -11,6 +11,11 @@ import com.helix.quant.backtest.InternalRequestSignatureVerifier;
 import com.helix.quant.backtest.InternalSignatureFilter;
 import org.springframework.beans.factory.annotation.Value;
 
+/**
+ * Spring Security 过滤器链装配（无状态、关闭 CSRF）。
+ * 除白名单路径外一律要求认证；过滤器顺序为：内部签名校验 → 开发态用户头 → Bearer 令牌。
+ * 注意：devHeaderEnabled 为 true 时会放行 /api/v1/backtests/** 并启用可伪造身份的开发头过滤器，仅限本地开发。
+ */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfiguration {

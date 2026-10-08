@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Select, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Drawer, Input, Select, Space, Tag, Typography } from 'antd';
+import Table from '../components/SkeletonTable';
 import { EyeOutlined, FileSearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { typedTemplateClient } from '../services/typedHelixApi';
@@ -60,7 +61,7 @@ export default function AdminTemplates() {
       <Typography.Text>已发布：{publishedCount}</Typography.Text>
       <Typography.Text>已下线：{offlineCount}</Typography.Text>
     </Space>
-    <Card>{state.loading ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div> : items.length === 0 ? <Empty description="暂无模板目录记录" /> : <Table rowKey="id" columns={columns} dataSource={items} pagination={false} />}</Card>
+    <Card><Table loading={state.loading} rowKey="id" columns={columns} dataSource={items} pagination={false} locale={{ emptyText: '暂无模板目录记录' }} /></Card>
     <Drawer title={selected ? `模板详情：${selected.name}` : '模板详情'} width={560} open={Boolean(selected)} onClose={() => setSelected(null)}>
       {selected && <Descriptions bordered size="small" column={1}>
         <Descriptions.Item label="模板名称">{selected.name}</Descriptions.Item>

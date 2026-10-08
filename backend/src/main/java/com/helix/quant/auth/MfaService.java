@@ -12,9 +12,17 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
+/**
+ * MFA 服务：启用/停用、状态查询与登录二次验证。
+ * 启用分两步：setup 生成加密存储的 pending 密钥（10 分钟有效），confirm 用动态码确认后置为 enabled 并一次性下发恢复码；
+ * 停用需提供有效动态码或恢复码；登录二次验证挑战 5 分钟有效、最多尝试 5 次，超限作废。
+ * 恢复码与动态码的校验均以密码学方式比较，恢复码消费后不可复用。
+ */
 @Service
 public class MfaService {
+    // 启用时下发的恢复码数量（一次性，用后即废）。
     private static final int RECOVERY_CODE_COUNT = 10;
+    // 二次验证挑战的最大尝试次数，达到后挑战作废（防暴力枚举）。
     private static final int CHALLENGE_MAX_ATTEMPTS = 5;
     private final MfaRepository repository;
     private final UserRepository users;

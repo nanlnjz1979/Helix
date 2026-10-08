@@ -716,6 +716,16 @@ paths:
         '400': {$ref: '#/components/responses/ValidationError'}
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
+    delete:
+      tags: [Strategies]
+      operationId: deleteStrategy
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/StrategyId'}]
+      responses:
+        '204': {description: Strategy soft-deleted}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/templates:
     get:
       tags: [Templates]
@@ -1029,6 +1039,119 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200': {description: Authorized datasets, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetList'}}}}
+  /api/v1/factors:
+    get:
+      tags: [FactorResearch]
+      operationId: listFactors
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Visible built-in and owned factors, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/FactorVersion'}}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+    post:
+      tags: [FactorResearch]
+      operationId: createFactor
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/FactorDefinitionRequest'}}}
+      responses:
+        '201': {description: Created factor and immutable version, content: {application/json: {schema: {$ref: '#/components/schemas/FactorVersion'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/factors/{factorId}:
+    get:
+      tags: [FactorResearch]
+      operationId: getFactor
+      security: [{bearerAuth: []}]
+      parameters: [{name: factorId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Latest visible factor version, content: {application/json: {schema: {$ref: '#/components/schemas/FactorVersion'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/factors/{factorId}/versions:
+    get:
+      tags: [FactorResearch]
+      operationId: listFactorVersions
+      security: [{bearerAuth: []}]
+      parameters: [{name: factorId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Immutable factor versions, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/FactorVersion'}}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    post:
+      tags: [FactorResearch]
+      operationId: createFactorVersion
+      security: [{bearerAuth: []}]
+      parameters: [{name: factorId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/FactorDefinitionRequest'}}}
+      responses:
+        '200': {description: New immutable version, content: {application/json: {schema: {$ref: '#/components/schemas/FactorVersion'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/factor-research/runs:
+    get:
+      tags: [FactorResearch]
+      operationId: listFactorResearchRuns
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Owned factor research runs, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/FactorResearchRun'}}}}}
+    post:
+      tags: [FactorResearch]
+      operationId: createFactorResearchRun
+      security: [{bearerAuth: []}]
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 160}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/FactorResearchRunRequest'}}}
+      responses:
+        '202': {description: Accepted or durably failed factor evaluation, content: {application/json: {schema: {$ref: '#/components/schemas/FactorResearchRun'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/factor-research/portfolio-runs:
+    post:
+      tags: [FactorResearch]
+      operationId: createFactorPortfolioRun
+      security: [{bearerAuth: []}]
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 160}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/FactorPortfolioRunRequest'}}}
+      responses:
+        '202': {description: Accepted portfolio backtest, content: {application/json: {schema: {$ref: '#/components/schemas/FactorResearchRun'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/factor-research/runs/{runId}:
+    get:
+      tags: [FactorResearch]
+      operationId: getFactorResearchRun
+      security: [{bearerAuth: []}]
+      parameters: [{name: runId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Owned factor run, content: {application/json: {schema: {$ref: '#/components/schemas/FactorResearchRun'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/factor-research/runs/{runId}/result:
+    get:
+      tags: [FactorResearch]
+      operationId: getFactorResearchResult
+      security: [{bearerAuth: []}]
+      parameters: [{name: runId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Durable factor result, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {description: Run has not completed}
+  /api/v1/factor-research/runs/{runId}/cancel:
+    post:
+      tags: [FactorResearch]
+      operationId: cancelFactorResearchRun
+      security: [{bearerAuth: []}]
+      parameters: [{name: runId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '202': {description: Cancellation accepted, content: {application/json: {schema: {$ref: '#/components/schemas/FactorResearchRun'}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/datasets/{datasetId}/versions/{version}/quality:
     get:
       tags: [MarketData]
@@ -1546,6 +1669,92 @@ components:
     TemplateVersionId: {name: versionId, in: path, required: true, schema: {type: string}}
     RunId: {name: runId, in: path, required: true, schema: {type: string}}
   schemas:
+    FactorExpression:
+      type: object
+      additionalProperties: true
+      description: Normalized allow-listed factor AST; arbitrary Python and SQL are not accepted.
+    FactorDefinitionRequest:
+      type: object
+      required: [name, expression, direction]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 160}
+        description: {type: string, maxLength: 2000}
+        category: {type: string, enum: [trend, reversal, volatility, liquidity, size, other], default: other}
+        expression: {$ref: '#/components/schemas/FactorExpression'}
+        direction: {enum: [ascending, descending]}
+    FactorVersion:
+      type: object
+      required: [factorId, versionId, versionNo, expression, dependencies, direction, contentHash]
+      properties:
+        factorId: {type: string}
+        versionId: {type: string}
+        versionNo: {type: integer}
+        name: {type: string}
+        description: {type: string}
+        category: {type: string, enum: [trend, reversal, volatility, liquidity, size, other]}
+        isBuiltin: {type: boolean}
+        expression: {$ref: '#/components/schemas/FactorExpression'}
+        dependencies: {type: array, items: {type: string}}
+        direction: {enum: [ascending, descending]}
+        allowedUsage: {type: array, items: {type: string}}
+        contentHash: {type: string}
+    FactorResearchRunRequest:
+      type: object
+      required: [factorVersionId, datasetId, datasetVersion, universe, startDate, endDate, forwardPeriod, adjustmentMode]
+      properties:
+        factorVersionId: {type: string}
+        datasetId: {type: string}
+        datasetVersion: {type: string}
+        universe:
+          oneOf:
+            - type: object
+              required: [type, symbols]
+              properties:
+                type: {type: string, enum: [symbols]}
+                symbols: {type: array, minItems: 1, maxItems: 200, items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'}}
+            - type: object
+              required: [type, indexCode]
+              properties:
+                type: {type: string, enum: [index]}
+                indexCode: {type: string, pattern: '^\\d{6}$', description: 指数成分快照池代码；Worker 按每个信号日选择不晚于该日的最新快照。}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        forwardPeriod: {type: integer, minimum: 1, maximum: 252}
+        adjustmentMode: {enum: [none, qfq, hfq]}
+        preprocessing: {type: object, additionalProperties: true}
+    FactorPortfolioRunRequest:
+      type: object
+      additionalProperties: false
+      required: [factorVersionId, datasetId, datasetVersion, startDate, endDate, adjustmentMode]
+      properties:
+        factorVersionId: {type: string}
+        datasetId: {type: string}
+        datasetVersion: {type: string}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        adjustmentMode: {enum: [none, qfq, hfq]}
+        rebalanceFrequency: {type: string, enum: [daily, weekly, monthly], default: monthly}
+        holdingCount: {type: integer, minimum: 1, maximum: 200, default: 30}
+        weighting: {type: string, enum: [equal], default: equal}
+        benchmark: {type: string, enum: ['000300'], default: '000300'}
+    FactorResearchRun:
+      type: object
+      required: [runId, factorVersionId, factorHash, status, progress, stage]
+      properties:
+        runId: {type: string}
+        analysisType: {type: string, enum: [factor_evaluation, portfolio_backtest]}
+        factorVersionId: {type: string}
+        factorHash: {type: string}
+        status: {enum: [created, queued, running, cancelling, succeeded, failed, cancelled]}
+        progress: {type: integer}
+        stage: {type: string}
+        requestSnapshot: {type: object, additionalProperties: true}
+        warnings: {type: array, items: {type: object}}
+        summary: {type: object, additionalProperties: true}
+        result: {type: object, additionalProperties: true, nullable: true}
+        errorCode: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
     HealthResponse:
       type: object
       required: [status, checkedAt, version]
@@ -2089,7 +2298,7 @@ components:
       properties:
         strategyVersionId: {type: string}
         parameters: {type: object}
-        symbols: {type: array, maxItems: 200, items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'}, description: 可省略。省略时由策略中的 STOCK_POOL 或 select_stocks() 决定股票范围。}
+        symbols: {type: array, maxItems: 200, items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'}, description: 可选，仅兼容旧客户端；未提供时由 Worker 根据策略或数据集确定股票范围。}
         dataset: {type: object, required: [id, version, manifestHash, adjustmentMode], properties: {id: {type: string, minLength: 1}, version: {type: string, minLength: 1}, manifestHash: {type: string, minLength: 1}, adjustmentMode: {type: string, minLength: 1}}}
         dateRange: {type: object, required: [start, end], properties: {start: {type: string, format: date}, end: {type: string, format: date}}}
         initialCapital: {type: number, exclusiveMinimum: 0}
@@ -2153,7 +2362,10 @@ components:
         retryNo: {type: integer, minimum: 0}
         strategyName:
           type: [string, 'null']
-          description: Frozen request snapshot name, or the current catalog name when the snapshot has none.
+          description: Frozen request snapshot name, current catalog name when active and no snapshot name exists, or a deleted-strategy label.
+        strategyDeleted:
+          type: boolean
+          description: Whether the current strategy catalog entry has been soft-deleted; historical run data remains readable.
         datasetDisplayName:
           type: [string, 'null']
           description: Current catalog display name for the run dataset. Historical snapshots keep their own displayName.
@@ -2213,7 +2425,7 @@ components:
         resultId: {type: string}
         runId: {type: string}
         schemaVersion: {type: string, enum: ['1.0']}
-        status: {type: string, enum: [succeeded, failed]}
+        status: {type: string, enum: [succeeded, failed, timed_out]}
         generatedAt: {type: string, format: date-time}
         summary: {type: object, additionalProperties: true}
         series: {type: object, additionalProperties: true}
@@ -2755,10 +2967,11 @@ components:
         page: {$ref: '#/components/schemas/PageInfo'}
     Notification:
       type: object
-      required: [id, type, createdAt, read]
+      required: [id, type, details, createdAt, read]
       properties:
         id: {type: string}
         type: {type: string}
+        details: {type: object, additionalProperties: true}
         createdAt: {type: string, format: date-time}
         read: {type: boolean}
     PageNotification:

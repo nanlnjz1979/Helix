@@ -5,6 +5,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 账号安全总览入口：聚合当前会话、MFA 状态、活跃会话与已注册设备。
+ * 所有数据均以当前登录用户的 userId 为界，不接受外部传入的用户标识。
+ */
 @RestController
 @RequestMapping("/api/v1/me/security")
 public class SecurityController {

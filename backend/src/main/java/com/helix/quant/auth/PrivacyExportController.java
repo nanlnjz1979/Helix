@@ -10,6 +10,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 隐私导出入口：发起导出（202）与下载（一次性）。
+ * 下载以当前登录用户为归属条件，并以附件形式返回 JSON 快照。
+ */
 @RestController
 @RequestMapping("/api/v1/privacy/export")
 public class PrivacyExportController {

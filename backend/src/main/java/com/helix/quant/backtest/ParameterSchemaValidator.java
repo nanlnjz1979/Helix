@@ -5,6 +5,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 轻量 JSON Schema 校验器（包内可见），仅覆盖回测参数常用的关键字子集：
+ * type/const/enum/oneOf/anyOf、string 的 minLength/maxLength、number 的
+ * minimum/exclusiveMinimum/maximum/exclusiveMaximum、array 的 minItems/maxItems/items、
+ * object 的 required/properties/additionalProperties。校验失败统一抛
+ * {@link BacktestValidationException}（消息前缀 "parameters"）。
+ */
 final class ParameterSchemaValidator {
     private ParameterSchemaValidator() { }
 

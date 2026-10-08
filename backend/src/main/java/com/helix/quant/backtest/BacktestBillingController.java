@@ -15,6 +15,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/**
+ * 回测计费/结算查询接口。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/billing}：返回该回测的积分结算记录；尚未结算时
+ * 返回 202 与 {@code {"status":"pending"}} 占位。需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestBillingController {
@@ -31,6 +37,12 @@ public class BacktestBillingController {
         this.permissions = permissions;
     }
 
+    /**
+     * 查询指定回测的结算记录。
+     *
+     * @param headerOwner 仅在开发模式（{@code helix.dev.user-header-enabled}）下作为身份兜底
+     * @return 200 返回结算明细；无记录返回 202 与 pending 占位
+     */
     @GetMapping("/{runId}/billing")
     public ResponseEntity<?> get(@PathVariable String runId,
                                  @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {

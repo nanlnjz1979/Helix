@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 生命周期总览接口的异常到 HTTP 响应映射：认证失败→401，数据不可用→500。
+ * 响应体统一携带随机 requestId。
+ */
 @RestControllerAdvice
 public class AdminLifecycleOverviewExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

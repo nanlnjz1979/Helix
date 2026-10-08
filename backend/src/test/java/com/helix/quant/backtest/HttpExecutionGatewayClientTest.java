@@ -17,6 +17,8 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -63,6 +65,9 @@ class HttpExecutionGatewayClientTest {
         assertThat(request).containsEntry("runId", "bt_1");
         assertThat(request).containsEntry("requestId", "obx_1");
         assertThat(request).containsEntry("schemaVersion", "1.0");
+        assertThat(request).containsEntry("symbols", List.of("000001.SZ"));
+        assertThat(((Map<?, ?>) request.get("limits")).get("maxOutputBytes"))
+                .isEqualTo(16 * 1024 * 1024);
         assertThat(exchange.getRequestHeaders().getFirst("X-Request-Id")).isEqualTo("obx_1");
         assertThat(exchange.getRequestHeaders().getFirst("X-Idempotency-Key")).isEqualTo("bt_1");
         assertThat(exchange.getRequestHeaders().getFirst("X-Helix-Internal-Signature"))
@@ -89,6 +94,30 @@ class HttpExecutionGatewayClientTest {
         assertThat(exchange.getRequestURI().getPath()).isEqualTo("/v1/backtests/bt_5/cancel");
         assertThat(exchange.getRequestHeaders().getFirst("X-Helix-Internal-Signature")).isNotBlank();
         assertThat(exchange.getRequestHeaders().getFirst("X-Payload-SHA256")).isEqualTo("sha256:" + sha256(bodyRef.get()));
+    }
+
+    @Test
+    void allowsMissingOrEmptySymbolsAndRejectsMalformedProvidedSymbols() throws Exception {
+        client().publish(event("obx_missing", "bt_missing", null, false));
+        Map<String, Object> missingSymbols = objectMapper.readValue(bodyRef.get(), new TypeReference<>() { });
+        assertThat(missingSymbols).doesNotContainKey("symbols");
+
+        exchangeRef.set(null);
+        bodyRef.set(null);
+        client().publish(event("obx_empty", "bt_empty", List.of(), true));
+        Map<String, Object> emptySymbols = objectMapper.readValue(bodyRef.get(), new TypeReference<>() { });
+        assertThat(emptySymbols).containsEntry("symbols", List.of());
+
+        exchangeRef.set(null);
+        bodyRef.set(null);
+        assertThatThrownBy(() -> client().publish(event("obx_blank", "bt_blank", List.of(" "), true)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("symbols");
+        assertThatThrownBy(() -> client().publish(event("obx_type", "bt_type", List.of(1), true)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("symbols");
+        assertThat(exchangeRef.get()).isNull();
+        assertThat(bodyRef.get()).isNull();
     }
 
     @Test
@@ -119,16 +148,24 @@ class HttpExecutionGatewayClientTest {
     }
 
     private static OutboxEvent event(String eventId, String runId) {
+        return event(eventId, runId, List.of("000001.SZ"), true);
+    }
+
+    private static OutboxEvent event(String eventId, String runId, Object symbols, boolean includeSymbols) {
         String code = "def initialize(context):\n    pass\n\ndef handle_data(context, data):\n    pass\n";
-        return new OutboxEvent(eventId, "backtest_run", runId, "BACKTEST_SUBMIT_REQUESTED", Map.of(
-                "strategyVersionId", "sv_1",
-                "strategyCode", code,
-                "strategyCodeHash", "sha256:" + sha256(code),
-                "strategyEntryPoint", "qwesdk_callback_v1",
-                "parameters", Map.of("shortWindow", 5),
-                "dataset", Map.of("id", "cn-stock-daily", "version", "2026-08-11", "manifestHash", "sha256:dataset",
-                        "adjustmentMode", "qfq", "frequency", "daily",
-                        "sourceRef", "dataset://cn-stock-daily/2026-08-11")),
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("strategyVersionId", "sv_1");
+        payload.put("strategyCode", code);
+        payload.put("strategyCodeHash", "sha256:" + sha256(code));
+        payload.put("strategyEntryPoint", "qwesdk_callback_v1");
+        payload.put("parameters", Map.of("shortWindow", 5));
+        if (includeSymbols) {
+            payload.put("symbols", symbols);
+        }
+        payload.put("dataset", Map.of("id", "cn-stock-daily", "version", "2026-08-11", "manifestHash", "sha256:dataset",
+                "adjustmentMode", "qfq", "frequency", "daily",
+                "sourceRef", "dataset://cn-stock-daily/2026-08-11"));
+        return new OutboxEvent(eventId, "backtest_run", runId, "BACKTEST_SUBMIT_REQUESTED", payload,
                 OffsetDateTime.of(2026, 8, 15, 5, 0, 0, 0, ZoneOffset.UTC));
     }
 

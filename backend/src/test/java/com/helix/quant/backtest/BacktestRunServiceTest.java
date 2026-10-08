@@ -87,20 +87,33 @@ class BacktestRunServiceTest {
         assertThat(response.requestSnapshot()).containsEntry("strategyVersionId", "sv-1");
         assertThat(response.requestSnapshot()).containsKey("dataset");
         assertThat(response.requestSnapshot()).containsEntry("symbols", List.of("000001.SZ", "600000.SH"));
+        assertThat(response.requestSnapshot()).containsKey("timeoutPolicy");
+        assertThat(((Map<?, ?>) response.requestSnapshot().get("timeoutPolicy")).get("estimatedSeconds"))
+                .isEqualTo(((Map<?, ?>) response.requestSnapshot().get("limits")).get("wallSeconds"));
+        assertThat(((Map<?, ?>) response.requestSnapshot().get("limits")).get("maxOutputBytes"))
+                .isEqualTo(16 * 1024 * 1024);
         verify(repository).insert(any(BacktestRunSnapshot.class));
     }
 
     @Test
-    void acceptsBacktestWithoutRequestSymbols() {
-        when(repository.findByIdempotencyKey("user-1", "idem-empty-symbols")).thenReturn(Optional.empty());
-        when(repository.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        CreateBacktestRequest request = new CreateBacktestRequest(
+    void acceptsBacktestWithoutRequestSymbolsAndPreservesAutomaticUniverseSnapshot() {
+        CreateBacktestRequest empty = new CreateBacktestRequest(
                 "sv-1", Map.of(), List.of(), request().dataset(), request().dateRange(),
                 request().initialCapital(), request().benchmark(), null, null);
+        CreateBacktestRequest missing = new CreateBacktestRequest(
+                "sv-1", Map.of(), null, request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null);
 
-        BacktestRunResponse response = service.create("user-1", "idem-empty-symbols", request);
+        when(repository.findByIdempotencyKey("user-1", "idem-empty-symbols")).thenReturn(Optional.empty());
+        when(repository.findByIdempotencyKey("user-1", "idem-null-symbols")).thenReturn(Optional.empty());
+        when(repository.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(response.requestSnapshot()).containsEntry("symbols", List.of());
+        BacktestRunResponse emptyResponse = service.create("user-1", "idem-empty-symbols", empty);
+        BacktestRunResponse missingResponse = service.create("user-1", "idem-null-symbols", missing);
+
+        assertThat(emptyResponse.requestSnapshot()).containsEntry("symbols", List.of());
+        assertThat(missingResponse.requestSnapshot()).containsEntry("symbols", List.of());
+        verify(repository, times(2)).insert(any(BacktestRunSnapshot.class));
     }
 
     @Test

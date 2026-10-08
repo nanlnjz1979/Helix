@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/** 审计日志查询的 JDBC 实现；数据访问异常统一转 {@link AdminAuditLogUnavailableException}。 */
 @Repository
 public class JdbcAdminAuditLogRepository implements AdminAuditLogRepository {
     private final JdbcOperations jdbc;
@@ -16,6 +17,10 @@ public class JdbcAdminAuditLogRepository implements AdminAuditLogRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * 分页查询审计日志（按时间倒序）。total 用与列表相同的过滤条件计数，
+     * 通过去掉末尾的 LIMIT 参数复用同一 args 列表。
+     */
     @Override
     public AdminAuditLogPage find(int limit, String action, String resourceType) {
         StringBuilder sql = new StringBuilder("SELECT id, occurred_at, actor_id, action, resource_type, resource_id, "

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, DatePicker, Form, Input, InputNumber, Select, Space, message } from 'antd';
 import { ArrowLeftOutlined, CalculatorOutlined, PlayCircleOutlined, ReloadOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -103,6 +103,10 @@ export default function BacktestCreate() {
   const location = useLocation();
   const { strategyId: routeStrategyId } = useParams();
   const [form] = Form.useForm();
+  const strategyEntryPoint = Form.useWatch('strategyEntryPoint', form) || 'qwesdk_callback_v1';
+  const strategyEntryHelp = strategyEntryPoint === 'qwesdk_script_v1'
+    ? '由 main(runtime) 启动，策略自行组织执行流程，适合需要自定义流程的进阶用户。'
+    : '回测框架会先调用 initialize 初始化策略，再按交易日调用 handle_data 处理行情，适合常规策略。';
   const [strategies, setStrategies] = useState([]);
   const [datasets, setDatasets] = useState([]);
   const [versionsByStrategy, setVersionsByStrategy] = useState({});
@@ -120,6 +124,25 @@ export default function BacktestCreate() {
   const [selectedDatasetId, setSelectedDatasetId] = useState(null);
   const [selectedDatasetVersion, setSelectedDatasetVersion] = useState(null);
   const [catalogRetryKey, setCatalogRetryKey] = useState(0);
+  const strategyEntryPointRequest = useRef(0);
+
+  const loadStrategyEntryPoint = useCallback(async (strategyId) => {
+    const requestId = ++strategyEntryPointRequest.current;
+    form.setFieldValue('strategyEntryPoint', 'qwesdk_callback_v1');
+    if (!strategyId) return;
+    try {
+      const strategy = await typedStrategyClient.get(strategyId);
+      if (requestId !== strategyEntryPointRequest.current || form.getFieldValue('strategyId') !== strategyId) return;
+      form.setFieldValue(
+        'strategyEntryPoint',
+        strategy?.parameters?.strategyEntryPoint === 'qwesdk_script_v1'
+          ? 'qwesdk_script_v1'
+          : 'qwesdk_callback_v1'
+      );
+    } catch {
+      // The entry-point selector remains available with its callback default.
+    }
+  }, [form]);
 
   const loadCatalogs = useCallback(async (isActive) => {
     setLoading(true);
@@ -177,6 +200,7 @@ export default function BacktestCreate() {
           strategyId: requestedStrategyId,
           ...(runnableVersions.length === 1 ? { strategyVersionId: runnableVersions[0].id } : {})
         });
+        loadStrategyEntryPoint(requestedStrategyId);
       }
     } catch (error) {
       if (!isActive()) return;
@@ -187,7 +211,7 @@ export default function BacktestCreate() {
     } finally {
       if (isActive()) setLoading(false);
     }
-  }, [form, location.state?.strategyId, routeStrategyId]);
+  }, [form, loadStrategyEntryPoint, location.state?.strategyId, routeStrategyId]);
 
   useEffect(() => {
     let active = true;
@@ -253,6 +277,7 @@ export default function BacktestCreate() {
   const handleStrategyChange = (strategyId) => {
     setSelectedStrategyId(strategyId || null);
     form.setFieldValue('strategyVersionId', undefined);
+    loadStrategyEntryPoint(strategyId);
     if (strategyId && versionsByStrategy[strategyId]?.length === 1) {
       form.setFieldValue('strategyVersionId', versionsByStrategy[strategyId][0].id);
     }
@@ -421,10 +446,16 @@ export default function BacktestCreate() {
               <Form.Item label="基准" name="benchmark" rules={[{ required: true, message: '请输入基准' }]}>
                 <Input placeholder="例如 000300.SH" />
               </Form.Item>
-              <Form.Item className="bt-span-2" label="策略入口" name="strategyEntryPoint" initialValue="qwesdk_callback_v1">
+              <Form.Item
+                className="bt-span-2"
+                label="策略运行方式"
+                name="strategyEntryPoint"
+                initialValue="qwesdk_callback_v1"
+                extra={<span className="bt-create-entry-help">{strategyEntryHelp}</span>}
+              >
                 <Select options={[
-                  { label: 'QWeSDK callback（initialize / handle_data）', value: 'qwesdk_callback_v1' },
-                  { label: 'QWeSDK script（main(runtime)）', value: 'qwesdk_script_v1' }
+                  { label: '按回测流程运行（推荐）', value: 'qwesdk_callback_v1' },
+                  { label: '自定义运行脚本', value: 'qwesdk_script_v1' }
                 ]} />
               </Form.Item>
             </div>

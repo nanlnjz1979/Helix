@@ -6,6 +6,11 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * PrivacyExportRepository 的 JDBC 实现（表 privacy_exports）。
+ * consumeForDownload 以单条 UPDATE ... RETURNING 原子完成「标记已下载并取回」，
+ * 条件含 user_id 归属、未下载、未过期，避免重复或越权下载。
+ */
 @Repository
 public class JdbcPrivacyExportRepository implements PrivacyExportRepository {
     private final JdbcOperations jdbc;

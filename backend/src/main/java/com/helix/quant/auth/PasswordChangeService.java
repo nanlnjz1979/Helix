@@ -7,6 +7,11 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
+/**
+ * 改密服务：为需要改密的用户签发挑战，并用挑战完成改密。
+ * 挑战一次性且限时（10 分钟）；改密成功后按是否启用 MFA 决定直接下发会话还是先过 MFA；
+ * 口令强度要求较严格（16-128 位且不得包含常见词、项目名或邮箱信息）。
+ */
 @Service
 public class PasswordChangeService {
     private final PasswordChangeChallengeRepository challenges;

@@ -12,6 +12,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 站内通知 REST 接口。所有端点都从认证主体取用户 ID，主体缺失时抛
+ * {@link AuthenticationFailureException}（由异常处理器映射为 401）。
+ */
 @RestController
 @RequestMapping("/api/v1/notifications")
 public class NotificationController {
@@ -21,6 +25,7 @@ public class NotificationController {
         this.service = service;
     }
 
+    // 游标分页列表；cursor/pageSize 均可选，缺省由 service 决定。
     @GetMapping
     public NotificationPage list(Authentication authentication,
                                  @RequestParam(required = false) String cursor,
@@ -28,12 +33,14 @@ public class NotificationController {
         return service.list(userId(authentication), cursor, pageSize);
     }
 
+    // 标记已读，成功无响应体（204）。
     @PostMapping("/{notificationId}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void markRead(Authentication authentication, @PathVariable String notificationId) {
         service.markRead(userId(authentication), notificationId);
     }
 
+    // 从认证主体取用户 ID；缺失或类型不符视为未认证。
     private String userId(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {
             throw new AuthenticationFailureException("请先登录后继续");

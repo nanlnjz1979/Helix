@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 通知模块的异常映射：未认证 → 401，校验失败 → 400，通知不存在 → 404。
+ * 响应统一为 {@link ErrorResponse}，traceId 用于日志关联。
+ */
 @RestControllerAdvice
 public class NotificationExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)
@@ -26,6 +30,7 @@ public class NotificationExceptionHandler {
         return error(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", exception.getMessage());
     }
 
+    // 生成带随机 traceId 的错误响应。
     private ResponseEntity<ErrorResponse> error(HttpStatus status, String code, String message) {
         return ResponseEntity.status(status).body(new ErrorResponse(code, message, UUID.randomUUID().toString()));
     }

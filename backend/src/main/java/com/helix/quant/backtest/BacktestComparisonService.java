@@ -12,10 +12,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+/**
+ * 回测对比服务。
+ *
+ * <p>仅允许对比同一 owner 下两次「成功」且结果已持久化的回测。输出包含可比性告警、
+ * 参数/环境差异与按日期对齐的净值、回撤曲线。</p>
+ */
 @Service
 public class BacktestComparisonService {
+    // 可比性告警比较的字段：任一不一致即提示两侧不可直接比较
     private static final List<String> COMPARABILITY_FIELDS = List.of(
             "currency", "benchmark", "initialCapital", "dateRange", "dataset");
+    // 环境差异比较的字段：取自结果 runtime，用于区分运行环境导致的差异
     private static final List<String> ENVIRONMENT_FIELDS = List.of(
             "sdkVersion", "workerImageDigest", "dataSetVersion");
 
@@ -27,6 +35,15 @@ public class BacktestComparisonService {
         this.results = results;
     }
 
+    /**
+     * 对比两次回测。
+     *
+     * @param ownerId 归属主体，两次回测都必须属于该主体
+     * @param request 左右两侧 runId，必须不同
+     * @return 对比结果（含可比性告警、参数/环境差异与对齐曲线）
+     * @throws BacktestValidationException 参数缺失、两侧相同，或任一回测非成功态/结果未就绪
+     * @throws BacktestNotFoundException 任一回测不存在或不属于该主体
+     */
     @Transactional(readOnly = true)
     public BacktestComparison compare(String ownerId, CompareBacktestsRequest request) {
         validate(ownerId, request);
@@ -107,6 +124,11 @@ public class BacktestComparisonService {
         return Collections.unmodifiableMap(diff);
     }
 
+    /**
+     * 按日期对齐两条曲线序列，某一侧缺失的日期对应值为 null。
+     *
+     * <p>以两侧日期并集升序输出，每行结构 {@code {date, left, right}}，便于前端直接绘图。</p>
+     */
     private List<Map<String, Object>> alignSeries(Map<String, Object> leftSeries,
                                                    Map<String, Object> rightSeries,
                                                    String seriesName,

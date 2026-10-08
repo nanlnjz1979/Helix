@@ -14,6 +14,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 
+/**
+ * 回测明细查询接口（成交与持仓）。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/trades}：游标分页查询成交，支持 symbol/side/date 过滤；
+ * {@code GET /api/v1/backtests/{runId}/positions}：查询指定日期（缺省为最新）的持仓快照。
+ * 均需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestDetailController {
@@ -33,6 +40,7 @@ public class BacktestDetailController {
         this.permissions = permissions;
     }
 
+    /** 分页查询成交明细；{@code cursor}/{@code pageSize} 为游标分页参数，其余为可选过滤条件。 */
     @GetMapping("/{runId}/trades")
     public BacktestTradePage listTrades(@PathVariable String runId,
                                         @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner,
@@ -46,6 +54,7 @@ public class BacktestDetailController {
         return trades.list(runId, ownerId, cursor, pageSize, symbol, side, date);
     }
 
+    /** 查询持仓快照；{@code date} 缺省时返回最新一日。 */
     @GetMapping("/{runId}/positions")
     public BacktestPositionSnapshot getPositions(@PathVariable String runId,
                                                  @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner,

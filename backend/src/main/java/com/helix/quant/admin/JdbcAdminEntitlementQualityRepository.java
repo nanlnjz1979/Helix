@@ -4,6 +4,14 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Repository;
 
+/**
+ * 授权质量总览的 JDBC 实现。
+ *
+ * <p>涉及表：{@code member_categories}（人员类别）、{@code user_member_categories}（类别分配）、
+ * {@code user_entitlement_overrides}（临时例外）、{@code users}。
+ * 生效判定统一为：{@code effective_at <= now} 且（{@code expires_at} 为空或 {@code > now}）；
+ * 数据访问异常统一转 {@link AdminEntitlementQualityUnavailableException}。
+ */
 @Repository
 public class JdbcAdminEntitlementQualityRepository implements AdminEntitlementQualityRepository {
     private final JdbcOperations jdbc;
@@ -12,6 +20,7 @@ public class JdbcAdminEntitlementQualityRepository implements AdminEntitlementQu
         this.jdbc = jdbc;
     }
 
+    /** 一次性加载全部授权质量聚合值；各计数语义见 {@link AdminEntitlementQualityRepository.Aggregates}。 */
     @Override
     public Aggregates load() {
         try {
@@ -40,6 +49,7 @@ public class JdbcAdminEntitlementQualityRepository implements AdminEntitlementQu
         }
     }
 
+    /** 单值计数查询；null 结果按 0 处理。 */
     private long count(String sql) {
         Number value = jdbc.queryForObject(sql, Number.class);
         return value == null ? 0L : value.longValue();

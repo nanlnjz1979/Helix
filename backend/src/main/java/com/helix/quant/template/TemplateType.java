@@ -1,5 +1,12 @@
 package com.helix.quant.template;
 
+/**
+ * 模板类型。
+ *
+ * <p>构造时校验 id/code/name/status 非空，作为领域不变量。</p>
+ *
+ * @param status 状态，{@code active} 可用、{@code disabled} 已停用
+ */
 public record TemplateType(
         String id,
         String code,

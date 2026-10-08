@@ -13,6 +13,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.io.IOException;
 
+/**
+ * 回测事件 SSE 流接口。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/events}（{@code text/event-stream}）：先补发快照，
+ * 再按 {@code Last-Event-ID} 增量补发历史事件后结束。当前实现为一次性回放而非长连接推送，
+ * 超时 30 秒。需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestEventStreamController {
@@ -34,6 +41,12 @@ public class BacktestEventStreamController {
         this(query, devUserHeaderEnabled, (userId, permission) -> { });
     }
 
+    /**
+     * 建立 SSE 流并回放事件。
+     *
+     * @param lastEventId 客户端已收到的最后序号，用于断点续传；缺省从头开始
+     * @return 一次性回放完毕的 {@link SseEmitter}
+     */
     @GetMapping(value = "/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable String runId,
                              @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner,

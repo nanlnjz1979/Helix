@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 授权质量总览 HTTP 接口；需权限 {@code ADMIN_ENTITLEMENT_QUALITY_READ}，未认证抛认证失败。 */
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminEntitlementQualityController {
@@ -19,6 +20,7 @@ public class AdminEntitlementQualityController {
         this.permissions = permissions;
     }
 
+    /** GET /api/v1/admin/entitlement-quality：返回授权质量快照。 */
     @GetMapping("/entitlement-quality")
     public AdminEntitlementQuality get(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {

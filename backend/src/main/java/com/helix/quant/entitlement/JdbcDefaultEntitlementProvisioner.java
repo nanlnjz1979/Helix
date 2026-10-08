@@ -1,14 +1,23 @@
 package com.helix.quant.entitlement;
 
+import com.helix.quant.system.Ids;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
+/**
+ * {@link DefaultEntitlementProvisioner} 的 JDBC 实现：为新用户开通默认权益。
+ *
+ * <p>幂等由数据库唯一约束保证：类别分配与积分账户均以 ON CONFLICT DO NOTHING 插入；
+ * 仅当账户为本次新建时才写入初始发放流水，避免重复发放积分。初始积分与默认类别见下方常量。</p>
+ */
 @Service
 public class JdbcDefaultEntitlementProvisioner implements DefaultEntitlementProvisioner {
+    // 新用户初始积分（4 位小数口径）
     private static final BigDecimal INITIAL_POINTS = new BigDecimal("300.0000");
+    // 默认人员类别编码
     private static final String DEFAULT_CATEGORY_CODE = "STRATEGY_USER";
 
     private final JdbcOperations jdbc;
@@ -20,6 +29,7 @@ public class JdbcDefaultEntitlementProvisioner implements DefaultEntitlementProv
     @Override
     @Transactional
     public void provision(String userId) {
+        // 幂等：重复调用时下面的 ON CONFLICT 均不生效，且不重复发放初始积分
         if (userId == null || userId.isBlank()) {
             throw new IllegalArgumentException("用户 ID 不能为空");
         }
@@ -44,7 +54,7 @@ public class JdbcDefaultEntitlementProvisioner implements DefaultEntitlementProv
                         "(id, user_id, currency_code, available_balance, held_balance, expired_balance) " +
                         "VALUES (?, ?, 'POINT', ?, 0, 0) " +
                         "ON CONFLICT (user_id) DO NOTHING",
-                "pts_" + userId, userId, INITIAL_POINTS);
+                Ids.generate("pts_"), userId, INITIAL_POINTS);
         if (accountInserted == 1) {
             jdbc.update(
                     "INSERT INTO points_ledger_entries " +
@@ -53,7 +63,7 @@ public class JdbcDefaultEntitlementProvisioner implements DefaultEntitlementProv
                             "SELECT ?, id, 'GRANT', ?, ?, ?, 0, 'SYSTEM', ?, ?, 'system', CURRENT_TIMESTAMP " +
                             "FROM points_accounts WHERE user_id = ? " +
                             "ON CONFLICT (account_id, idempotency_key) DO NOTHING",
-                    "ple_initial_" + userId, INITIAL_POINTS, INITIAL_POINTS,
+                    Ids.generate("ple_initial_"), INITIAL_POINTS, INITIAL_POINTS,
                     INITIAL_POINTS, "initial-strategy-user", "INITIAL_GRANT:" + userId, userId);
         }
     }

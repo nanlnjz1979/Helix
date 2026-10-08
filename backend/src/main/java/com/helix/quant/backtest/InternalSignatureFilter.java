@@ -12,6 +12,11 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
+/**
+ * 内部接口签名过滤器：仅拦截 {@code /internal/v1/**} 路径，校验 {@code X-Helix-Internal-Signature}
+ * （对原始 body 的 HMAC），不通过即返回 401。校验通过后用 {@link CachedBodyRequest} 缓存 body，
+ * 使下游 {@code @RequestBody} 仍能读取（Servlet 输入流默认只能读一次）。
+ */
 public class InternalSignatureFilter extends OncePerRequestFilter {
     private final InternalRequestSignatureVerifier verifier;
 

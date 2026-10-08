@@ -1,0 +1,150 @@
+.factor-research-page {
+  color: #24313d;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 8px 4px 32px;
+}
+
+.factor-strategy-code-preview {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow: auto;
+}
+
+.factor-page-header,
+.factor-report-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.factor-page-header { margin-bottom: 20px; }
+.factor-page-header h2 { margin: 0 0 4px !important; }
+.factor-action-error { margin: 12px 0; }
+
+.factor-library-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.8fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.factor-library-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 150px 130px;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.factor-editor,
+.factor-config { display: grid; gap: 14px; align-content: start; }
+.factor-editor { border-left: 1px solid #dbe3e8; padding-left: 20px; }
+.factor-editor label,
+.factor-config label { display: grid; gap: 6px; color: #43515e; font-size: 13px; }
+.factor-editor .ant-input,
+.factor-config input[type='date'] { width: 100%; }
+
+.factor-evaluation-layout {
+  display: grid;
+  grid-template-columns: minmax(270px, 330px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.factor-config {
+  border-right: 1px solid #dbe3e8;
+  padding: 0 20px 4px 0;
+}
+
+.factor-config > .ant-btn { justify-self: start; margin-top: 2px; }
+.factor-date-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.factor-date-grid input[type='date'] { min-height: 32px; padding: 4px 8px; border: 1px solid #d9d9d9; border-radius: 4px; color: #24313d; background: #fff; }
+.factor-date-grid input[type='date']:focus { outline: 2px solid #176b58; outline-offset: 1px; }
+.factor-results { min-width: 0; display: grid; gap: 12px; align-content: start; }
+.factor-result-report { display: grid; gap: 18px; margin-top: 16px; }
+.factor-report-quality { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dbe3e8; }
+.factor-report-section-heading h5 { margin: 0 !important; }
+.factor-quality-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; margin: 0; padding: 12px 14px; border: 1px solid #e6ebee; border-radius: 8px; background: #f8fafb; }
+.factor-quality-label { color: #43515e; font-size: 13px; font-weight: 600; }
+.factor-quality-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.factor-quality-value .ant-progress { width: 160px; margin: 0; }
+.factor-quality-value strong { color: #24313d; font-variant-numeric: tabular-nums; font-size: 15px; }
+.factor-warnings.ant-collapse { border: 0; background: transparent; }
+.factor-warnings .ant-collapse-item { border: 0; }
+.factor-warnings .ant-collapse-header { min-height: 36px; align-items: center !important; padding: 6px 10px !important; border: 1px solid #f0dfaa; border-radius: 4px !important; background: #fff9e8; }
+.factor-warnings .ant-collapse-content { border: 0; background: transparent; }
+.factor-warnings .ant-collapse-content-box { padding: 8px 10px !important; }
+.factor-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.factor-metric-grid .ant-statistic { min-width: 0; padding: 12px 14px; border-left: 2px solid #176b58; background: #f5f8f7; }
+.factor-metric-grid .ant-statistic-content { font-size: 22px; }
+.factor-metric-grid .ant-statistic-title { margin-bottom: 6px; }
+.factor-metric-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.factor-metric-help { color: #8c9aa5; cursor: help; font-size: 13px; }
+.factor-metric-help:hover { color: #176b58; }
+.factor-metric-tooltip .ant-tooltip-inner { max-width: 320px; line-height: 1.6; }
+.factor-quantile-baseline { display: flex; align-items: center; gap: 6px; margin: 12px 0 4px; font-size: 13px; }
+.factor-quantile-baseline strong { color: #24313d; font-variant-numeric: tabular-nums; }
+.factor-quantile-chart { margin: 6px 0 12px; }
+.factor-warnings-label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: #765400; }
+.factor-warning-count { font-variant-numeric: tabular-nums; color: #765400; }
+.factor-warning-list { margin: 0; padding: 0; display: grid; gap: 8px; list-style: none; font-size: 12px; }
+.factor-warning-list li { display: grid; grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); align-items: baseline; gap: 4px 10px; line-height: 1.55; }
+.factor-warning-list strong { color: #43515e; font-weight: 600; }
+.factor-warning-list span { color: #5f6e79; }
+.factor-quality-ok { display: flex; align-items: center; gap: 7px; min-height: 34px; color: #23734f; font-size: 13px; }
+.factor-phase-b { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 160px; }
+.factor-phase-b h4 { margin: 0 !important; }
+.factor-run-detail { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #dbe3e8; }
+.factor-portfolio-layout { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+.factor-portfolio-layout .factor-config { gap: 12px; }
+.factor-portfolio-layout .factor-config h5,
+.factor-portfolio-report h5 { margin: 0 0 8px !important; }
+.factor-portfolio-layout .factor-config .ant-alert { font-size: 12px; }
+.factor-results-empty { display: grid; place-items: center; align-content: center; min-height: 400px; padding: 24px 16px; text-align: center; }
+.factor-results-empty .ant-empty { margin: 0; }
+.factor-empty-copy { display: grid; gap: 4px; }
+.factor-empty-copy p { margin: 0; color: #43515e; font-size: 13px; }
+.factor-empty-hint { color: #8c9aa5 !important; font-size: 12px !important; }
+.factor-portfolio-benchmark { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; gap: 3px 12px; padding: 10px 0; border-top: 1px solid #e6ebee; border-bottom: 1px solid #e6ebee; }
+.factor-portfolio-benchmark .ant-typography:last-child { grid-column: 1 / -1; }
+.factor-portfolio-report { gap: 24px; }
+.factor-portfolio-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.factor-portfolio-metric-grid .ant-statistic { border-left: 0; border-top: 2px solid #176b58; background: #f5f8f7; }
+.factor-portfolio-counts { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0 12px; color: #5f6e79; font-size: 12px; }
+.factor-portfolio-warnings { display: grid; gap: 8px; }
+.factor-portfolio-report > section > .ant-table-wrapper { margin-top: 10px; }
+
+@media (max-width: 900px) {
+  .factor-library-layout,
+  .factor-evaluation-layout { grid-template-columns: minmax(0, 1fr); }
+  .factor-editor,
+  .factor-config { border: 0; border-bottom: 1px solid #dbe3e8; padding: 0 0 18px; }
+  .factor-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factor-portfolio-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factor-results-empty { min-height: 240px; }
+  .factor-quality-value .ant-progress { width: 110px; }
+  .factor-library-toolbar { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(130px, 0.5fr)); }
+}
+
+@media (max-width: 520px) {
+  .factor-page-header,
+  .factor-report-section-heading { align-items: flex-start; }
+  .factor-report-section-heading { flex-direction: column; gap: 3px; }
+  .factor-quality-grid { grid-template-columns: 1fr; gap: 3px 0; }
+  .factor-warning-list li { grid-template-columns: 1fr; gap: 1px; }
+  .factor-metric-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .factor-metric-grid .ant-statistic { padding: 10px; }
+  .factor-metric-grid .ant-statistic-content { font-size: 18px; }
+  .factor-portfolio-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .factor-library-toolbar { grid-template-columns: 1fr; }
+}
+.factor-strategy-code-preview textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow: auto;
+}

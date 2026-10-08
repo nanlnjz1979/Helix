@@ -10,6 +10,13 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
+/**
+ * 回测报告接口。
+ *
+ * <p>{@code POST /api/v1/backtests/{runId}/report}：生成/刷新 HTML 报告；
+ * {@code GET /api/v1/backtests/{runId}/report}：获取报告，尚未生成时返回 202 与 generating 占位。
+ * 均需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestReportController {
@@ -26,6 +33,7 @@ public class BacktestReportController {
         this.permissions = permissions;
     }
 
+    /** 生成（或刷新）回测报告，返回报告内容。 */
     @PostMapping("/{runId}/report")
     public ResponseEntity<BacktestReport> generate(@PathVariable String runId,
                                                    @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {
@@ -34,6 +42,7 @@ public class BacktestReportController {
         return ResponseEntity.ok(service.generate(runId, ownerId));
     }
 
+    /** 获取已有报告；尚未生成时返回 202 与 generating 占位。 */
     @GetMapping("/{runId}/report")
     public ResponseEntity<?> get(@PathVariable String runId,
                                  @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {

@@ -23,6 +23,14 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 
+/**
+ * 基于 JDK HttpClient 的 {@link SimulatorGatewayClient} 实现，仅在
+ * {@code helix.execution.gateway.enabled=true} 时装配。
+ *
+ * <p>请求头携带内部签名（{@code X-Helix-Internal-Signature}）、UTC 时间戳、payload SHA-256 与
+ * 幂等键，供 Gateway 校验来源、完整性与去重；HTTP 非 2xx 或 IO 异常统一转为
+ * {@link IllegalStateException}，由上层标记推进失败。</p>
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "helix.execution.gateway",
@@ -59,6 +67,11 @@ public class HttpSimulatorGatewayClient implements SimulatorGatewayClient {
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
     }
 
+    /**
+     * 组装并同步提交单日执行请求。
+     *
+     * <p>非 2xx 响应、序列化失败、IO/中断均转为 {@link IllegalStateException}（中断时恢复中断标志）。</p>
+     */
     @Override
     public ExecutionGatewaySubmission submitSimDay(String advanceId, Map<String, Object> simDaySpec,
                                                    String idempotencyKey) {
@@ -93,6 +106,7 @@ public class HttpSimulatorGatewayClient implements SimulatorGatewayClient {
         }
     }
 
+    /** 从响应体解析出任务关联信息；缺失有效字段时抛 {@link IllegalStateException}。 */
     private ExecutionGatewaySubmission parseSubmission(String responseBody) {
         try {
             var response = objectMapper.readTree(responseBody);
@@ -105,6 +119,7 @@ public class HttpSimulatorGatewayClient implements SimulatorGatewayClient {
         }
     }
 
+    // 校验 advanceId 仅含安全字符，避免路径注入后拼接到 baseUri
     private URI advanceUri(String advanceId) {
         if (advanceId == null || !advanceId.matches("[A-Za-z0-9_-]{1,128}")) {
             throw new IllegalArgumentException("Gateway advanceId 格式无效");
@@ -112,6 +127,7 @@ public class HttpSimulatorGatewayClient implements SimulatorGatewayClient {
         return baseUri.resolve("v1/simulator/advances/" + advanceId);
     }
 
+    // 统一补齐结尾斜杠，保证 resolve 相对路径时不会丢掉 baseUrl 的最后一段
     private static String normalizeBaseUrl(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) throw new IllegalArgumentException("Gateway 地址不能为空");
         return baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";

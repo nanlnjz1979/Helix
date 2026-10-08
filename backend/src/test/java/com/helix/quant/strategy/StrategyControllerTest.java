@@ -21,6 +21,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -130,6 +131,17 @@ class StrategyControllerTest {
                 .andExpect(jsonPath("$.versionNo").value(2));
 
         verify(service).update(eq("usr_1"), eq("st_1"), any(UpdateStrategyRequest.class));
+    }
+
+    @Test
+    void deletesStrategyForAuthenticatedOwnerAndReturnsNoContent() throws Exception {
+        mockMvc.perform(delete("/api/v1/strategies/st_1")
+                        .principal(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                                new AuthPrincipal("usr_1", "ses_1"), null, List.of())))
+                .andExpect(status().isNoContent());
+
+        verify(permissions).requirePermission("usr_1", "STRATEGY_WRITE");
+        verify(service).delete("usr_1", "st_1");
     }
 
     @Test

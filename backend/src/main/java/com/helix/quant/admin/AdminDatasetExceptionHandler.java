@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 数据集接口的异常到 HTTP 响应映射。
+ * 认证失败→401，校验失败→422，状态冲突→409，未找到→404；响应体统一携带随机 requestId。
+ */
 @RestControllerAdvice
 public class AdminDatasetExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

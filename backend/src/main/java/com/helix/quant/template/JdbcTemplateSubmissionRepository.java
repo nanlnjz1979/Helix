@@ -15,8 +15,14 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * 模板提交仓储的 JDBC 实现（PostgreSQL）。
+ *
+ * <p>草稿/版本创建为事务；提交审核时以 {@code FOR UPDATE} 锁定版本行，
+ * 仅允许 {@code draft} 版本转入 {@code reviewing}，并写入一条审核提交记录（含发布费扣留账本键）。</p>
+ */
 @Repository
 public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepository {
     private final JdbcOperations jdbc;
@@ -27,6 +33,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         this.objectMapper = objectMapper;
     }
 
+    /** 取版本号最大的 {@code published} 政策；无已发布政策时抛校验异常。 */
     @Override
     public TemplatePolicy currentPolicy() {
         return jdbc.query("SELECT version_no, publish_fee_points, clone_price_min, clone_price_max, "
@@ -39,18 +46,20 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                 .stream().findFirst().orElseThrow(() -> new TemplateValidationException("模板发布政策尚未配置"));
     }
 
+    /** 判断给定类型 ID 是否为启用中的类型。 */
     @Override
     public boolean activeTypeExists(String typeId) {
         return !jdbc.query("SELECT id FROM template_types WHERE id = ? AND status = 'active'",
                 (rs, rowNum) -> rs.getString("id"), typeId).isEmpty();
     }
 
+    /** 创建模板及其 1 号草稿版本；模板行与版本行在同一事务内写入。 */
     @Override
     @Transactional
     public TemplateSubmissionResponse createDraft(String ownerId, TemplateSubmissionRequest request,
                                                    TemplatePolicy policy) {
-        String templateId = "tpl_" + UUID.randomUUID().toString().replace("-", "");
-        String versionId = "tplv_" + UUID.randomUUID().toString().replace("-", "");
+        String templateId = Ids.generate("tpl_");
+        String versionId = Ids.generate("tplv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("INSERT INTO templates (id, name, category, author_id, created_at) VALUES (?, ?, ?, ?, ?)",
                 templateId, request.name(), request.typeId(), ownerId, now);
@@ -58,6 +67,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         return toResponse(templateId, versionId, 1, "draft", request, BigDecimal.ZERO, null, now);
     }
 
+    /** 追加新草稿版本：校验模板归属后按 {@code MAX(version_no)+1} 生成版本号，并同步模板名称。 */
     @Override
     @Transactional
     public TemplateSubmissionResponse createVersion(String ownerId, String templateId,
@@ -68,13 +78,14 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         Integer nextVersion = jdbc.queryForObject("SELECT COALESCE(MAX(version_no), 0) + 1 FROM template_versions WHERE template_id = ?",
                 Integer.class, templateId);
         if (nextVersion == null) throw new TemplateValidationException("模板版本号计算失败");
-        String versionId = "tplv_" + UUID.randomUUID().toString().replace("-", "");
+        String versionId = Ids.generate("tplv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("UPDATE templates SET name = ? WHERE id = ? AND author_id = ?", request.name(), templateId, ownerId);
         insertVersion(templateId, versionId, nextVersion, request, policy, now);
         return toResponse(templateId, versionId, nextVersion, "draft", request, BigDecimal.ZERO, null, now);
     }
 
+    /** 提交审核：行锁读取版本快照后，由 {@link ExistingVersion#toSubmissionResponse} 完成状态流转。 */
     @Override
     public TemplateSubmissionResponse submitReview(String ownerId, String templateId, String versionId,
                                                     TemplatePolicy policy) {
@@ -88,6 +99,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                 .toSubmissionResponse(templateId, versionId, policy, jdbc, objectMapper);
     }
 
+    /** 列出当前用户提交的模板及版本，按模板创建时间、版本号倒序。 */
     @Override
     public List<TemplateSubmissionResponse> findMine(String ownerId) {
         return jdbc.query("SELECT t.id template_id, t.name, v.id template_version_id, v.version_no, "
@@ -101,6 +113,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                         rs.getString("rejection_reason"), rs.getObject("created_at", OffsetDateTime.class)), ownerId);
     }
 
+    /** 列出某模板的审核流水，按提交时间倒序。 */
     @Override
     public List<TemplateSubmission> findReviews(String ownerId, String templateId) {
         return jdbc.query("SELECT r.id, r.template_version_id, r.status, r.qwesdk_report_summary, "
@@ -116,6 +129,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                 ownerId, templateId);
     }
 
+    /** 写入一条 {@code draft} 版本行，并绑定生成时的政策版本号。 */
     private void insertVersion(String templateId, String versionId, int versionNo,
                                TemplateSubmissionRequest request, TemplatePolicy policy, OffsetDateTime now) {
         jdbc.update("INSERT INTO template_versions "
@@ -127,6 +141,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                 json(request.tags()), request.description(), request.clonePricePoints(), policy.versionNo(), now);
     }
 
+    /** 组装创建/版本操作的返回体。 */
     private TemplateSubmissionResponse toResponse(String templateId, String versionId, int versionNo, String status,
                                                    TemplateSubmissionRequest request, BigDecimal publishFee,
                                                    String rejectionReason, OffsetDateTime createdAt) {
@@ -134,6 +149,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                 request.clonePricePoints(), request.tags(), rejectionReason, createdAt);
     }
 
+    /** 解析 jsonb 标签列表；空值或损坏时返回空列表（容错）。 */
     private static List<String> readTags(ObjectMapper objectMapper, String value) {
         try {
             if (value == null || value.isBlank()) return List.of();
@@ -143,6 +159,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         }
     }
 
+    /** 把对象序列化为 jsonb 文本；序列化失败视为参数不合法。 */
     private String json(Object value) {
         try {
             return objectMapper.writeValueAsString(value == null ? Map.of() : value);
@@ -151,6 +168,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         }
     }
 
+    /** 计算源码的 SHA-256，返回带 {@code sha256:} 前缀的十六进制字符串。 */
     private String sha256(String code) {
         try {
             byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -161,8 +179,14 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         }
     }
 
+    /** 提交审核时读取的版本快照（行锁内），用于状态校验与状态流转。 */
     private record ExistingVersion(int versionNo, String name, String clonePrice, String tags, OffsetDateTime createdAt,
                                    String status, String rejectionReason) {
+        /**
+         * 把 {@code draft} 版本推进到 {@code reviewing}：更新版本状态与政策绑定，
+         * 并写入一条审核提交记录（{@code publish_fee_ledger_key} 形如 {@code TEMPLATE_PUBLISH_HOLD:<versionId>}，
+         * 与上层扣留发布费的账本键对应）。非 {@code draft} 状态直接拒绝。
+         */
         TemplateSubmissionResponse toSubmissionResponse(String templateId, String versionId, TemplatePolicy policy,
                                                         JdbcOperations jdbc, ObjectMapper objectMapper) {
             if (!"draft".equals(status)) {
@@ -176,7 +200,7 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
             jdbc.update("INSERT INTO template_review_submissions "
                             + "(id, template_version_id, submitter_id, status, publish_fee_ledger_key, submitted_at) "
                             + "SELECT ?, ?, t.author_id, 'reviewing', ?, ? FROM templates t WHERE t.id = ?",
-                    "review_" + UUID.randomUUID().toString().replace("-", ""), versionId,
+                    Ids.generate("review_"), versionId,
                     "TEMPLATE_PUBLISH_HOLD:" + versionId, now, templateId);
             return new TemplateSubmissionResponse(templateId, versionId, name, versionNo, "reviewing",
                     policy.publishFeePoints(), new BigDecimal(clonePrice), readTags(objectMapper, tags), null, createdAt);

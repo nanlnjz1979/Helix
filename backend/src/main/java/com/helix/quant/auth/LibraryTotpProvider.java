@@ -11,6 +11,11 @@ import dev.samstevens.totp.time.TimeProvider;
 
 import java.time.Instant;
 
+/**
+ * 基于 dev.samstevens.totp 库的 TOTP 实现。
+ * 参数固定为 SHA1 / 6 位数字 / 30 秒步长（与主流验证器 App 兼容）；
+ * 校验时用传入的 now 构造固定时间提供器，使校验与统一时钟一致、便于测试。
+ */
 public final class LibraryTotpProvider implements TotpProvider {
     private final SecretGenerator secrets = new DefaultSecretGenerator();
     private final CodeGenerator codes = new DefaultCodeGenerator();

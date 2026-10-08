@@ -15,6 +15,7 @@ import BacktestResultSummary from './pages/BacktestResultSummary.tsx';
 import BacktestRunDetail from './pages/BacktestRunDetail';
 import BacktestRunList from './pages/BacktestRunList';
 import BacktestComparison from './pages/BacktestComparison';
+import FactorResearch from './pages/FactorResearch';
 import Trading from './pages/Trading';
 import Profile from './pages/Profile';
 import SecurityCenter from './pages/SecurityCenter';
@@ -415,7 +416,7 @@ function App() {
         <Route path="/factors" element={
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
-              <DevelopmentInProgress featureName="因子研究" />
+              <FactorResearch />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

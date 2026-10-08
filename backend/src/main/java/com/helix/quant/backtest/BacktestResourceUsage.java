@@ -4,6 +4,11 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Map;
 
+/**
+ * 回测资源用量。
+ *
+ * <p>记录 CPU 秒数、峰值内存（字节）、耗时（毫秒）、产物字节数及 SDK/镜像版本，供计量与展示。</p>
+ */
 public record BacktestResourceUsage(
         String runId,
         String ownerId,
@@ -15,6 +20,10 @@ public record BacktestResourceUsage(
         String workerImageDigest,
         OffsetDateTime recordedAt) {
 
+    /**
+     * 从回调 payload 兼容提取资源用量：优先 {@code resourceUsage}，其次 {@code runtime}，
+     * 最后顶层字段。非负校验，非法或缺失置 null；payload 为 null 时返回 null。
+     */
     public static BacktestResourceUsage fromPayload(String ownerId, String runId, Map<String, Object> payload) {
         if (payload == null) return null;
         Object nested = payload.get("resourceUsage");
@@ -27,6 +36,7 @@ public record BacktestResourceUsage(
                 text(values.get("sdkVersion")), text(values.get("workerImageDigest")), OffsetDateTime.now());
     }
 
+    /** 是否至少有一个有效字段（用于决定是否落库）。 */
     public boolean hasValues() {
         return cpuSeconds != null || peakMemoryBytes != null || durationMs != null || outputBytes != null
                 || sdkVersion != null || workerImageDigest != null;

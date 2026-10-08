@@ -6,6 +6,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Map;
 
+/**
+ * 回测报告 HTML 渲染（包内工具，不可实例化）。
+ *
+ * <p>把结果 summary 中的指标渲染成一份自包含的中文报告（内联样式，无外部依赖）。
+ * 输出对文本做 HTML 转义防注入；时间按 Asia/Shanghai 展示。某指标缺失时对应行不输出，
+ * 整节无有效行则整节省略。</p>
+ */
 final class BacktestReportHtml {
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -13,6 +20,7 @@ final class BacktestReportHtml {
     private BacktestReportHtml() {
     }
 
+    /** 渲染报告 HTML；{@code summary} 为 null 时按空指标处理。 */
     static String render(String runId, Map<String, Object> summary, OffsetDateTime generatedAt) {
         Map<String, Object> metrics = summary == null ? Map.of() : summary;
         StringBuilder html = new StringBuilder();

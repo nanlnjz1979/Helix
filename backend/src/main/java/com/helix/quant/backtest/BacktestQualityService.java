@@ -8,6 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * 回测数据质量服务。
+ *
+ * <p>把结果的 warnings 归集为分级告警并汇总质量状态；结果不存在时返回空，结果非成功态时
+ * 返回 unavailable。告警级别归一化见 {@link #severity}。</p>
+ */
 @Service
 public class BacktestQualityService {
     private final BacktestRunRepository runs;
@@ -18,6 +24,13 @@ public class BacktestQualityService {
         this.results = results;
     }
 
+    /**
+     * 查询指定回测的质量报告。
+     *
+     * @return 结果未落库时返回 {@link Optional#empty()}
+     * @throws BacktestValidationException 认证主体缺失
+     * @throws BacktestNotFoundException 回测不存在或不属于该主体
+     */
     @Transactional(readOnly = true)
     public Optional<BacktestQualityReport> getForOwner(String runId, String ownerId) {
         if (ownerId == null || ownerId.isBlank()) throw new BacktestValidationException("认证主体缺失");
@@ -53,6 +66,7 @@ public class BacktestQualityService {
         return List.copyOf(alerts);
     }
 
+    /** 归一化告警级别：critical/error/blocked/blocking 归为 blocking，info/notice 归为 info，其余为 warning。 */
     private String severity(Object raw) {
         String value = raw == null ? "warning" : raw.toString().trim().toLowerCase(java.util.Locale.ROOT);
         return switch (value) {

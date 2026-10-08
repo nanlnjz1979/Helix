@@ -13,6 +13,10 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.util.UUID;
 
+/**
+ * 未认证访问受保护接口时的统一入口：返回 401 与标准错误体。
+ * 错误体携带随机 requestId 便于日志关联排查；文案固定，不泄露具体失败原因。
+ */
 @Component
 public class ApiAuthenticationEntryPoint implements AuthenticationEntryPoint {
     private final ObjectMapper objectMapper;

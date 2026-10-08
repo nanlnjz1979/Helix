@@ -16,6 +16,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * {@link BacktestLogRepository} 的 JDBC 实现：从 {@code backtest_events} 中筛出日志类事件
+ * （{@code event_type in ('log','error')}），按 sequence_no 游标分页。level 归一化到
+ * trace/debug/info/warning/error（warn→warning，非法值回落 info）。
+ */
 @Repository
 public class JdbcBacktestLogRepository implements BacktestLogRepository {
     private static final Set<String> LOG_LEVELS = Set.of("trace", "debug", "info", "warning", "warn", "error");

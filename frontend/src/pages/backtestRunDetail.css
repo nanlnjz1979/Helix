@@ -1,0 +1,45 @@
+.backtest-log-entry {
+  display: grid;
+  grid-template-columns: 56px minmax(164px, 190px) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+  width: 100%;
+}
+
+.backtest-log-level {
+  justify-self: start;
+  margin-inline-end: 0;
+}
+
+.backtest-log-stage {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backtest-log-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.backtest-log-time {
+  white-space: nowrap;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .backtest-log-entry {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+
+  .backtest-log-message {
+    grid-column: 1 / -1;
+  }
+
+  .backtest-log-time {
+    grid-column: 2;
+    text-align: left;
+  }
+}

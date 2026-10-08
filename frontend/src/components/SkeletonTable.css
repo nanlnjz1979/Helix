@@ -1,0 +1,21 @@
+.skeleton-table { width: 100%; }
+.skeleton-table table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.skeleton-table th,
+.skeleton-table td { box-sizing: border-box; }
+
+.skeleton-table-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(127, 127, 127, 0.18), transparent);
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  100% { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-table-bar::after { animation: none; }
+}

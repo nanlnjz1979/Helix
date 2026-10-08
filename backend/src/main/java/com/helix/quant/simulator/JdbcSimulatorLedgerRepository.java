@@ -10,6 +10,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * {@link SimulatorLedgerRepository} 的 JDBC 实现（PostgreSQL）。
+ *
+ * <p>写入使用 {@code ON CONFLICT ... DO NOTHING / DO UPDATE} 保证幂等，配合 Gateway 回调的重复投递；
+ * 金额以 {@link BigDecimal} 往返，JSON 列以 jsonb 存储。</p>
+ */
 @Repository
 public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository {
     private final JdbcOperations jdbc;
@@ -69,6 +75,7 @@ public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository 
                 """, sessionId, tradeDate, cash, positionValue, totalValue, dailyReturn);
     }
 
+    // 风险事件 id 由 advanceId + 序号确定性拼接，重复回调经 ON CONFLICT DO NOTHING 天然去重
     @Override
     public void insertRiskEvents(String sessionId, String advanceId, List<Map<String, Object>> warnings) {
         int index = 0;
@@ -143,6 +150,7 @@ public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository 
                 .stream().findFirst();
     }
 
+    // raw_json 仅用于落库归档，查询时不反序列化，统一回填空 Map
     private org.springframework.jdbc.core.RowMapper<SimulatorTradeWrite> tradeMapper() {
         return (rs, rowNum) -> new SimulatorTradeWrite(
                 rs.getString("id"),

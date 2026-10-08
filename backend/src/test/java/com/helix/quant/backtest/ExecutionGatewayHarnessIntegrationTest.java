@@ -152,6 +152,7 @@ class ExecutionGatewayHarnessIntegrationTest {
                 "strategyCodeHash", "sha256:" + sha256(code),
                 "strategyEntryPoint", "qwesdk_callback_v1",
                 "parameters", Map.of("shortWindow", 5),
+                "symbols", List.of("000001.SZ"),
                 "dataset", Map.of("id", "sample", "version", "1", "manifestHash", "sha256:dataset",
                         "adjustmentMode", "qfq", "frequency", "daily",
                         "sourceRef", "dataset://sample/1")),

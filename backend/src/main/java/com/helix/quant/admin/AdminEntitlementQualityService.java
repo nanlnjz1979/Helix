@@ -8,6 +8,12 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 授权质量总览服务：将聚合值映射为展示模型，并按阈值派生问题。
+ *
+ * <p>问题规则：active 类别缺策略/用户无有效类别 → critical；存在已停用类别、例外即将到期、分配已过期 → warning。
+ * 两个构造重载用于生产装配与测试（可注入固定 {@link Clock}）。
+ */
 @Service
 public class AdminEntitlementQualityService {
     private final AdminEntitlementQualityRepository repository;
@@ -23,10 +29,12 @@ public class AdminEntitlementQualityService {
         this.clock = clock;
     }
 
+    /** 以当前时钟时间生成授权质量快照。 */
     public AdminEntitlementQuality get() {
         return get(OffsetDateTime.now(clock));
     }
 
+    /** 以指定基准时间生成快照（包级可见，供测试固定时间）。 */
     AdminEntitlementQuality get(OffsetDateTime now) {
         AdminEntitlementQualityRepository.Aggregates a = repository.load();
         List<AdminEntitlementQuality.Issue> issues = new ArrayList<>();

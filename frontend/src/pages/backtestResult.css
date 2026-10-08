@@ -29,7 +29,9 @@
 .result-analysis-layout.no-charts{grid-template-columns:minmax(0,1fr)}
 .result-chart-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 .result-stage,.result-sheet{background:#fff;border:1px solid #D5DCE6}
-.result-stage{padding:8px 12px 12px}
+.result-stage{display:flex;flex:1;min-height:340px;padding:8px 12px 12px}
+.result-stage>div{display:flex;flex:1;min-width:0}
+.result-stage>div>div{flex:1;min-width:0}
 .result-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0;padding:0}
 .result-figure{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#fff;border:1px solid #D5DCE6;padding:16px 12px}
 .result-figure-value{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;color:#1A2332}
@@ -41,14 +43,17 @@
 .result-tip{display:block;max-width:min(340px,calc(100vw - 32px));line-height:1.55;text-align:left}
 .result-sheet{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:4px 12px 16px}
 .result-sheet .ant-tabs{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
-.result-sheet .ant-tabs-content-holder{display:flex;flex:1;min-height:0;overflow-y:auto}
-.result-sheet .ant-tabs-content{flex:1}
-.result-sheet .ant-tabs-tabpane-active{height:100%;min-height:0}
-.result-tab-content{height:100%;min-height:0}
-.result-tab-content>.ant-space-item:last-child{display:flex;flex:1;flex-direction:column;min-height:0}
-.result-tab-content .ant-table-wrapper{display:flex;flex:1;flex-direction:column;min-height:0;max-width:100%}
-.result-tab-content .ant-spin-nested-loading,.result-tab-content .ant-spin-container,.result-tab-content .ant-table,.result-tab-content .ant-table-container{display:flex;flex:1;flex-direction:column;min-height:0}
-.result-tab-content .ant-table-content{flex:1;min-height:0;overflow-y:auto}
+.result-sheet .ant-tabs-content-holder,.result-sheet .ant-tabs-content{display:flex;flex:1;min-height:0}
+/* flex:1 1 auto 让 tabpane 撑满 .ant-tabs-content（否则只按内容宽度排布，
+   表格 min-width:100% 会相对过窄的容器计算，最后一列右侧留空） */
+.result-sheet .ant-tabs-tabpane{flex:1 1 auto;min-width:0}
+.result-sheet .ant-tabs-tabpane-active{display:flex;flex:1 1 auto;flex-direction:column;height:100%;min-width:0;min-height:0}
+.result-tab-content{display:flex;flex:1;flex-direction:column;gap:8px;width:100%;min-height:0}
+.result-ledger-scroll{flex:1;min-height:120px;overflow:auto}
+.result-pagination{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;border-top:1px solid #D5DCE6;color:#5C6B7A;font-size:12px}
+.result-pagination-actions{display:flex;align-items:center;gap:4px}
+.result-pagination-actions .ant-btn{width:28px;height:28px;padding:0}
+.result-pagination-current{min-width:54px;text-align:center;font-variant-numeric:tabular-nums;color:#1A2332}
 .result-fold{background:#fff;border:1px solid #D5DCE6}
 .result-fold summary{cursor:pointer;padding:14px 16px;font-size:14px;color:#1A2332}
 .result-fold summary:focus-visible{outline:2px solid #1A2332;outline-offset:-2px}

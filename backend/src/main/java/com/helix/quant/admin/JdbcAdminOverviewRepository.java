@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+/** 运营总览聚合的 JDBC 实现；任一查询失败（DataAccessException）统一转 {@link AdminOverviewUnavailableException}。 */
 @Repository
 public class JdbcAdminOverviewRepository implements AdminOverviewRepository {
     private final JdbcOperations jdbc;
@@ -19,6 +20,11 @@ public class JdbcAdminOverviewRepository implements AdminOverviewRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * 加载全部聚合指标。口径要点：
+     * 近 24h 指标以入参 {@code now} 为基准（不依赖数据库时钟）；未对账运行=终态且已计价（quoted_points>0）
+     * 但在 points_settlements 无对应记录；告警结果=成功但 warnings_json 非空对象。
+     */
     @Override
     public Aggregates load(OffsetDateTime now) {
         try {
@@ -46,6 +52,7 @@ public class JdbcAdminOverviewRepository implements AdminOverviewRepository {
         }
     }
 
+    /** 单值计数查询；无参用 queryForObject(sql)，有参用变参重载；null 结果按 0 处理。 */
     private long count(String sql, OffsetDateTime... args) {
         Number value = args.length == 0
                 ? jdbc.queryForObject(sql, Number.class)
@@ -53,6 +60,7 @@ public class JdbcAdminOverviewRepository implements AdminOverviewRepository {
         return value == null ? 0L : value.longValue();
     }
 
+    /** 按状态分组计数，保持 SQL 的 ORDER BY status 顺序（LinkedHashMap）。 */
     private Map<String, Long> statusCounts() {
         List<Map.Entry<String, Long>> rows = jdbc.query(
                 "SELECT status, COUNT(*) AS count FROM backtest_runs GROUP BY status ORDER BY status",

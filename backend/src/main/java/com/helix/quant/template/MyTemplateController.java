@@ -10,6 +10,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * 当前用户的模板提交接口（{@code /api/v1/my/templates}），全部操作需 {@code TEMPLATE_WRITE} 权限。
+ * 覆盖草稿创建、版本创建、提交审核与查看自己的审核流水。
+ */
 @RestController
 @RequestMapping("/api/v1/my/templates")
 public class MyTemplateController {
@@ -21,6 +25,7 @@ public class MyTemplateController {
         this.permissions = permissions;
     }
 
+    /** 列出当前用户提交的模板及版本。 */
     @GetMapping
     public List<TemplateSubmissionResponse> mine(Authentication authentication) {
         AuthPrincipal principal = principal(authentication);
@@ -28,6 +33,7 @@ public class MyTemplateController {
         return service.mine(principal.userId());
     }
 
+    /** 创建模板草稿，返回 201。 */
     @PostMapping
     public ResponseEntity<TemplateSubmissionResponse> create(Authentication authentication,
                                                               @RequestBody TemplateSubmissionRequest request) {
@@ -37,6 +43,7 @@ public class MyTemplateController {
                 .body(service.createDraft(principal.userId(), request));
     }
 
+    /** 为已有模板追加一个新版本，返回 201。 */
     @PostMapping("/{templateId}/versions")
     public ResponseEntity<TemplateSubmissionResponse> createVersion(Authentication authentication,
                                                                       @PathVariable String templateId,
@@ -47,6 +54,7 @@ public class MyTemplateController {
                 .body(service.createVersion(principal.userId(), templateId, request));
     }
 
+    /** 把指定草稿版本提交审核。 */
     @PostMapping("/{templateId}/versions/{versionId}/submit-review")
     public TemplateSubmissionResponse submitReview(Authentication authentication,
                                                     @PathVariable String templateId,
@@ -56,6 +64,7 @@ public class MyTemplateController {
         return service.submitReview(principal.userId(), templateId, versionId);
     }
 
+    /** 查看某模板的审核流水。 */
     @GetMapping("/{templateId}/reviews")
     public List<TemplateSubmission> reviews(Authentication authentication, @PathVariable String templateId) {
         AuthPrincipal principal = principal(authentication);
@@ -63,6 +72,7 @@ public class MyTemplateController {
         return service.reviews(principal.userId(), templateId);
     }
 
+    /** 从认证上下文取出登录主体，未登录则抛认证失败异常。 */
     private AuthPrincipal principal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal value)) {
             throw new AuthenticationFailureException("请先登录后继续");

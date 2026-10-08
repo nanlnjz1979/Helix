@@ -10,6 +10,13 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 
+/**
+ * 一次性管理员初始化与恢复服务。
+ * bootstrap：在 guard 未置位且不存在受保护管理员时创建首个 ADMIN 用户，并在同一事务内置位 guard（FOR UPDATE 防并发重复初始化）。
+ * reset：以 reset nonce 幂等恢复受保护管理员口令（nonce 与上次相同则视为已执行，返回 "already-reset"），
+ * 恢复后撤销其全部会话、作废旧改密挑战并要求下次登录改密。
+ * 口令强度要求 16-128 位且不得包含常见词、项目名或邮箱信息。
+ */
 @Service
 public class AdminBootstrapService {
     private static final String GUARD_SQL =

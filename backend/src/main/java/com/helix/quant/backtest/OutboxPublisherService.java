@@ -5,6 +5,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 
+/**
+ * Outbox 投递服务：定时（{@code helix.execution.outbox-poll-ms}，默认 1s）抢占待投递事件并交给
+ * {@link ExecutionGatewayClient}。
+ *
+ * <p>分支处理：BACKTEST_CANCEL_REQUESTED 事件走取消；运行已处于 cancelling/cancelled 的提交事件
+ * 直接按取消收敛；其余提交事件投递网关并推进到 queued。失败按 attempts 退避重试
+ * （delay=min(300, 30*attempts) 秒），超过 maxAttempts 且未获网关受理则判定提交失败并清理。
+ * 整个批次在一个事务内执行；提交日志/阶段写入失败不影响主流程。
+ */
 @Service
 public class OutboxPublisherService {
     private final OutboxEventRepository repository;
@@ -50,6 +59,12 @@ public class OutboxPublisherService {
         publishBatch(50);
     }
 
+    /**
+     * 处理一批待投递事件。
+     *
+     * @param limit 单批最多抢占的事件数
+     * @return 本批成功投递（含按取消收敛）的事件数
+     */
     @Transactional
     public int publishBatch(int limit) {
         int published = 0;

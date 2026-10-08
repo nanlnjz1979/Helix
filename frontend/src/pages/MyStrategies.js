@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Pagination, Select, Space } from 'antd';
-import { PlusOutlined, CopyOutlined, TableOutlined, ReloadOutlined } from '@ant-design/icons';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Pagination, Popconfirm, Select, Space } from 'antd';
+import { PlusOutlined, CopyOutlined, TableOutlined, ReloadOutlined, DeleteOutlined } from '@ant-design/icons';
 import { typedStrategyClient } from '../services/typedHelixApi';
 import { useNavigate } from 'react-router-dom';
 import './myStrategies.css';
 
 const PAGE_SIZE = 9;
+const CARD_EXIT_DURATION_MS = 200;
 
 const statusLabels = {
   draft: '草稿',
@@ -86,9 +87,13 @@ const MyStrategies = () => {
   const [strategies, setStrategies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [deleteError, setDeleteError] = useState(null);
+  const [deletingStrategyId, setDeletingStrategyId] = useState(null);
+  const [exitingStrategyIds, setExitingStrategyIds] = useState(() => new Set());
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('updatedAt');
   const [page, setPage] = useState(1);
+  const removalTimers = useRef(new Map());
   const navigate = useNavigate();
 
   const loadStrategies = useCallback(async () => {
@@ -108,6 +113,10 @@ const MyStrategies = () => {
   useEffect(() => {
     loadStrategies();
   }, [loadStrategies]);
+
+  useEffect(() => () => {
+    removalTimers.current.forEach((timer) => window.clearTimeout(timer));
+  }, []);
 
   const filteredStrategies = useMemo(() => {
     const scoped = statusFilter === 'all'
@@ -134,6 +143,33 @@ const MyStrategies = () => {
     navigate('/backtest', { state: { strategyId } });
   };
 
+  const handleDeleteStrategy = async (strategy) => {
+    setDeleteError(null);
+    setDeletingStrategyId(strategy.id);
+    try {
+      await typedStrategyClient.delete(strategy.id);
+      setExitingStrategyIds((current) => new Set(current).add(strategy.id));
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      await new Promise((resolve) => {
+        const timer = window.setTimeout(() => {
+          removalTimers.current.delete(strategy.id);
+          setStrategies((current) => current.filter((item) => item.id !== strategy.id));
+          setExitingStrategyIds((current) => {
+            const next = new Set(current);
+            next.delete(strategy.id);
+            return next;
+          });
+          resolve();
+        }, reducedMotion ? 0 : CARD_EXIT_DURATION_MS);
+        removalTimers.current.set(strategy.id, timer);
+      });
+    } catch (requestError) {
+      setDeleteError(requestError instanceof Error ? requestError.message : '暂时无法删除策略');
+    } finally {
+      setDeletingStrategyId(null);
+    }
+  };
+
   return (
     <div className="ms-page">
       <div className="ms-toolbar">
@@ -153,6 +189,19 @@ const MyStrategies = () => {
           </Button>
         </div>
       </div>
+
+      {deleteError && (
+        <div className="ms-alert">
+          <Alert
+            type="error"
+            showIcon
+            closable
+            message="策略删除失败"
+            description={deleteError}
+            onClose={() => setDeleteError(null)}
+          />
+        </div>
+      )}
 
       {error ? (
         <div className="ms-alert">
@@ -224,7 +273,10 @@ const MyStrategies = () => {
             <>
               <div className="ms-grid">
                 {pageItems.map((strategy) => (
-                  <article className="ms-card" key={strategy.id}>
+                  <article
+                    className={`ms-card${exitingStrategyIds.has(strategy.id) ? ' ms-card--exiting' : ''}`}
+                    key={strategy.id}
+                  >
                     <div
                       className="ms-card-body"
                       role="link"
@@ -285,6 +337,24 @@ const MyStrategies = () => {
                       <Button type="default" onClick={() => navigate(`/my-templates/new?strategyId=${encodeURIComponent(strategy.id)}`)}>
                         发布为模板
                       </Button>
+                      <Popconfirm
+                        title="删除策略？"
+                        description="历史回测结果会保留，但删除后不能继续新建回测或重试。"
+                        okText="确认删除"
+                        cancelText="取消"
+                        okButtonProps={{ danger: true, loading: deletingStrategyId === strategy.id }}
+                        onConfirm={() => handleDeleteStrategy(strategy)}
+                      >
+                        <Button
+                          type="default"
+                          danger
+                          icon={<DeleteOutlined />}
+                          className="ms-delete-button"
+                          aria-label={`删除策略 ${strategy.name}`}
+                          title="删除策略"
+                          loading={deletingStrategyId === strategy.id}
+                        />
+                      </Popconfirm>
                     </div>
                   </article>
                 ))}

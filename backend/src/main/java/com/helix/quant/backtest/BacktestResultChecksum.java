@@ -16,9 +16,17 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.Comparator;
 
+/**
+ * 回测结果校验和（包内工具，不可实例化）。
+ *
+ * <p>按固定字段顺序构造规范 Map 后计算 SHA-256，并与 Python 侧对齐：时间用 {@code Instant}
+ * 的 ISO-8601（0/3/6/9 位小数）；对象按键排序；整数转字符串；浮点归一化（含把 -0.0 折叠为
+ * 0.0）。返回带 {@code sha256:} 前缀的十六进制串。</p>
+ */
 final class BacktestResultChecksum {
     private BacktestResultChecksum() { }
 
+    /** 计算结果的规范化 SHA-256；序列化或算法不可用时抛 {@link IllegalStateException}。 */
     static String sha256(ObjectMapper mapper, BacktestResult result) {
         try {
             Map<String, Object> canonical = new LinkedHashMap<>();

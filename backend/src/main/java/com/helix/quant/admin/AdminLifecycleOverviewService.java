@@ -7,6 +7,11 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
 
+/**
+ * 生命周期状态总览服务：将仓库投影映射为对外展示模型。
+ *
+ * <p>两个构造重载分别用于生产装配与测试（可注入固定 {@link Clock}）。
+ */
 @Service
 public class AdminLifecycleOverviewService {
     private final AdminLifecycleOverviewRepository repository;
@@ -22,10 +27,12 @@ public class AdminLifecycleOverviewService {
         this.clock = clock;
     }
 
+    /** 以当前时钟时间生成本周期状态总览。 */
     public AdminLifecycleOverview get() {
         return get(OffsetDateTime.now(clock));
     }
 
+    /** 以指定基准时间生成总览（包级可见，供测试固定时间）。 */
     AdminLifecycleOverview get(OffsetDateTime now) {
         AdminLifecycleOverviewRepository.Projection projection = repository.load(now);
         return new AdminLifecycleOverview(now,

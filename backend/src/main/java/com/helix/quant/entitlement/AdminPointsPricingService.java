@@ -7,6 +7,13 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * 计费规则草稿的校验与编排。
+ *
+ * <p>负责字段规范化（去空白、精度与范围校验）与创建幂等：先按 Idempotency-Key 查重，
+ * 命中即返回既有版本（标记 replayed），保证重复提交不产生多份草稿。
+ * 真正落库与审计由 {@link AdminPointsPricingRepository} 在同一事务内完成。</p>
+ */
 @Service
 public class AdminPointsPricingService {
     private final AdminPointsPricingRepository repository;
@@ -15,15 +22,22 @@ public class AdminPointsPricingService {
         this.repository = repository;
     }
 
+    /** 返回全部类别的计费规则概要（只读透传）。 */
     public List<AdminPointsPricingSummary> list() {
         return repository.findAll();
     }
 
+    /** 校验类别 ID 后查询概要；类别 ID 为空即抛异常。 */
     public AdminPointsPricingSummary get(String categoryId) {
         String category = required(categoryId, "人员类别不能为空");
         return repository.find(category);
     }
 
+    /**
+     * 校验入参并创建计费规则草稿。
+     *
+     * <p>幂等：命中既有 Idempotency-Key 时直接返回既有版本（replayed=true），不重复落库。</p>
+     */
     @Transactional
     public AdminPointsPricingVersion createDraft(String actorId, String categoryId, String idempotencyKey,
                                                   AdminPointsPricingRequest request) {
@@ -41,6 +55,7 @@ public class AdminPointsPricingService {
         return repository.createDraft(actorId, category, key, reason, rule);
     }
 
+    /** 校验并归一化规则各字段：金额非负且精度受限，TTL 必须落在 1~86400 秒。 */
     private AdminPointsPricingRule validateRule(AdminPointsPricingRequest request) {
         BigDecimal base = nonNegative(request.basePoints(), "基础积分");
         BigDecimal perDay = nonNegative(request.perDateDayPoints(), "按日期计费积分");
@@ -53,6 +68,7 @@ public class AdminPointsPricingService {
         return new AdminPointsPricingRule(base, perDay, perMillion, minimum, ttl);
     }
 
+    /** 要求非空且非负，并限制最多 4 位小数、总精度不超过 20 位；通过后统一保留 4 位小数。 */
     private BigDecimal nonNegative(BigDecimal value, String name) {
         if (value == null) throw new AdminPointsPricingException(name + "不能为空");
         if (value.signum() < 0) throw new AdminPointsPricingException(name + "不能为负数");
@@ -62,6 +78,7 @@ public class AdminPointsPricingService {
         return value.setScale(4);
     }
 
+    /** 去空白并校验非空，否则抛出带指定提示的异常。 */
     private String required(String value, String message) {
         if (value == null || value.isBlank()) throw new AdminPointsPricingException(message);
         return value.trim();

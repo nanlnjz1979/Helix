@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Card, Tabs, Table, message, Button, Row, Col, Switch, Tag, Radio } from 'antd';
+import { Card, Tabs, message, Button, Row, Col, Switch, Tag, Radio } from 'antd';
+import Table from '../components/SkeletonTable';
 import { ArrowUpOutlined, ArrowDownOutlined, PlayCircleOutlined, StopOutlined, SaveOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';

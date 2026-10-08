@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, ReloadOutlined, StopOutlined, RedoOutlined } from '@
 import { useNavigate, useParams } from 'react-router-dom';
 import { typedBacktestClient } from '../services/typedHelixApi';
 import { BACKTEST_TERMINAL_STATUSES, useBacktestEventStream } from '../hooks/useBacktestEventStream';
+import './backtestRunDetail.css';
 
 const { Title, Text } = Typography;
 
@@ -168,8 +169,11 @@ export default function BacktestRunDetail() {
 
   useEffect(() => {
     load();
-    loadResult();
-  }, [load, loadResult]);
+  }, [load]);
+
+  useEffect(() => {
+    if (run?.status === 'succeeded') loadResult();
+  }, [loadResult, run?.status]);
 
   const loadLogs = useCallback(async (cursor = null, append = false) => {
     if (!runId) return;
@@ -203,12 +207,18 @@ export default function BacktestRunDetail() {
 
   useEffect(() => {
     if (!run || !ACTIVE_STATUSES.has(run.status)) return undefined;
-    const timer = window.setInterval(() => {
-      load({ silent: true });
-      loadResult();
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [load, loadResult, run]);
+    let stopped = false;
+    let timer;
+    const poll = async () => {
+      await load({ silent: true });
+      if (!stopped) timer = window.setTimeout(poll, 2000);
+    };
+    timer = window.setTimeout(poll, 2000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [load, run?.status]);
 
   const applyStreamPayload = useCallback((payload = {}, eventType) => {
     setRun((current) => {
@@ -409,11 +419,15 @@ export default function BacktestRunDetail() {
         {!logLoading && !logError && logPage.items.length > 0 && (
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
             {logPage.items.map((entry) => (
-              <div key={entry.sequence} style={{ display: 'flex', gap: 12, alignItems: 'baseline', width: '100%' }}>
-                <Tag color={entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : 'blue'}>{entry.level}</Tag>
-                <Text type="secondary" style={{ flex: '0 0 96px' }}>{STAGE_LABELS[entry.stage] || entry.stage || '--'}</Text>
-                <Text style={{ flex: 1 }}>{entry.message}</Text>
-                {entry.occurredAt && <Text type="secondary">{formatTime(entry.occurredAt)}</Text>}
+              <div key={entry.sequence} className="backtest-log-entry">
+                <Tag className="backtest-log-level" color={entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : 'blue'}>{entry.level}</Tag>
+                <Text className="backtest-log-stage" type="secondary" title={STAGE_LABELS[entry.stage] || entry.stage || '--'}>
+                  {STAGE_LABELS[entry.stage] || entry.stage || '--'}
+                </Text>
+                <Text className="backtest-log-message">{entry.message}</Text>
+                <Text className="backtest-log-time" type="secondary">
+                  #{entry.sequence}{entry.occurredAt ? ` · ${formatTime(entry.occurredAt)}` : ''}
+                </Text>
               </div>
             ))}
           </Space>

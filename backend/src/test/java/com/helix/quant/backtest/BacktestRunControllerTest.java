@@ -1,6 +1,7 @@
 package com.helix.quant.backtest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -80,6 +81,24 @@ class BacktestRunControllerTest {
                 .andExpect(jsonPath("$.runId").value(startsWith("bt_")))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                         .string("Location", startsWith("/api/v1/backtests/bt_")));
+    }
+
+    @Test
+    void createAcceptsRequestWithoutSymbolsField() throws Exception {
+        when(repository.findByIdempotencyKey("user-1", "idem-auto-universe"))
+                .thenReturn(java.util.Optional.empty());
+        when(repository.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        ObjectNode body = objectMapper.valueToTree(request());
+        body.remove("symbols");
+
+        mockMvc.perform(post("/api/v1/backtests")
+                        .header("Idempotency-Key", "idem-auto-universe")
+                        .header("X-Helix-User-Id", "user-1")
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.requestSnapshot.symbols").isArray())
+                .andExpect(jsonPath("$.requestSnapshot.symbols").isEmpty());
     }
 
     @Test

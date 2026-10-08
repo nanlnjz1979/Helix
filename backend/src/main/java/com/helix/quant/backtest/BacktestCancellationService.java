@@ -8,6 +8,17 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * 回测取消服务。
+ *
+ * <p>取消是异步的：{@link #cancel} 仅把运行标记为 CANCELLING 并投递
+ * {@code BACKTEST_CANCEL_REQUESTED} outbox 事件，由执行侧停止 Celery 任务后再回调终态。</p>
+ *
+ * <p>幂等/竞态：重复取消同一 run 直接返回当前快照；标记成功后重新读取状态，
+ * 若在并发下已被推进到终态或脱离 CANCELLING，则抛
+ * {@link BacktestCancellationConflictException}。终态（SUCCEEDED/CANCELLED/FAILED/TIMED_OUT）
+ * 不可取消。</p>
+ */
 @Service
 public class BacktestCancellationService {
     private final BacktestRunRepository runs;
@@ -18,6 +29,13 @@ public class BacktestCancellationService {
         this.outbox = outbox;
     }
 
+    /**
+     * 请求取消回测（幂等）。同一事务内完成状态标记与 outbox 写入。
+     *
+     * @param ownerId 归属校验主体，非本人或不存在按 404 处理
+     * @return 取消中（CANCELLING）的回测快照
+     * @throws BacktestCancellationConflictException 已终态或竞态下状态不符
+     */
     @Transactional
     public BacktestRunResponse cancel(String ownerId, String runId) {
         BacktestRunSnapshot current = runs.findByIdForOwner(runId, ownerId)

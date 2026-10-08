@@ -3,6 +3,10 @@ package com.helix.quant.simulator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.RowMapper;
+
+import java.time.Duration;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,6 +17,22 @@ import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
 
 class JdbcSimulatorCatchUpJobRepositoryTest {
+    @Test
+    void claimNextQualifiesReturningColumnsFromTheUpdatedJob() {
+        JdbcOperations jdbc = org.mockito.Mockito.mock(JdbcOperations.class);
+        JdbcSimulatorCatchUpJobRepository repository = new JdbcSimulatorCatchUpJobRepository(jdbc, new ObjectMapper());
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<SimulatorCatchUpJobRecord>>any(),
+                any(Object[].class))).thenReturn(List.of());
+
+        repository.claimNext("claim_1", Duration.ofSeconds(5));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), org.mockito.ArgumentMatchers.<RowMapper<SimulatorCatchUpJobRecord>>any(),
+                any(Object[].class));
+        assertThat(sql.getValue()).contains("RETURNING job.id AS id, job.owner_id AS owner_id")
+                .doesNotContain("RETURNING id,");
+    }
+
     @Test
     void successProgressUpdateIsGuardedByTheCurrentAdvanceAndIncrementsOnlyInTheSameUpdate() {
         JdbcOperations jdbc = org.mockito.Mockito.mock(JdbcOperations.class);

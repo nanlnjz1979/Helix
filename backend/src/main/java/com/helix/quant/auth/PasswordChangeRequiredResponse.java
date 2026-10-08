@@ -4,6 +4,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.OffsetDateTime;
 
+/**
+ * 强制改密响应（登录时账号要求改密，如首次登录/口令过期，HTTP 202）。
+ * status 固定为 "password_change_required"；challengeId 供改密接口引用，expiresAt 为挑战失效时刻。
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class PasswordChangeRequiredResponse extends AuthSessionResponse {
     private final String status = "password_change_required";

@@ -11,6 +11,13 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * {@link DatasetCatalogService} 的 JDBC 实现。
+ *
+ * <p>{@code listReady} 只返回 lifecycle/quality 均 ready、且 Manifest 合规（sourceType=clickhouse、
+ * coverage 与列一致、daily.tables 含 none/qfq/hfq 且为合法标识符）的数据集版本，并按用户可见性过滤；
+ * {@code getQuality} 查单版本质量摘要，版本不存在抛 DatasetNotFoundException，无权限抛授权拒绝异常。
+ */
 @Service
 public class JdbcDatasetCatalogService implements DatasetCatalogService {
     private final JdbcOperations jdbc;

@@ -9,6 +9,10 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * {@link BacktestResourceUsageRepository} 的 JDBC 实现，操作 {@code backtest_resource_usage} 表（每 run 一条）。
+ * {@code upsert} 用 COALESCE 保留已有非空值、仅补空缺字段（多次回传可逐字段补齐），并刷新 recorded_at。
+ */
 @Repository
 public class JdbcBacktestResourceUsageRepository implements BacktestResourceUsageRepository {
     private final JdbcOperations jdbc;

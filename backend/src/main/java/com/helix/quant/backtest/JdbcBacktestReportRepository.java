@@ -7,6 +7,10 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * {@link BacktestReportRepository} 的 JDBC 实现，操作 {@code backtest_reports} 表（每 run 一条）。
+ * {@code insert} 在唯一键冲突时回查已有报告返回（幂等）；{@code update} 按 report_id 覆盖内容与状态。
+ */
 @Repository
 public class JdbcBacktestReportRepository implements BacktestReportRepository {
     private final JdbcOperations jdbc;

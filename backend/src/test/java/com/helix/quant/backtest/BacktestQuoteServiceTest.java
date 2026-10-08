@@ -14,6 +14,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class BacktestQuoteServiceTest {
@@ -86,6 +87,27 @@ class BacktestQuoteServiceTest {
                 .hasMessage("策略源码必须提供 initialize 和 handle_data");
     }
 
+    @Test
+    void rejectsAQuoteForDeletedStrategyBeforeReadingEntitlements() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = "def initialize(context):\n    pass\n\ndef handle_data(context, data):\n    pass\n";
+        when(catalog.findStrategyVersion("sv_deleted")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv_deleted", "st_1", "usr_1", 1, sha256(code), "published", Map.of(), null,
+                code, "已删除策略", true)));
+
+        CreateBacktestRequest originalRequest = request(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3),
+                new BigDecimal("100000"));
+        CreateBacktestRequest deletedRequest = new CreateBacktestRequest("sv_deleted", originalRequest.parameters(),
+                originalRequest.dataset(), originalRequest.dateRange(), originalRequest.initialCapital(),
+                originalRequest.benchmark(), null, null);
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote("usr_1", deletedRequest))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("已删除");
+        verifyNoInteractions(query);
+    }
+
     private static EntitlementSummary entitlement(Map<String, Object> pricing) {
         return new EntitlementSummary("researcher_standard", "研究员", 7,
                 List.of("BACKTEST_CREATE"), Map.of(), pricing, List.of());
@@ -95,5 +117,14 @@ class BacktestQuoteServiceTest {
         return new CreateBacktestRequest("sv_1", Map.of(),
                 new CreateBacktestRequest.Dataset("data", "v1", "sha256:data", "前复权"),
                 new CreateBacktestRequest.DateRange(start, end), capital, "000300.SH", null, null);
+    }
+
+    private static String sha256(String value) {
+        try {
+            return "sha256:" + java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 }

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Switch, Table, Tag, Typography, message
-} from 'antd';
+import { Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Switch, Tag, Typography, message } from 'antd';
+import Table from '../components/SkeletonTable';
 import {
   EyeOutlined, LeftOutlined, LockOutlined, ReloadOutlined, RightOutlined, SafetyOutlined, SearchOutlined, StopOutlined, UnlockOutlined
 } from '@ant-design/icons';

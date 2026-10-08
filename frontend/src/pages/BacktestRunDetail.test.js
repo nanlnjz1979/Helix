@@ -68,6 +68,23 @@ test('shows running status and requests cooperative cancellation', async () => {
   expect(await screen.findByText('取消处理中')).toBeInTheDocument();
 });
 
+test('does not poll the full result while the backtest is still running', async () => {
+  jest.useFakeTimers();
+  typedBacktestClient.getRun.mockResolvedValue({
+    runId: 'bt_1', status: 'running', progress: 20, currentStage: 'running'
+  });
+
+  renderPage();
+  await act(async () => { await Promise.resolve(); });
+  const initialResultCalls = typedBacktestClient.getResult.mock.calls.length;
+
+  await act(async () => { jest.advanceTimersByTime(5000); });
+
+  expect(typedBacktestClient.getRun.mock.calls.length).toBeGreaterThan(1);
+  expect(typedBacktestClient.getResult).toHaveBeenCalledTimes(initialResultCalls);
+  jest.useRealTimers();
+});
+
 test('keeps the run detail visible when cancellation fails', async () => {
   typedBacktestClient.getRun.mockResolvedValue({
     runId: 'bt_1', status: 'running', progress: 42, currentStage: '运行策略'
@@ -180,7 +197,7 @@ test('ignores stale run and log responses after the detail route changes', async
 
 test('shows stored backtest metrics on the run detail page', async () => {
   typedBacktestClient.getRun.mockResolvedValue({
-    runId: 'bt_1', status: 'queued', progress: 0, currentStage: 'queued'
+    runId: 'bt_1', status: 'succeeded', progress: 100, currentStage: 'completed'
   });
   typedBacktestClient.getResult.mockResolvedValue({
     runId: 'bt_1',
@@ -208,7 +225,7 @@ test('renders structured logs and loads the next page with its cursor', async ()
   });
   typedBacktestClient.getLogs
     .mockResolvedValueOnce({
-      items: [{ sequence: 7, occurredAt: '2026-08-15T10:00:00Z', level: 'info', stage: 'load', message: '数据加载完成' }],
+      items: [{ sequence: 7, occurredAt: '2026-08-15T10:00:00Z', level: 'info', stage: 'queued', message: '数据加载完成' }],
       page: { nextCursor: '7', hasNext: true, pageSize: 50, total: 2 }
     })
     .mockResolvedValueOnce({
@@ -219,6 +236,7 @@ test('renders structured logs and loads the next page with its cursor', async ()
   renderPage();
 
   expect(await screen.findByText('数据加载完成')).toBeInTheDocument();
+  expect(screen.getByText('已提交，等待 Worker')).toHaveClass('backtest-log-stage');
   await userEvent.click(screen.getByRole('button', { name: '加载下一页日志' }));
 
   expect(await screen.findByText('执行失败')).toBeInTheDocument();

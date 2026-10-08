@@ -11,6 +11,14 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 备份状态总览的 JDBC 实现。
+ *
+ * <p>涉及表：{@code backup_policies}（策略，取 id='default'）、{@code backup_snapshots}（备份快照）、
+ * {@code backup_storage_checks}（存储检查）、{@code backup_recovery_drills}（恢复演练）、
+ * {@code backup_operational_alerts}（active 告警）。数据访问异常统一转
+ * {@link AdminBackupOverviewUnavailableException}。
+ */
 @Repository
 public class JdbcAdminBackupOverviewRepository implements AdminBackupOverviewRepository {
     private final JdbcOperations jdbc;
@@ -19,6 +27,7 @@ public class JdbcAdminBackupOverviewRepository implements AdminBackupOverviewRep
         this.jdbc = jdbc;
     }
 
+    /** 加载备份状态投影；策略/存储/演练/备份缺失时相应字段为 null（备份列表为空则 latestBackup 为 null）。 */
     @Override
     public Projection load(OffsetDateTime now) {
         try {
@@ -92,6 +101,7 @@ public class JdbcAdminBackupOverviewRepository implements AdminBackupOverviewRep
         return value == null ? null : String.valueOf(value);
     }
 
+    /** 时间列归一化：兼容 OffsetDateTime/Timestamp/Date/字符串四种驱动返回类型。 */
     private OffsetDateTime dateTime(Map<String, Object> row, String key) {
         Object value = row.get(key);
         if (value instanceof OffsetDateTime dateTime) return dateTime;

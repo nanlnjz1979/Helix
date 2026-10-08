@@ -6,6 +6,11 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
+/**
+ * 启动时按配置执行一次管理员 bootstrap 或 bootstrap 恢复（默认均关闭）。
+ * 未开启 helix.auth.bootstrap.enabled 时不做任何事；恢复模式（reset）需额外提供 reset nonce；
+ * 正常 bootstrap 在已完成时直接跳过；配置缺失时抛 IllegalStateException 使启动失败（fail-fast）。
+ */
 @Component
 public class AdminBootstrapRunner implements ApplicationRunner {
     private final AdminBootstrapService service;

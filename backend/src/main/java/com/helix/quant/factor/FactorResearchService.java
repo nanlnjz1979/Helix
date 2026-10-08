@@ -1,0 +1,711 @@
+package com.helix.quant.factor;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.entitlement.DatasetAuthorizationChecker;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/**
+ * 因子研究服务：管理因子定义与版本，并把「因子评价 / 因子组合回测」任务提交给外部
+ * Factor Execution Gateway（QWeSDK）异步执行。
+ *
+ * <p><b>契约边界：</b>Helix 侧只做校验、冻结请求快照并提交/接收回调；IC、RankIC、分位组等指标
+ * 在 QWeSDK 侧计算，Helix 不重复实现。请求以 {@code contractVersion} 冻结，回调结果须与冻结请求
+ * 逐字段对齐（见 {@link #validateContractResult}）。</p>
+ *
+ * <p><b>生命周期：</b>created → queued → running → succeeded / failed / cancelled；取消先进入
+ * cancelling（仅表达取消意图），待 Worker 回执 cancelled 才落终态。</p>
+ *
+ * <p><b>并发与幂等：</b>提交以 Idempotency-Key 去重（同键同参回放已有运行、同键异参报错）；
+ * 回调按单调递增 sequence 去重，重复或过期事件被忽略。</p>
+ */
+@Service
+public class FactorResearchService {
+    // 单次研究股票池上限；契约要求显式股票池、禁止无上限全市场，超出即拒绝。
+    private static final int MAX_SYMBOLS = 200;
+    // 因子分类白名单，需与前端及执行侧契约的分类枚举保持一致。
+    private static final Set<String> FACTOR_CATEGORIES = Set.of("trend", "reversal", "volatility", "liquidity", "size", "other");
+    // 股票代码白名单：字母或数字开头，其后仅允许字母数字与 . _ -，总长 1~32。
+    private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
+    private final JdbcOperations jdbc;
+    private final ObjectMapper mapper;
+    private final FactorExpressionValidator expressions;
+    private final DatasetAuthorizationChecker datasetAuthorization;
+    private final ObjectProvider<FactorResearchGatewayClient> gatewayProvider;
+    private final FactorResearchTimeoutEstimator timeoutEstimator = new FactorResearchTimeoutEstimator();
+
+    public FactorResearchService(JdbcOperations jdbc, ObjectMapper mapper, FactorExpressionValidator expressions,
+                                 DatasetAuthorizationChecker datasetAuthorization,
+                                 ObjectProvider<FactorResearchGatewayClient> gatewayProvider) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+        this.expressions = expressions;
+        this.datasetAuthorization = datasetAuthorization;
+        this.gatewayProvider = gatewayProvider;
+    }
+
+    /** 列出当前用户可见的因子（内置因子 + 本人自建），每个因子附带其最新版本。 */
+    public List<Map<String, Object>> listFactors(String ownerId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT d.factor_id, d.owner_id, d.slug, d.name, d.description, d.category, d.is_builtin, "
+                        + "v.version_id, v.version_no, v.expression_json::text AS expression_json, "
+                        + "v.dependencies::text AS dependencies, v.direction, v.allowed_usage::text AS allowed_usage, v.content_hash "
+                        + "FROM factor_definitions d JOIN LATERAL (SELECT * FROM factor_versions fv "
+                        + "WHERE fv.factor_id=d.factor_id ORDER BY fv.version_no DESC LIMIT 1) v ON TRUE "
+                        + "WHERE d.is_builtin=TRUE OR d.owner_id=? ORDER BY d.is_builtin DESC, d.name", ownerId);
+        return rows.stream().map(this::factorView).toList();
+    }
+
+    /** 读取单个因子（含最新版本）；不可见或不存在时抛 {@link FactorResearchNotFoundException}。 */
+    public Map<String, Object> getFactor(String ownerId, String factorId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT d.factor_id, d.owner_id, d.slug, d.name, d.description, d.category, d.is_builtin, "
+                        + "v.version_id, v.version_no, v.expression_json::text AS expression_json, "
+                        + "v.dependencies::text AS dependencies, v.direction, v.allowed_usage::text AS allowed_usage, v.content_hash "
+                        + "FROM factor_definitions d JOIN LATERAL (SELECT * FROM factor_versions fv "
+                        + "WHERE fv.factor_id=d.factor_id ORDER BY fv.version_no DESC LIMIT 1) v ON TRUE "
+                        + "WHERE d.factor_id=? AND (d.is_builtin=TRUE OR d.owner_id=?)", factorId, ownerId);
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(factorId);
+        return factorView(rows.get(0));
+    }
+
+    /** 列出某因子的全部版本（按版本号倒序）；会先做归属校验，不可见即视为不存在。 */
+    public List<Map<String, Object>> listVersions(String ownerId, String factorId) {
+        getFactor(ownerId, factorId);
+        return jdbc.queryForList("SELECT version_id, factor_id, version_no, expression_json::text AS expression_json, dependencies::text AS dependencies, direction, allowed_usage::text AS allowed_usage, content_hash, created_at "
+                        + "FROM factor_versions WHERE factor_id=? ORDER BY version_no DESC", factorId)
+                .stream().map(this::factorView).toList();
+    }
+
+    /**
+     * 新建因子：校验名称/方向/分类与表达式 DSL，落 factor_definitions 及其首个版本。
+     * slug 由「名称小写 + 表达式内容哈希」派生，使同名同表达式的因子得到相同 slug。
+     */
+    @Transactional
+    public Map<String, Object> createFactor(String ownerId, FactorDefinitionRequest request) {
+        validateDefinition(request);
+        FactorExpressionValidator.Result expression = expressions.validate(request.expression());
+        String slug = "factor_" + sha256(request.name().trim().toLowerCase() + ":" + expression.contentHash()).substring(0, 20);
+        String factorId = id("fac_");
+        String versionId = id("facv_");
+        jdbc.update("INSERT INTO factor_definitions (factor_id, owner_id, slug, name, description, category, is_builtin) VALUES (?, ?, ?, ?, ?, ?, FALSE)",
+                factorId, ownerId, slug, request.name().trim(), safeDescription(request.description()), normalizeCategory(request.category()));
+        insertVersion(versionId, factorId, 1, expression, request.direction());
+        return getFactor(ownerId, factorId);
+    }
+
+    /**
+     * 为本人自建因子追加新版本（内置因子不可追加）；版本号在事务内取 MAX(version_no)+1。
+     * 仅当 factor_id 属于当前用户且非内置时才允许，否则视为不存在。
+     */
+    @Transactional
+    public Map<String, Object> createVersion(String ownerId, String factorId, FactorDefinitionRequest request) {
+        validateDefinition(request);
+        FactorExpressionValidator.Result expression = expressions.validate(request.expression());
+        List<Integer> owned = jdbc.query("SELECT 1 FROM factor_definitions WHERE factor_id=? AND owner_id=? AND is_builtin=FALSE",
+                (rs, row) -> rs.getInt(1), factorId, ownerId);
+        if (owned.isEmpty()) throw new FactorResearchNotFoundException(factorId);
+        int next = jdbc.queryForObject("SELECT COALESCE(MAX(version_no),0)+1 FROM factor_versions WHERE factor_id=?", Integer.class, factorId);
+        String versionId = id("facv_");
+        insertVersion(versionId, factorId, next, expression, request.direction());
+        return getFactor(ownerId, factorId);
+    }
+
+    private void insertVersion(String versionId, String factorId, int number,
+                               FactorExpressionValidator.Result expression, String direction) {
+        // allowed_usage 固定为 historical_evaluation：当前契约仅允许历史评价用途，不可用于实盘/模拟。
+        String allowed = json(List.of("historical_evaluation"));
+        jdbc.update("INSERT INTO factor_versions (version_id, factor_id, version_no, expression_json, dependencies, direction, allowed_usage, content_hash) "
+                        + "VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?)",
+                versionId, factorId, number, json(expression.expression()), json(expression.dependencies().stream().sorted().toList()),
+                direction, allowed, expression.contentHash());
+    }
+
+    /**
+     * 提交一次因子评价（factor_evaluation）运行。
+     *
+     * <p>流程：校验参数 → 冻结请求快照（含 contractVersion 与 idempotencyRequest）→ 幂等去重 →
+     * 落 created 状态 → 提交网关。网关不可用或提交失败时直接标记 failed，避免留下永远悬挂的任务。</p>
+     *
+     * @param idempotencyKey 必填，长度 ≤160；同键同参回放已有运行，同键异参抛 {@link IllegalArgumentException}
+     */
+    @Transactional
+    public Map<String, Object> createRun(String ownerId, String idempotencyKey, FactorResearchRunRequest request) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 160) {
+            throw new IllegalArgumentException("Idempotency-Key 不合法");
+        }
+        if (request == null || request.factorVersionId() == null || request.datasetId() == null
+                || request.datasetVersion() == null || request.startDate() == null || request.endDate() == null) {
+            throw new IllegalArgumentException("因子研究运行参数不完整");
+        }
+        Map<String, Object> version = findVersion(ownerId, request.factorVersionId());
+        Map<String, Object> dataset = findDataset(ownerId, request);
+        validateRunInput(request, dataset);
+        Map<String, Object> universe = validateUniverse(request.universe());
+        String runId = id("fr_");
+        String requestId = id("obx_");
+        Map<String, Object> datasetSpec = new LinkedHashMap<>();
+        datasetSpec.put("id", request.datasetId());
+        datasetSpec.put("version", request.datasetVersion());
+        datasetSpec.put("manifestHash", dataset.get("manifestHash"));
+        datasetSpec.put("sourceType", "clickhouse");
+        datasetSpec.put("frequency", "daily");
+        datasetSpec.put("adjustmentMode", request.adjustmentMode());
+        datasetSpec.put("manifest", dataset.get("manifest"));
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("contractVersion", "1.0.0");
+        spec.put("runId", runId);
+        spec.put("requestId", requestId);
+        spec.put("analysisType", "factor_evaluation");
+        spec.put("factor", factorContract(version));
+        spec.put("dataset", datasetSpec);
+        spec.put("universe", contractUniverse(universe));
+        spec.put("dateRange", Map.of("start", request.startDate().toString(), "end", request.endDate().toString()));
+        spec.put("forwardPeriod", request.forwardPeriod());
+        spec.put("preprocessing", request.preprocessing() == null ? Map.of() : request.preprocessing());
+        Map<String, Object> timeoutPolicy = timeoutPolicy(version, universe, request.startDate(), request.endDate(), "factor_evaluation");
+        spec.put("timeoutPolicy", timeoutPolicy);
+        spec.put("limits", limits(timeoutPolicy));
+        Map<String, Object> snapshot = new LinkedHashMap<>(spec);
+        snapshot.put("ownerId", ownerId);
+        snapshot.put("createdAt", java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).toString());
+        Map<String, Object> idempotencyRequest = new LinkedHashMap<>();
+        idempotencyRequest.put("factorVersionId", request.factorVersionId());
+        idempotencyRequest.put("datasetId", request.datasetId());
+        idempotencyRequest.put("datasetVersion", request.datasetVersion());
+        idempotencyRequest.put("universe", universe);
+        idempotencyRequest.put("startDate", request.startDate());
+        idempotencyRequest.put("endDate", request.endDate());
+        idempotencyRequest.put("forwardPeriod", request.forwardPeriod());
+        idempotencyRequest.put("adjustmentMode", request.adjustmentMode());
+        idempotencyRequest.put("preprocessing", request.preprocessing() == null ? Map.of() : request.preprocessing());
+        snapshot.put("idempotencyRequest", idempotencyRequest);
+        String snapshotJson = json(snapshot);
+        List<Map<String, Object>> previous = jdbc.queryForList(
+                "SELECT run_id, request_snapshot::text AS request_snapshot FROM factor_research_runs WHERE owner_id=? AND idempotency_key=?",
+                ownerId, idempotencyKey);
+        if (!previous.isEmpty()) {
+            Map<String, Object> previousSnapshot = objectMap(readJson(previous.get(0).get("request_snapshot")));
+            if (!json(previousSnapshot.get("idempotencyRequest")).equals(json(idempotencyRequest))) {
+                throw new IllegalArgumentException("幂等键已用于不同的研究参数");
+            }
+            return getRun(ownerId, String.valueOf(previous.get(0).get("run_id")));
+        }
+        jdbc.update("INSERT INTO factor_research_runs (run_id, owner_id, factor_version_id, factor_hash, idempotency_key, request_snapshot, status) "
+                        + "VALUES (?, ?, ?, ?, ?, ?::jsonb, 'created')",
+                runId, ownerId, version.get("version_id"), version.get("content_hash"), idempotencyKey, snapshotJson);
+        FactorResearchGatewayClient gateway = gatewayProvider.getIfAvailable();
+        if (gateway == null) {
+            markSubmissionFailed(runId, "GATEWAY_UNAVAILABLE");
+        } else {
+            try {
+                FactorGatewaySubmission submitted = gateway.submit(runId, spec);
+                jdbc.update("UPDATE factor_research_runs SET status='queued', stage='queued', gateway_request_id=?, celery_task_id=?, updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+                        submitted.gatewayRequestId(), submitted.celeryTaskId(), runId);
+            } catch (FactorGatewaySubmissionException exception) {
+                markSubmissionFailed(runId, exception.code());
+            } catch (RuntimeException exception) {
+                markSubmissionFailed(runId, "GATEWAY_SUBMISSION_FAILED");
+            }
+        }
+        return getRun(ownerId, runId);
+    }
+
+    /**
+     * 提交一次因子组合回测（portfolio_backtest）运行。结构与 {@link #createRun} 一致，
+     * 额外携带组合参数（调仓频率/持股数/权重/基准），股票池固定为 all_observed_symbols。
+     */
+    @Transactional
+    public Map<String, Object> createPortfolioRun(String ownerId, String idempotencyKey,
+                                                  FactorPortfolioRunRequest request) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 160) {
+            throw new IllegalArgumentException("Idempotency-Key 不合法");
+        }
+        if (request == null || request.factorVersionId() == null || request.datasetId() == null
+                || request.datasetVersion() == null || request.startDate() == null || request.endDate() == null
+                || request.adjustmentMode() == null) {
+            throw new IllegalArgumentException("因子组合回测参数不完整");
+        }
+        FactorResearchRunRequest base = new FactorResearchRunRequest(request.factorVersionId(), request.datasetId(),
+                request.datasetVersion(), Map.of("type", "all_observed_symbols"), request.startDate(), request.endDate(), 1,
+                request.adjustmentMode(), Map.of());
+        Map<String, Object> portfolio = portfolioParameters(request);
+        Map<String, Object> version = findVersion(ownerId, request.factorVersionId());
+        Map<String, Object> dataset = findDataset(ownerId, base);
+        validateRunInput(base, dataset);
+        Map<String, Object> universe = Map.of("type", "all_observed_symbols");
+        String runId = id("fr_");
+        String requestId = id("obx_");
+        Map<String, Object> datasetSpec = new LinkedHashMap<>();
+        datasetSpec.put("id", request.datasetId());
+        datasetSpec.put("version", request.datasetVersion());
+        datasetSpec.put("manifestHash", dataset.get("manifestHash"));
+        datasetSpec.put("sourceType", "clickhouse");
+        datasetSpec.put("frequency", "daily");
+        datasetSpec.put("adjustmentMode", request.adjustmentMode());
+        datasetSpec.put("manifest", dataset.get("manifest"));
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("contractVersion", "1.0.0");
+        spec.put("analysisType", "portfolio_backtest");
+        spec.put("runId", runId);
+        spec.put("requestId", requestId);
+        spec.put("factor", factorContract(version));
+        spec.put("dataset", datasetSpec);
+        spec.put("universe", universe);
+        spec.put("dateRange", Map.of("start", request.startDate().toString(), "end", request.endDate().toString()));
+        spec.put("forwardPeriod", 1);
+        spec.put("preprocessing", Map.of());
+        spec.put("portfolio", portfolio);
+        Map<String, Object> timeoutPolicy = timeoutPolicy(version, universe, request.startDate(), request.endDate(), "portfolio_backtest");
+        spec.put("timeoutPolicy", timeoutPolicy);
+        spec.put("limits", limits(timeoutPolicy));
+        Map<String, Object> idempotencyRequest = new LinkedHashMap<>();
+        idempotencyRequest.put("analysisType", "portfolio_backtest");
+        idempotencyRequest.put("factorVersionId", request.factorVersionId());
+        idempotencyRequest.put("datasetId", request.datasetId());
+        idempotencyRequest.put("datasetVersion", request.datasetVersion());
+        idempotencyRequest.put("universe", universe);
+        idempotencyRequest.put("startDate", request.startDate());
+        idempotencyRequest.put("endDate", request.endDate());
+        idempotencyRequest.put("adjustmentMode", request.adjustmentMode());
+        idempotencyRequest.put("portfolio", portfolio);
+        Map<String, Object> snapshot = new LinkedHashMap<>(spec);
+        snapshot.put("ownerId", ownerId);
+        snapshot.put("createdAt", java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).toString());
+        snapshot.put("idempotencyRequest", idempotencyRequest);
+        String snapshotJson = json(snapshot);
+        List<Map<String, Object>> previous = jdbc.queryForList(
+                "SELECT run_id, request_snapshot::text AS request_snapshot FROM factor_research_runs WHERE owner_id=? AND idempotency_key=?",
+                ownerId, idempotencyKey);
+        if (!previous.isEmpty()) {
+            Map<String, Object> previousSnapshot = objectMap(readJson(previous.get(0).get("request_snapshot")));
+            if (!json(previousSnapshot.get("idempotencyRequest")).equals(json(idempotencyRequest))) {
+                throw new IllegalArgumentException("幂等键已用于不同的研究参数");
+            }
+            return getRun(ownerId, String.valueOf(previous.get(0).get("run_id")));
+        }
+        jdbc.update("INSERT INTO factor_research_runs (run_id, owner_id, factor_version_id, factor_hash, idempotency_key, request_snapshot, status) "
+                        + "VALUES (?, ?, ?, ?, ?, ?::jsonb, 'created')",
+                runId, ownerId, version.get("version_id"), version.get("content_hash"), idempotencyKey, snapshotJson);
+        FactorResearchGatewayClient gateway = gatewayProvider.getIfAvailable();
+        if (gateway == null) {
+            markSubmissionFailed(runId, "GATEWAY_UNAVAILABLE");
+        } else {
+            try {
+                FactorGatewaySubmission submitted = gateway.submit(runId, spec);
+                jdbc.update("UPDATE factor_research_runs SET status='queued', stage='queued', gateway_request_id=?, celery_task_id=?, updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+                        submitted.gatewayRequestId(), submitted.celeryTaskId(), runId);
+            } catch (FactorGatewaySubmissionException exception) {
+                markSubmissionFailed(runId, exception.code());
+            } catch (RuntimeException exception) {
+                markSubmissionFailed(runId, "GATEWAY_SUBMISSION_FAILED");
+            }
+        }
+        return getRun(ownerId, runId);
+    }
+
+    /** 列出当前用户最近 100 条研究运行（按创建时间倒序）。 */
+    public List<Map<String, Object>> listRuns(String ownerId) {
+        return jdbc.queryForList("SELECT run_id, factor_version_id, factor_hash, status, progress, stage, warnings::text AS warnings, summary::text AS summary, request_snapshot::text AS request_snapshot, error_code, created_at, updated_at "
+                + "FROM factor_research_runs WHERE owner_id=? ORDER BY created_at DESC LIMIT 100", ownerId)
+                .stream().map(this::runView).toList();
+    }
+
+    /** 读取单条运行详情；仅本人可见，不存在时抛 {@link FactorResearchNotFoundException}。 */
+    public Map<String, Object> getRun(String ownerId, String runId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM factor_research_runs WHERE run_id=? AND owner_id=?", runId, ownerId);
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(runId);
+        return runView(rows.get(0));
+    }
+
+    /** 读取运行结果；仅当状态为 succeeded 时可用，否则抛 {@link IllegalStateException}（控制器映射为 409）。 */
+    public Map<String, Object> getResult(String ownerId, String runId) {
+        Map<String, Object> run = getRun(ownerId, runId);
+        if (!"succeeded".equals(run.get("status"))) throw new IllegalStateException("研究结果尚未完成");
+        return objectMap(run.get("result"));
+    }
+
+    /**
+     * 请求取消运行。已处于终态则原样返回；否则通知网关后把状态置为 cancelling，
+     * 真正的 cancelled 由 Worker 回调确认（不把仍在运行的任务直接当终态）。
+     * 网关不可用时抛异常，取消意图不落库。
+     */
+    @Transactional
+    public Map<String, Object> cancel(String ownerId, String runId) {
+        Map<String, Object> run = getRun(ownerId, runId);
+        String status = String.valueOf(run.get("status"));
+        if (Set.of("succeeded", "failed", "cancelled").contains(status)) return run;
+        FactorResearchGatewayClient gateway = gatewayProvider.getIfAvailable();
+        if (gateway == null) throw new IllegalStateException("因子研究执行服务暂不可用，取消请求未发送");
+        gateway.cancel(runId);
+        // Worker 确认取消前只能记录取消意图，不能把尚在运行的任务当作终态。
+        jdbc.update("UPDATE factor_research_runs SET status='cancelling', stage='cancelling', updated_at=CURRENT_TIMESTAMP WHERE run_id=? AND owner_id=? AND status NOT IN ('succeeded','failed','cancelled')",
+                runId, ownerId);
+        return getRun(ownerId, runId);
+    }
+
+    /**
+     * 接收网关上报的运行事件回调（内部接口）。
+     *
+     * <p>幂等与顺序：先按 celeryTaskId 校验来源（见 {@link #verifyTask}），再以单调递增 sequence
+     * 去重——序号不大于已记录值的事件直接丢弃，并以 callback_id 唯一约束兜底重复投递。终态运行不再
+     * 被事件改写；cancelling 期间除 cancelled 外只更新进度、不改变状态。</p>
+     */
+    @Transactional
+    public void acceptEvent(String runId, Map<String, Object> event) {
+        if (!runId.equals(event.get("runId")) || !(event.get("eventId") instanceof String eventId)
+                || !(event.get("sequence") instanceof Number sequence) || !(event.get("type") instanceof String type)) {
+            throw new IllegalArgumentException("因子运行回调事件无效");
+        }
+        Map<String, Object> run = rawRun(runId);
+        verifyTask(run, event.get("celeryTaskId"));
+        long seq = sequence.longValue();
+        if (seq <= ((Number) run.get("callback_sequence")).longValue()) return;
+        int inserted = jdbc.update("INSERT INTO factor_research_callbacks(callback_id, run_id, sequence, callback_type) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                eventId, runId, seq, type);
+        if (inserted == 0) return;
+        Map<String, Object> payload = objectMap(event.get("payload"));
+        int progress = Math.max(0, Math.min(100, integer(payload.get("progress"), 0)));
+        String nextStatus = switch (type.toLowerCase()) {
+            case "queued" -> "queued";
+            case "succeeded" -> "running";
+            case "failed", "timed_out" -> "failed";
+            case "cancelled" -> "cancelled";
+            default -> "running";
+        };
+        String current = String.valueOf(run.get("status"));
+        if (Set.of("succeeded", "failed", "cancelled").contains(current)) return;
+        if ("cancelling".equals(current) && !"cancelled".equals(nextStatus)) {
+            jdbc.update("UPDATE factor_research_runs SET callback_sequence=?, progress=GREATEST(progress, ?), updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+                    seq, progress, runId);
+            return;
+        }
+        jdbc.update("UPDATE factor_research_runs SET callback_sequence=?, status=?, progress=GREATEST(progress, ?), stage=?, error_code=?, updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+                seq, nextStatus, progress, payload.getOrDefault("stage", type), payload.get("errorCode"), runId);
+    }
+
+    /**
+     * 接收网关上报的最终结果回调（内部接口）。
+     *
+     * <p>若请求快照含 contractVersion，则先按契约校验结果与冻结请求一致（见
+     * {@link #validateContractResult}）；已落终态且已有结果的运行直接忽略重复投递。结果回调以
+     * {@code runId + "_result"} 作为固定 callback_id 保证只落库一次。</p>
+     */
+    @Transactional
+    public void acceptResult(String runId, Map<String, Object> result) {
+        if (!runId.equals(result.get("runId")) || !Set.of("succeeded", "failed", "cancelled").contains(result.get("status"))) {
+            throw new IllegalArgumentException("因子运行结果无效");
+        }
+        Map<String, Object> run = rawRun(runId);
+        verifyTask(run, result.get("celeryTaskId"));
+        Map<String, Object> requestSnapshot = objectMap(run.get("request_snapshot"));
+        if (requestSnapshot.containsKey("contractVersion")) {
+            validateContractResult(requestSnapshot, runId, result);
+        }
+        String currentStatus = String.valueOf(run.get("status"));
+        if (Set.of("succeeded", "failed", "cancelled").contains(currentStatus) && run.get("result") != null) return;
+        long seq = ((Number) run.get("callback_sequence")).longValue() + 1;
+        String callbackId = runId + "_result";
+        int inserted = jdbc.update("INSERT INTO factor_research_callbacks(callback_id, run_id, sequence, callback_type) VALUES (?, ?, ?, 'result') ON CONFLICT DO NOTHING",
+                callbackId, runId, seq);
+        if (inserted == 0) return;
+        String resultStatus = Set.of("succeeded", "failed", "cancelled").contains(currentStatus)
+                ? currentStatus : String.valueOf(result.get("status"));
+        jdbc.update("UPDATE factor_research_runs SET callback_sequence=?, status=?, progress=100, stage='completed', warnings=?::jsonb, summary=?::jsonb, result=?::jsonb, error_code=?, updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+                seq, resultStatus, json(result.getOrDefault("warnings", List.of())), json(result.getOrDefault("summary", Map.of())),
+                json(result), result.get("errorCode"), runId);
+    }
+
+    // 读取版本并做可见性校验：内置因子的版本对所有人可见，自建因子的版本仅 owner 可见。
+    private Map<String, Object> findVersion(String ownerId, String versionId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT v.version_id, v.version_no, v.factor_id, v.expression_json::text AS expression_json, v.content_hash, v.direction, d.category, d.owner_id, d.is_builtin "
+                + "FROM factor_versions v JOIN factor_definitions d USING(factor_id) WHERE v.version_id=? AND (d.is_builtin=TRUE OR d.owner_id=?)",
+                versionId, ownerId);
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(versionId);
+        Map<String, Object> version = rows.get(0);
+        version.put("expression", readJson(version.remove("expression_json")));
+        return version;
+    }
+
+    // 将库内版本行映射为提交给执行侧的 factor 契约对象（字段名/口径需与 QWeSDK 约定一致）。
+    private Map<String, Object> factorContract(Map<String, Object> version) {
+        Map<String, Object> factor = new LinkedHashMap<>();
+        factor.put("factorId", version.get("factor_id"));
+        factor.put("versionId", version.get("version_id"));
+        factor.put("version", version.get("version_no"));
+        factor.put("contentHash", version.get("content_hash"));
+        factor.put("direction", version.get("direction"));
+        factor.put("categoryId", version.get("category"));
+        factor.put("expression", version.get("expression"));
+        return factor;
+    }
+
+    // 把内部股票池描述翻译成契约用语：index → index（固定最新成分）、symbols → explicit、其余 → 全市场观测。
+    private Map<String, Object> contractUniverse(Map<String, Object> universe) {
+        if ("index".equals(universe.get("type"))) {
+            return Map.of("type", "index", "indexCode", universe.get("indexCode"),
+                    "membershipMode", "latest_constituents_fixed");
+        }
+        if ("symbols".equals(universe.get("type"))) {
+            return Map.of("type", "explicit", "symbols", universe.get("symbols"));
+        }
+        return Map.of("type", "all_observed_symbols");
+    }
+
+    // 估算执行预算：交易日按自然日 ×5/7 粗略折算，标的数按指数成分规模近似，再交给估算器定档。
+    private Map<String, Object> timeoutPolicy(Map<String, Object> version, Map<String, Object> universe,
+                                              LocalDate startDate, LocalDate endDate, String analysisType) {
+        int tradingDays = (int) Math.ceil((endDate.toEpochDay() - startDate.toEpochDay() + 1) * 5.0d / 7.0d);
+        int symbolCount = switch (String.valueOf(universe.get("type"))) {
+            case "symbols" -> ((List<?>) universe.get("symbols")).size();
+            case "index" -> switch (String.valueOf(universe.get("indexCode"))) {
+                case "000016" -> 50;
+                case "000300" -> 300;
+                case "000905" -> 500;
+                case "000852" -> 1000;
+                default -> 5_000;
+            };
+            default -> 5_000;
+        };
+        FactorResearchTimeoutEstimator.Estimate estimate = timeoutEstimator.estimate(
+                new FactorResearchTimeoutEstimator.Workload(symbolCount, tradingDays, 1,
+                        FactorResearchTimeoutEstimator.maxWindow(version.get("expression")), analysisType));
+        return estimate.asPolicy();
+    }
+
+    // 提交给执行侧的硬性资源上限：行数/标的数固定，墙钟时间取估算值。
+    private Map<String, Object> limits(Map<String, Object> timeoutPolicy) {
+        return Map.of("maxRows", 2_000_000, "maxSymbols", 5_000,
+                "wallSeconds", timeoutPolicy.get("estimatedSeconds"));
+    }
+
+    // 校验数据集访问权限，并仅接受 lifecycle/quality 均为 ready 的版本，避免对未就绪数据发起研究。
+    private Map<String, Object> findDataset(String ownerId, FactorResearchRunRequest request) {
+        if (datasetAuthorization != null) datasetAuthorization.requireAccess(ownerId, request.datasetId(), request.datasetVersion());
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, version, manifest_hash AS \"manifestHash\", adjustment_mode, coverage_start, coverage_end, manifest_json::text AS manifest_json "
+                + "FROM dataset_versions WHERE id=? AND version=? AND lifecycle_status='ready' AND quality_status='ready'", request.datasetId(), request.datasetVersion());
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(request.datasetId() + ":" + request.datasetVersion());
+        Map<String, Object> dataset = rows.get(0);
+        dataset.put("manifest", readJson(dataset.remove("manifest_json")));
+        return dataset;
+    }
+
+    // 校验研究区间落在数据集覆盖范围内、总跨度不超过约 10 年，并校验前瞻周期与复权口径。
+    private void validateRunInput(FactorResearchRunRequest request, Map<String, Object> dataset) {
+        LocalDate coverageStart = LocalDate.parse(dataset.get("coverage_start").toString());
+        LocalDate coverageEnd = LocalDate.parse(dataset.get("coverage_end").toString());
+        if (request.startDate().isAfter(request.endDate()) || request.startDate().isBefore(coverageStart)
+                || request.endDate().isAfter(coverageEnd)) throw new IllegalArgumentException("研究日期超出数据集覆盖范围");
+        if (request.endDate().toEpochDay() - request.startDate().toEpochDay() > 3653) throw new IllegalArgumentException("研究日期范围过长");
+        if (request.forwardPeriod() == null || request.forwardPeriod() < 1 || request.forwardPeriod() > 252) throw new IllegalArgumentException("前瞻周期必须介于 1 到 252");
+        if (!Set.of("none", "qfq", "hfq").contains(request.adjustmentMode()) || !request.adjustmentMode().equals(dataset.get("adjustment_mode"))) {
+            throw new IllegalArgumentException("复权口径与数据集不匹配");
+        }
+    }
+
+    /**
+     * 规范化并校验股票池：index 类型仅接受 6 位数字指数代码；symbols 类型要求显式非空列表、
+     * 逐个通过代码白名单、去重后不超过 {@link #MAX_SYMBOLS}。禁止无上限全市场。
+     */
+    static Map<String, Object> validateUniverse(Map<String, Object> universe) {
+        if (universe != null && "index".equals(universe.get("type"))) {
+            Object rawIndexCode = universe.get("indexCode");
+            if (!(rawIndexCode instanceof String indexCode) || !indexCode.matches("\\d{6}") || universe.containsKey("symbols")) {
+                throw new IllegalArgumentException("指数股票池代码无效");
+            }
+            return Map.of("type", "index", "indexCode", indexCode);
+        }
+        if (universe == null || !"symbols".equals(universe.get("type"))) {
+            throw new IllegalArgumentException("股票池必须是显式 symbols，禁止无上限全市场");
+        }
+        Object raw = universe.get("symbols");
+        if (!(raw instanceof List<?> symbols) || symbols.isEmpty()) {
+            throw new IllegalArgumentException("股票池 symbols 不能为空");
+        }
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (Object symbol : symbols) {
+            if (!(symbol instanceof String text) || !SAFE_SYMBOL.matcher(text.trim()).matches()) {
+                throw new IllegalArgumentException("股票池包含无效股票代码");
+            }
+            normalized.add(text.trim());
+            if (normalized.size() > MAX_SYMBOLS) {
+                throw new IllegalArgumentException("股票池数量不能超过 " + MAX_SYMBOLS);
+            }
+        }
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("股票池 symbols 不能为空");
+        }
+        return Map.of("type", "symbols", "symbols", List.copyOf(normalized));
+    }
+
+    // 组合参数默认值与首版约束：仅支持等权、沪深 300 基准、无成本模型，持股数 1~200。
+    static Map<String, Object> portfolioParameters(FactorPortfolioRunRequest request) {
+        String frequency = request.rebalanceFrequency() == null ? "monthly" : request.rebalanceFrequency();
+        int holdingCount = request.holdingCount() == null ? 30 : request.holdingCount();
+        String weighting = request.weighting() == null ? "equal" : request.weighting();
+        String benchmark = request.benchmark() == null ? "000300" : request.benchmark();
+        if (!Set.of("daily", "weekly", "monthly").contains(frequency)) throw new IllegalArgumentException("调仓频率无效");
+        if (holdingCount < 1 || holdingCount > 200) throw new IllegalArgumentException("持股数量必须介于 1 到 200");
+        if (!"equal".equals(weighting)) throw new IllegalArgumentException("首版仅支持等权组合");
+        if (!"000300".equals(benchmark)) throw new IllegalArgumentException("首版仅支持沪深 300 基准");
+        return Map.of("rebalanceFrequency", frequency, "holdingCount", holdingCount,
+                "weighting", weighting, "benchmark", benchmark, "costModel", "none");
+    }
+
+    // 内部回调路径专用：按 run_id 取原始行，不附加 owner 过滤（来源已由内部签名过滤器鉴权）。
+    private Map<String, Object> rawRun(String runId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM factor_research_runs WHERE run_id=?", runId);
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(runId);
+        return rows.get(0);
+    }
+
+    // 校验回调携带的 celeryTaskId 与本运行记录一致，防止伪造/串单回调。
+    private void verifyTask(Map<String, Object> run, Object callbackTask) {
+        if (callbackTask == null || callbackTask.toString().isBlank()) throw new IllegalArgumentException("因子回调缺少 Celery 任务关联");
+        if (!callbackTask.toString().equals(String.valueOf(run.get("celery_task_id")))) throw new IllegalArgumentException("因子回调任务关联不匹配");
+    }
+
+    /**
+     * 校验回调结果符合契约 envelope：contractVersion/requestId/analysisType 必须与冻结请求一致、
+     * runId 必须匹配；engineVersion/summary/warnings 字段齐备；失败结果须带合法的 error 对象。
+     */
+    static void validateContractResult(Map<String, Object> request, String runId, Map<String, Object> result) {
+        for (String field : List.of("contractVersion", "requestId", "analysisType")) {
+            if (!java.util.Objects.equals(request.get(field), result.get(field))) {
+                throw new IllegalArgumentException("因子运行结果的 " + field + " 与冻结请求不匹配");
+            }
+        }
+        if (!java.util.Objects.equals(runId, result.get("runId"))) {
+            throw new IllegalArgumentException("因子运行结果的 runId 与回调不匹配");
+        }
+        if (!(result.get("engineVersion") instanceof String engineVersion) || engineVersion.isBlank()
+                || !(result.get("summary") instanceof Map<?, ?>) || !(result.get("warnings") instanceof List<?>)) {
+            throw new IllegalArgumentException("因子运行结果不符合契约 envelope");
+        }
+        if ("failed".equals(result.get("status"))) {
+            Object rawError = result.get("error");
+            if (!(rawError instanceof Map<?, ?> error)
+                    || !Set.of("contractVersion", "code", "message", "retryable").stream().allMatch(error::containsKey)
+                    || !Set.of("contractVersion", "code", "message", "retryable", "path").containsAll(error.keySet())
+                    || !"1.0.0".equals(error.get("contractVersion"))
+                    || !(error.get("code") instanceof String)
+                    || !(error.get("message") instanceof String)
+                    || !(error.get("retryable") instanceof Boolean)
+                    || (error.containsKey("path") && error.get("path") != null && !(error.get("path") instanceof String))) {
+                throw new IllegalArgumentException("失败的因子运行结果不符合契约 error envelope");
+            }
+        }
+    }
+
+    // 提交失败兜底：直接落 failed 并记录错误码，避免运行永远停留在 created。
+    private void markSubmissionFailed(String runId, String code) {
+        jdbc.update("UPDATE factor_research_runs SET status='failed', stage='submission_failed', error_code=?, updated_at=CURRENT_TIMESTAMP WHERE run_id=?", code, runId);
+    }
+
+    // 行 → 视图映射：JSON 列反序列化，snake_case 键统一转 camelCase。
+    private Map<String, Object> factorView(Map<String, Object> row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        row.forEach((key, raw) -> {
+            String outputKey = switch (key) {
+                case "expression_json" -> "expression";
+                case "allowed_usage" -> "allowedUsage";
+                default -> camelCase(key);
+            };
+            view.put(outputKey, Set.of("expression_json", "dependencies", "allowed_usage").contains(key) ? readJson(raw) : raw);
+        });
+        return view;
+    }
+
+    // 运行行 → 视图：固定字段集转 camelCase，JSON 列反序列化，并从请求快照推导 analysisType。
+    private Map<String, Object> runView(Map<String, Object> row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        for (String key : List.of("run_id", "factor_version_id", "factor_hash", "status", "progress", "stage", "gateway_request_id", "celery_task_id", "error_code", "created_at", "updated_at")) {
+            if (row.containsKey(key)) view.put(camelCase(key), row.get(key));
+        }
+        for (String key : List.of("warnings", "summary", "result", "request_snapshot")) if (row.containsKey(key)) view.put(key.equals("request_snapshot") ? "requestSnapshot" : key, readJson(row.get(key)));
+        if (view.get("requestSnapshot") instanceof Map<?, ?> snapshot) {
+            Object analysisType = snapshot.get("analysisType");
+            view.put("analysisType", analysisType == null ? "factor_evaluation" : analysisType);
+        } else {
+            view.put("analysisType", "factor_evaluation");
+        }
+        return view;
+    }
+
+    // snake_case → camelCase 转换，用于把数据库列名统一成 API 输出字段名。
+    private String camelCase(String value) {
+        StringBuilder result = new StringBuilder();
+        boolean uppercase = false;
+        for (char character : value.toCharArray()) {
+            if (character == '_') uppercase = true;
+            else { result.append(uppercase ? Character.toUpperCase(character) : character); uppercase = false; }
+        }
+        return result.toString();
+    }
+
+    private void validateDefinition(FactorDefinitionRequest request) {
+        if (request == null || request.name() == null || request.name().isBlank() || request.name().trim().length() > 160) throw new IllegalArgumentException("因子名称不能为空且不超过 160 个字符");
+        if (request.direction() == null || !Set.of("ascending", "descending").contains(request.direction())) throw new IllegalArgumentException("因子方向无效");
+        normalizeCategory(request.category());
+    }
+
+    // 分类缺省为 other；非白名单值直接报错。
+    static String normalizeCategory(String category) {
+        String normalized = category == null || category.isBlank() ? "other" : category.trim();
+        if (!FACTOR_CATEGORIES.contains(normalized)) throw new IllegalArgumentException("因子分类无效");
+        return normalized;
+    }
+
+    private String safeDescription(String description) {
+        if (description == null) return "";
+        if (description.length() > 2000) throw new IllegalArgumentException("因子描述过长");
+        return description;
+    }
+
+    private String json(Object value) {
+        try { return mapper.writeValueAsString(value); }
+        catch (JsonProcessingException exception) { throw new IllegalStateException("因子 JSON 序列化失败", exception); }
+    }
+
+    private Object readJson(Object raw) {
+        if (raw == null) return null;
+        try { return mapper.readValue(raw.toString(), new TypeReference<Object>() { }); }
+        catch (JsonProcessingException exception) { throw new IllegalStateException("因子研究 JSON 数据损坏", exception); }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> objectMap(Object value) {
+        if (value instanceof Map<?, ?> map) return (Map<String, Object>) map;
+        Object parsed = readJson(value);
+        return parsed instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+    }
+
+    private int integer(Object value, int fallback) {
+        try { return value == null ? fallback : Integer.parseInt(value.toString()); }
+        catch (NumberFormatException ignored) { return fallback; }
+    }
+
+    private static String id(String prefix) { return prefix + UUID.randomUUID().toString().replace("-", ""); }
+
+    private static String sha256(String value) {
+        try { return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
+        catch (Exception exception) { throw new IllegalStateException(exception); }
+    }
+}

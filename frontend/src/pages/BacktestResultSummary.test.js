@@ -3,22 +3,43 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
+import * as echarts from 'echarts';
 import BacktestResultSummary, { formatReturnCandleTooltip, formatReturnPercent, formatTradeDate } from './BacktestResultSummary';
 import { typedBacktestClient } from '../services/typedHelixApi';
 
-jest.mock('echarts-for-react', () => function MockChart({ onEvents, option, style }) {
-  const dates = option?.xAxis?.data || [];
-  const isReturnCandle = option?.series?.some(({ type }) => type === 'candlestick');
-  return (
-    <div data-testid="result-chart" data-chart-height={style?.height} style={style}>
-      {isReturnCandle && <span data-testid="return-candle-axis-label">{option.yAxis.axisLabel.formatter(0.05)}</span>}
-      {typeof onEvents?.click === 'function' && dates.map((date) => (
-        <button key={date} type="button" onClick={() => onEvents.click({ name: date })}>
-          {`K线 ${date}`}
-        </button>
-      ))}
-    </div>
-  );
+jest.mock('echarts', () => ({ connect: jest.fn(), disconnect: jest.fn() }));
+jest.mock('echarts-for-react', () => {
+  const React = require('react');
+  return function MockChart({ onChartReady, onEvents, option, style }) {
+    const dates = option?.xAxis?.data || [];
+    const isReturnCandle = option?.series?.some(({ type }) => type === 'candlestick');
+    const zoomTypes = (Array.isArray(option?.dataZoom) ? option.dataZoom : [option?.dataZoom])
+      .filter(Boolean)
+      .map(({ type }) => type);
+    const zoomIds = (Array.isArray(option?.dataZoom) ? option.dataZoom : [option?.dataZoom])
+      .filter(Boolean)
+      .map(({ id }) => id);
+    React.useEffect(() => {
+      onChartReady?.({ group: undefined });
+    }, [onChartReady]);
+    return (
+      <div
+        data-testid="result-chart"
+        data-chart-height={style?.height}
+        data-chart-dates={JSON.stringify(dates)}
+        data-zoom-types={JSON.stringify(zoomTypes)}
+        data-zoom-ids={JSON.stringify(zoomIds)}
+        style={style}
+      >
+        {isReturnCandle && <span data-testid="return-candle-axis-label">{option.yAxis.axisLabel.formatter(0.05)}</span>}
+        {typeof onEvents?.click === 'function' && dates.map((date) => (
+          <button key={date} type="button" onClick={() => onEvents.click({ name: date })}>
+            {`K线 ${date}`}
+          </button>
+        ))}
+      </div>
+    );
+  };
 });
 
 jest.mock('../services/typedHelixApi', () => ({
@@ -37,6 +58,7 @@ jest.mock('../services/typedHelixApi', () => ({
 }));
 
 beforeEach(() => {
+  echarts.connect.mockClear();
   typedBacktestClient.getRun.mockReset().mockResolvedValue({ requestSnapshot: {} });
 });
 
@@ -265,12 +287,51 @@ test('draws return candles from the succeeded result series', async () => {
   const analysisLayout = screen.getByTestId('result-analysis-layout');
   const chartStack = screen.getByTestId('result-chart-stack');
   const detailsPanel = screen.getByTestId('result-details-panel');
-  expect(returnChart).toHaveAttribute('data-chart-height', '320');
-  expect(netValueChart).toHaveAttribute('data-chart-height', '320');
+  expect(returnChart).toHaveAttribute('data-chart-height', '100%');
+  expect(netValueChart).toHaveAttribute('data-chart-height', '100%');
+  expect(JSON.parse(returnChart.getAttribute('data-zoom-types'))).toContain('inside');
+  expect(JSON.parse(netValueChart.getAttribute('data-zoom-types'))).toEqual(['inside', 'slider']);
+  expect(JSON.parse(returnChart.getAttribute('data-zoom-ids'))).toEqual(
+    JSON.parse(netValueChart.getAttribute('data-zoom-ids'))
+  );
+  expect(screen.getByTestId('return-candle-chart').getAttribute('data-chart-group'))
+    .toBe(netValueRegion.getAttribute('data-chart-group'));
+  expect(echarts.connect).toHaveBeenCalledWith('backtest-result-bt_1');
+  expect(chartStack).toHaveClass('result-chart-stack--paired');
   expect(returnChart.compareDocumentPosition(netValueRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(analysisLayout).toContainElement(chartStack);
   expect(analysisLayout).toContainElement(detailsPanel);
   expect(chartStack.compareDocumentPosition(detailsPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('uses one shared date axis for return and NAV charts', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'succeeded',
+    summary: {},
+    series: {
+      returnCandles: [
+        { date: '2024-01-02', open: 0, high: 0.01, low: 0, close: 0.01 },
+        { date: '2024-01-04', open: 0.01, high: 0.02, low: 0.01, close: 0.02 }
+      ],
+      equityCurve: [
+        { date: '2024-01-01', normalizedValue: 1 },
+        { date: '2024-01-02', normalizedValue: 1.01 },
+        { date: '2024-01-04', normalizedValue: 1.02 }
+      ],
+      benchmarkCurve: [{ date: '2024-01-03', normalizedValue: 0.99 }]
+    },
+    warnings: [],
+    runtime: {}
+  });
+
+  renderPage();
+
+  const returnChart = await screen.findByTestId('return-candle-chart').then((node) => node.querySelector('[data-chart-dates]'));
+  const netValueChart = screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-chart-dates]');
+  const expectedDates = ['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04'];
+  expect(JSON.parse(returnChart.getAttribute('data-chart-dates'))).toEqual(expectedDates);
+  expect(JSON.parse(netValueChart.getAttribute('data-chart-dates'))).toEqual(expectedDates);
 });
 
 test('clicking a return candle lists that day of trades', async () => {
@@ -320,7 +381,7 @@ test('clicking a return candle lists that day of trades', async () => {
   expect(screen.queryByText('000001.SZ')).not.toBeInTheDocument();
   expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
     'bt_1',
-    expect.objectContaining({ date: '2024-01-03', pageSize: 10 }),
+    expect.objectContaining({ date: '2024-01-03', pageSize: 20 }),
     undefined
   );
   await waitFor(() => expect(typedBacktestClient.getPositions).toHaveBeenCalledWith('bt_1', '2024-01-03', undefined));
@@ -335,7 +396,7 @@ test('clicking a return candle lists that day of trades', async () => {
   expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
   await waitFor(() => expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
     'bt_1',
-    expect.objectContaining({ date: undefined, pageSize: 10 }),
+    expect.objectContaining({ date: undefined, pageSize: 20 }),
     undefined
   ));
 });
@@ -492,7 +553,15 @@ test('loads paged trades and dated positions from result detail tabs', async () 
   });
   typedBacktestClient.getPositions.mockResolvedValue({
     date: '2026-08-13',
-    items: [{ symbol: '000001.SZ', name: '平安银行', quantity: 100, marketValue: 1050.55, costBasis: 987.44 }],
+    items: [
+      { symbol: '000001.SZ', name: '平安银行', quantity: 100, marketValue: 1050.55, costBasis: 987.44 },
+      ...Array.from({ length: 23 }, (_, index) => ({
+        symbol: `${String(index + 2).padStart(6, '0')}.SZ`,
+        quantity: 100,
+        marketValue: 1000,
+        costBasis: 900
+      }))
+    ],
     capabilityMessage: null
   });
 
@@ -504,12 +573,12 @@ test('loads paged trades and dated positions from result detail tabs', async () 
   expect(screen.queryByRole('columnheader', { name: '方向' })).not.toBeInTheDocument();
   expect(screen.getByRole('img', { name: '买入' })).toBeInTheDocument();
   expect(screen.getByRole('img', { name: '卖出' })).toBeInTheDocument();
-  expect(screen.getByText('第 1 页，本页 2 条')).toBeInTheDocument();
-  expect(typedBacktestClient.getTrades).toHaveBeenCalledWith('bt_1', expect.objectContaining({ pageSize: 10 }), undefined);
-  await userEvent.click(screen.getByTitle('2'));
+  expect(screen.getByText('本页 2 条')).toBeInTheDocument();
+  expect(typedBacktestClient.getTrades).toHaveBeenCalledWith('bt_1', expect.objectContaining({ pageSize: 20 }), undefined);
+  await userEvent.click(screen.getByRole('button', { name: '下一页' }));
   await waitFor(() => expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
     'bt_1',
-    expect.objectContaining({ cursor: 'cursor-2', pageSize: 10 }),
+    expect.objectContaining({ cursor: 'cursor-2', pageSize: 20 }),
     undefined
   ));
   screen.getByRole('tab', { name: '持仓快照' }).click();
@@ -518,7 +587,64 @@ test('loads paged trades and dated positions from result detail tabs', async () 
   expect(screen.getByText('987')).toBeInTheDocument();
   expect(screen.queryByText('1,050.55')).not.toBeInTheDocument();
   expect(screen.queryByText('987.44')).not.toBeInTheDocument();
+  expect(screen.getByText('000020.SZ')).toBeInTheDocument();
+  expect(screen.queryByText('000021.SZ')).not.toBeInTheDocument();
   expect(typedBacktestClient.getPositions).toHaveBeenCalledWith('bt_1', undefined, undefined);
+});
+
+test('provides first and last page controls for cursor-paged trades', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockImplementation((_runId, query) => {
+    if (query?.cursor === 'cursor-2') {
+      return Promise.resolve({ items: [{ tradeId: 'tr_2', symbol: '000002.SZ' }], nextCursor: 'cursor-3', hasNext: true });
+    }
+    if (query?.cursor === 'cursor-3') {
+      return Promise.resolve({ items: [{ tradeId: 'tr_3', symbol: '000003.SZ' }], nextCursor: null, hasNext: false });
+    }
+    return Promise.resolve({ items: [{ tradeId: 'tr_1', symbol: '000001.SZ' }], nextCursor: 'cursor-2', hasNext: true });
+  });
+
+  renderPage();
+
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '最后一页' }));
+  expect(await screen.findByText('000003.SZ')).toBeInTheDocument();
+  expect(screen.getByText('第 3 页')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '第一页' }));
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+  expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
+    'bt_1', expect.objectContaining({ cursor: undefined, pageSize: 20 }), undefined
+  );
+});
+
+test('positions pagination can move directly between the first and last page', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getPositions.mockResolvedValue({
+    date: '2026-08-13',
+    items: Array.from({ length: 25 }, (_, index) => ({ symbol: `${String(index + 1).padStart(6, '0')}.SZ` }))
+  });
+  typedBacktestClient.getTrades.mockResolvedValue({ items: [], nextCursor: null, hasNext: false });
+
+  renderPage();
+  await userEvent.click(await screen.findByRole('tab', { name: '持仓快照' }));
+
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+  expect(screen.queryByText('000025.SZ')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '最后一页' }));
+  expect(await screen.findByText('000025.SZ')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '第一页' }));
+  expect(screen.getByText('000001.SZ')).toBeInTheDocument();
+  expect(screen.queryByText('000025.SZ')).not.toBeInTheDocument();
 });
 
 test('generates and previews a report from a succeeded result', async () => {

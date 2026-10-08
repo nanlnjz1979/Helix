@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Table, Button, Input, Typography, message, Modal, Form, Select } from 'antd';
+import { Card, Button, Input, Typography, message, Modal, Form, Select } from 'antd';
+import Table from '../components/SkeletonTable';
 import { EditOutlined, CheckOutlined, CloseOutlined, SaveOutlined, PlusOutlined } from '@ant-design/icons';
 import api from '../services/api';
 

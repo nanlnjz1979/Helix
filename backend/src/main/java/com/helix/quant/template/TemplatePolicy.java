@@ -3,6 +3,12 @@ package com.helix.quant.template;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+/**
+ * 模板发布政策（不可变）。
+ *
+ * <p>领域不变量：版本号 {@code versionNo} 为正且单调递增；同一时刻仅有一条 {@code published} 政策生效。
+ * 构造时校验发布费/克隆价非负、克隆价区间合法（{@code max >= min}）、标签限制为正。</p>
+ */
 public record TemplatePolicy(
         int versionNo,
         BigDecimal publishFeePoints,

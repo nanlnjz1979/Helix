@@ -13,8 +13,14 @@ import java.util.Set;
 
 import com.helix.quant.entitlement.PermissionDeniedException;
 
+/**
+ * 设备注册与管理服务。
+ * 平台取值限定为 IOS/ANDROID/MINI_PROGRAM/WEB；推送令牌只存 SHA-256 哈希（不存明文）；
+ * 撤销前校验设备归属，防止越权操作他人设备。
+ */
 @Service
 public class DeviceService {
+    // 允许的设备平台白名单；入库前统一转大写再比对。
     private static final Set<String> PLATFORMS = Set.of("IOS", "ANDROID", "MINI_PROGRAM", "WEB");
     private final DeviceRepository repository;
 

@@ -15,6 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * {@link SimulatorSessionRepository} 的 JDBC 实现（PostgreSQL）。
+ *
+ * <p>组合状态更新以 {@code portfolio_state_version} 作乐观锁条件；会话的多个 JSON 列以 jsonb 存储，
+ * 读取时反序列化为 Map/List。</p>
+ */
 @Repository
 public class JdbcSimulatorSessionRepository implements SimulatorSessionRepository {
     private final JdbcOperations jdbc;
@@ -37,6 +43,7 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 """, this::mapOne, sessionId).stream().findFirst();
     }
 
+    // FOR UPDATE 行锁，需在事务内使用，用于串行化同一会话的推进
     @Override
     public Optional<SimulatorSessionRecord> findByIdForUpdate(String sessionId) {
         return jdbc.query("""
@@ -111,6 +118,7 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
         return session;
     }
 
+    // 乐观锁：仅当库中版本等于 expectedVersion 时更新，返回是否命中（false 即版本冲突）
     @Override
     public boolean updatePortfolioState(String sessionId, long expectedVersion, Map<String, Object> portfolioState,
                                         LocalDate asofDate, long nextVersion) {
@@ -125,6 +133,7 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
         return updated == 1;
     }
 
+    // 条件状态跃迁：仅当当前状态等于 fromStatus 时生效，避免并发下的重复或非法转换
     @Override
     public boolean updateStatus(String sessionId, String ownerId, String fromStatus, String toStatus) {
         int updated = jdbc.update("""

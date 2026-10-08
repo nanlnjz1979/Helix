@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, InputNumber, Modal, Space, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Form, Input, InputNumber, Modal, Space, Tag, Typography, message } from 'antd';
+import Table from '../components/SkeletonTable';
 import { EditOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
 

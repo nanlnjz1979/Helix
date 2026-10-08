@@ -10,6 +10,13 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 生命周期状态总览的 JDBC 实现。
+ *
+ * <p>涉及表：{@code lifecycle_policies}（策略，取 id='default'）、{@code lifecycle_cleanup_runs}（清理运行）、
+ * {@code lifecycle_artifact_projections}（制品状态投影）、{@code lifecycle_operational_alerts}（active 告警）。
+ * 数据访问异常统一转 {@link AdminLifecycleOverviewUnavailableException}。
+ */
 @Repository
 public class JdbcAdminLifecycleOverviewRepository implements AdminLifecycleOverviewRepository {
     private final JdbcOperations jdbc;
@@ -18,6 +25,7 @@ public class JdbcAdminLifecycleOverviewRepository implements AdminLifecycleOverv
         this.jdbc = jdbc;
     }
 
+    /** 加载生命周期状态投影；清理运行缺失时为 null，制品汇总在无数据时各计数为 0。 */
     @Override
     public Projection load(OffsetDateTime now) {
         try {
@@ -95,6 +103,7 @@ public class JdbcAdminLifecycleOverviewRepository implements AdminLifecycleOverv
         return value == null ? null : String.valueOf(value);
     }
 
+    /** 时间列归一化：兼容 OffsetDateTime/Timestamp/字符串三种驱动返回类型。 */
     private OffsetDateTime dateTime(Map<String, Object> row, String key) {
         Object value = row.get(key);
         if (value instanceof OffsetDateTime dateTime) return dateTime;

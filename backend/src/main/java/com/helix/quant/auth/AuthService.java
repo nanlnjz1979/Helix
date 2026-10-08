@@ -10,6 +10,13 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
+/**
+ * 认证核心服务：注册、登录、刷新令牌。
+ * 登录按「口令 → 邮箱已验证 → 强制改密 → MFA」的顺序校验，任一中间态返回对应挑战响应而非会话；
+ * 刷新令牌为轮换式：校验旧会话有效且哈希匹配后撤销旧会话并签发新会话；
+ * 口令错误与账号不存在返回同一文案以防账号枚举。
+ * 多个构造器用于兼容不同装配场景（如无 MFA、无邮箱验证的精简部署）。
+ */
 @Service
 public class AuthService {
     private final UserRepository users;

@@ -1,14 +1,105 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ConfigProvider, theme as antdTheme } from 'antd';
+import {
+  AppstoreOutlined,
+  BarChartOutlined,
+  CloseOutlined,
+  CodeOutlined,
+  CreditCardOutlined,
+  DashboardOutlined,
+  DatabaseOutlined,
+  DownOutlined,
+  ExperimentOutlined,
+  ExportOutlined,
+  FolderOpenOutlined,
+  FundOutlined,
+  MenuOutlined,
+  NotificationOutlined,
+  PieChartOutlined,
+  QuestionCircleOutlined,
+  SafetyCertificateOutlined,
+  ScheduleOutlined,
+  SlidersOutlined,
+  StockOutlined,
+  SwapOutlined,
+  RightOutlined
+} from '@ant-design/icons';
 import './helixWorkspace.css';
 import './workspaceTheme.css';
 import { typedEntitlementClient, typedNotificationClient } from '../../services/typedHelixApi';
 import useThemePreference from '../../theme/useThemePreference';
+import { formatNotificationTime, presentNotification } from './notificationPresentation';
 
-const nav = [
-  ['dashboard', '工作台', '研究'], ['my-strategies', '策略'], ['templates', '模板库'], ['my-templates', '我的模板'], ['backtest', '回测'], ['backtest-comparison', '回测比较'], ['batch-backtest', '批量回测'], ['factors', '因子研究'], ['alpha-lab', 'Alpha 实验室'], ['param-optimize', '参数优化'], ['portfolio', '组合研究'], ['data', '数据中心'], ['risk', '风险监控'], ['market', '行情监控', '交易'], ['sim', '模拟交易'], ['credits', '积分与权益', '账户'], ['security', '安全与设备'], ['data-export', '数据导出', '数据'], ['announcements', '系统公告', '系统'], ['faq', '帮助中心']
+const primaryNav = [
+  { key: 'dashboard', label: '工作台', Icon: DashboardOutlined },
+  { key: 'my-strategies', label: '策略', Icon: CodeOutlined },
+  { key: 'backtest', label: '回测', Icon: BarChartOutlined },
+  { key: 'factors', label: '因子研究', Icon: ExperimentOutlined }
 ];
+
+const navGroups = [
+  {
+    key: 'research-tools',
+    label: '研究工具',
+    Icon: ExperimentOutlined,
+    items: [
+      { key: 'templates', label: '模板库', Icon: AppstoreOutlined },
+      { key: 'my-templates', label: '我的模板', Icon: FolderOpenOutlined },
+      { key: 'backtest-comparison', label: '回测比较', Icon: FundOutlined },
+      { key: 'batch-backtest', label: '批量回测', Icon: ScheduleOutlined },
+      { key: 'alpha-lab', label: 'Alpha 实验室', Icon: ExperimentOutlined },
+      { key: 'param-optimize', label: '参数优化', Icon: SlidersOutlined },
+      { key: 'portfolio', label: '组合研究', Icon: PieChartOutlined }
+    ]
+  },
+  {
+    key: 'trading',
+    label: '交易',
+    Icon: StockOutlined,
+    items: [
+      { key: 'market', label: '行情监控', Icon: StockOutlined },
+      { key: 'sim', label: '模拟交易', Icon: SwapOutlined },
+      { key: 'risk', label: '风险监控', Icon: SafetyCertificateOutlined }
+    ]
+  },
+  {
+    key: 'data',
+    label: '数据',
+    Icon: DatabaseOutlined,
+    items: [
+      { key: 'data', label: '数据中心', Icon: DatabaseOutlined },
+      { key: 'data-export', label: '数据导出', Icon: ExportOutlined }
+    ]
+  },
+  {
+    key: 'account',
+    label: '账户与支持',
+    Icon: CreditCardOutlined,
+    items: [
+      { key: 'credits', label: '积分与权益', Icon: CreditCardOutlined },
+      { key: 'security', label: '安全与设备', Icon: SafetyCertificateOutlined },
+      { key: 'announcements', label: '系统公告', Icon: NotificationOutlined },
+      { key: 'faq', label: '帮助中心', Icon: QuestionCircleOutlined }
+    ]
+  }
+];
+
+function NavigationItem({ item, selected, onNavigate, collapsed = false }) {
+  const Icon = item.Icon;
+  return (
+    <button
+      type="button"
+      className={`workspace-nav-item ${selected === item.key ? 'active' : ''}`}
+      aria-current={selected === item.key ? 'page' : undefined}
+      onClick={() => onNavigate(item.key)}
+      title={collapsed ? item.label : undefined}
+    >
+      <Icon className="nav-icon" aria-hidden="true" />
+      <span className="workspace-nav-label">{item.label}</span>
+    </button>
+  );
+}
 
 const routeMap = { dashboard: '/dashboard', 'my-strategies': '/my-strategies', templates: '/templates', 'my-templates': '/my-templates', backtest: '/backtest', 'backtest-comparison': '/backtest-comparison', 'batch-backtest': '/batch-backtest', factors: '/factors', 'alpha-lab': '/alpha-lab', 'param-optimize': '/param-optimize', portfolio: '/portfolio', data: '/data', risk: '/risk', sim: '/sim', 'data-export': '/data-export', announcements: '/announcements', market: '/market', faq: '/faq', profile: '/profile', admin: '/admin/overview' };
 const breadcrumbLabels = {
@@ -44,16 +135,65 @@ function readCurrentUser() {
 }
 
 export default function HelixWorkspaceLayout({ children }) {
+  const sidebarRef = useRef(null);
+  const mobileNavTriggerRef = useRef(null);
+  const mobileNavCloseRef = useRef(null);
+  const mobileNavWasOpen = useRef(false);
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [openNavGroups, setOpenNavGroups] = useState(() => new Set());
   const [notifications, setNotifications] = useState(false);
   const [notificationState, setNotificationState] = useState({ loading: true, error: false, actionError: false, items: [] });
   const [accountSummary, setAccountSummary] = useState(null);
   const { theme: themePreference } = useThemePreference();
   const dark = themePreference === 'dark';
   const currentUser = readCurrentUser();
-  const selected = location.pathname.startsWith('/backtests') ? 'backtest' : (location.pathname.split('/')[1] || 'dashboard');
+  const routeSegment = location.pathname.split('/')[1] || 'dashboard';
+  const selected = location.pathname.startsWith('/backtests')
+    ? 'backtest'
+    : routeSegment === 'strategy' ? 'my-strategies' : routeSegment;
+  const activeGroup = navGroups.find((group) => group.items.some((item) => item.key === selected));
+
+  useEffect(() => {
+    if (activeGroup) {
+      setOpenNavGroups((current) => new Set(current).add(activeGroup.key));
+    }
+  }, [activeGroup?.key]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) {
+      if (mobileNavWasOpen.current) mobileNavTriggerRef.current?.focus();
+      mobileNavWasOpen.current = false;
+      return undefined;
+    }
+
+    mobileNavWasOpen.current = true;
+    mobileNavCloseRef.current?.focus();
+    const handleNavigationKeys = (event) => {
+      if (event.key === 'Escape') {
+        setMobileNavOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const focusable = Array.from(sidebarRef.current?.querySelectorAll('button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])') || [])
+        .filter((element) => !element.closest('[hidden]') && getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden');
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', handleNavigationKeys);
+    return () => window.removeEventListener('keydown', handleNavigationKeys);
+  }, [mobileNavOpen]);
   useEffect(() => {
     setNotifications(false);
   }, [location.pathname]);
@@ -75,8 +215,20 @@ export default function HelixWorkspaceLayout({ children }) {
       .catch(() => setNotificationState((current) => ({ ...current, loading: false, error: true })));
   }, []);
   useEffect(() => { loadNotifications(); }, [loadNotifications]);
-  const go = (key) => navigate(routeMap[key] || `/${key}`);
+  const go = (key) => {
+    setMobileNavOpen(false);
+    navigate(routeMap[key] || `/${key}`);
+  };
+  const toggleNavGroup = (key) => {
+    setOpenNavGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const logout = () => {
+    setMobileNavOpen(false);
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
@@ -109,15 +261,109 @@ export default function HelixWorkspaceLayout({ children }) {
   return (
     <ConfigProvider theme={{ algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm, token: themeToken }}>
     <div className={`helix-workspace ${dark ? 'workspace-theme-dark' : 'workspace-theme-light'}`} data-theme={themePreference}>
-      <aside className={`helix-sidebar ${collapsed ? 'collapsed' : ''}`}>
-        <div className="workspace-logo"><span className="helix-mark">H</span>{!collapsed && <span><b>Helix 量化</b><small>量化研究平台</small></span>}</div>
-        <nav className="workspace-nav">{nav.map(([key, label, section], index) => <React.Fragment key={key}>{section && (index === 0 || nav[index - 1][2] !== section) && !collapsed && <div className="nav-section">{section}</div>}<button type="button" className={selected === key || (key === 'backtest' && selected === 'strategy') ? 'active' : ''} onClick={() => go(key)} title={collapsed ? label : undefined}><span className="nav-icon" aria-hidden="true">{['⊞', '◈', '◫', '⊙', '⊞', '⊕', '⊛', '⊜', '⊛', '⊟', '⊗', '◉', '◎', '◑', '⊘', '⊡', '◌', '?'][index]}</span>{!collapsed && label}</button></React.Fragment>)}</nav>
+      {mobileNavOpen && <button type="button" tabIndex={-1} className="mobile-nav-backdrop" aria-label="关闭导航菜单" onClick={() => setMobileNavOpen(false)} />}
+      <aside
+        ref={sidebarRef}
+        className={`helix-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-nav-open' : ''}`}
+        role={mobileNavOpen ? 'dialog' : undefined}
+        aria-modal={mobileNavOpen ? 'true' : undefined}
+        aria-label={mobileNavOpen ? '工作区导航' : undefined}
+      >
+        <div className="workspace-logo">
+          <span className="helix-mark">H</span>
+          {!collapsed && <span className="workspace-brand"><b>Helix 量化</b><small>量化研究平台</small></span>}
+          {mobileNavOpen && <button ref={mobileNavCloseRef} type="button" className="mobile-nav-close" aria-label="关闭导航" onClick={() => setMobileNavOpen(false)}><CloseOutlined /></button>}
+        </div>
+        <nav className="workspace-nav" aria-label="工作区导航">
+          <div className="workspace-nav-primary">
+            {primaryNav.map((item) => <NavigationItem key={item.key} item={item} selected={selected} onNavigate={go} collapsed={collapsed} />)}
+          </div>
+          <div className="workspace-nav-groups">
+            {navGroups.map((group) => {
+              const expanded = openNavGroups.has(group.key);
+              const containsCurrent = group.items.some((item) => item.key === selected);
+              const GroupIcon = group.Icon;
+              const ChevronIcon = expanded ? DownOutlined : RightOutlined;
+              return (
+                <section className={`workspace-nav-group ${containsCurrent ? 'has-active-item' : ''}`} key={group.key}>
+                  <button
+                    type="button"
+                    className="workspace-nav-group-toggle"
+                    aria-expanded={expanded}
+                    aria-controls={`workspace-nav-group-${group.key}`}
+                    title={collapsed ? group.label : undefined}
+                    onClick={() => {
+                      if (collapsed) setCollapsed(false);
+                      toggleNavGroup(group.key);
+                    }}
+                  >
+                    {collapsed
+                      ? <GroupIcon className="nav-icon" aria-hidden="true" />
+                      : <><span>{group.label}</span><ChevronIcon aria-hidden="true" /></>}
+                  </button>
+                  <div className="workspace-nav-group-items" id={`workspace-nav-group-${group.key}`} hidden={!expanded}>
+                    {group.items.map((item) => <NavigationItem key={item.key} item={item} selected={selected} onNavigate={go} collapsed={collapsed} />)}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </nav>
         {currentUser?.role === 'admin' && <button className="workspace-admin-entry" onClick={() => go('admin')} title="管理后台"><span className="nav-icon">⚙</span>{!collapsed && '管理后台'}</button>}
         {!collapsed && <button className="credit-summary" onClick={() => go('credits')}><span><small>{accountSummary?.entitlements?.category?.name || (accountSummary?.unavailable ? '权益暂不可用' : '权益加载中')}</small><b>积分 →</b></span><strong>{accountSummary?.points?.availableBalance ?? '--'} <i>可用</i></strong><strong>{accountSummary?.points?.heldBalance ?? '--'} <i>冻结</i></strong></button>}
-        <button className="collapse-toggle" onClick={() => setCollapsed((value) => !value)}>{collapsed ? '→' : '← 收起'}</button>
+        {mobileNavOpen && <button type="button" className="mobile-nav-logout" onClick={logout}>退出登录</button>}
+        {!mobileNavOpen && <button type="button" className="collapse-toggle" onClick={() => setCollapsed((value) => !value)}>{collapsed ? '→' : '← 收起'}</button>}
       </aside>
       <div className="helix-workspace-main">
-        <header className="workspace-topbar"><div className="breadcrumb"><span>Helix 量化</span><b>/</b><strong>{breadcrumbLabels[selected] || selected}</strong></div><button className="workspace-search" onClick={() => window.alert('搜索功能将在后续切片接入')}>⌕ <span>搜索页面与操作…</span><kbd>⌘K</kbd></button><button className="notification-button" aria-label={unreadCount ? `通知，未读 ${unreadCount}` : '通知'} aria-expanded={notifications} onClick={() => setNotifications((value) => !value)}>♢{unreadCount > 0 && <em aria-label={`${unreadCount} 条未读通知`}>{unreadCount}</em>}</button><button type="button" className="help-button" aria-label="帮助" onClick={() => go('faq')}>?</button><button className="user-button" onClick={() => go('profile')}><span>研</span><small>研究员A<br /><i>标准版</i></small>⌄</button><button className="logout-button" onClick={logout}>退出登录</button>{notifications && <div className="notification-popover" role="dialog" aria-label="通知中心"><div className="notification-heading"><b>通知中心</b>{unreadCount > 0 && <span>{unreadCount} 条未读</span>}</div>{notificationState.loading ? <p>通知加载中</p> : notificationState.error ? <><p>通知暂时不可用</p><button type="button" onClick={loadNotifications}>重试</button></> : notificationState.items.length === 0 ? <p>暂无通知</p> : <ul>{notificationState.items.map((item) => <li key={item.id}><button type="button" className={item.read ? 'notification-item read' : 'notification-item'} onClick={() => markNotificationRead(item)} aria-label={item.type}>{item.type}<small>{item.createdAt ? new Date(item.createdAt).toLocaleString() : '--'}</small></button></li>)}</ul>}{notificationState.actionError && <p className="notification-error">通知状态更新失败</p>}</div>}</header>
+        <header className="workspace-topbar">
+          <button ref={mobileNavTriggerRef} type="button" className="mobile-nav-trigger" aria-label="打开导航菜单" aria-expanded={mobileNavOpen} onClick={() => { setCollapsed(false); setMobileNavOpen(true); }}><MenuOutlined /></button>
+          <div className="breadcrumb"><span>Helix 量化</span><b>/</b><strong>{breadcrumbLabels[selected] || selected}</strong></div>
+          <button className="workspace-search" onClick={() => window.alert('搜索功能将在后续切片接入')}>⌕ <span>搜索页面与操作…</span><kbd>⌘K</kbd></button>
+          <button className="notification-button" aria-label={unreadCount ? `通知，未读 ${unreadCount}` : '通知'} aria-expanded={notifications} onClick={() => setNotifications((value) => !value)}>♢{unreadCount > 0 && <em aria-label={`${unreadCount} 条未读通知`}>{unreadCount}</em>}</button>
+          <button type="button" className="help-button" aria-label="帮助" onClick={() => go('faq')}>?</button>
+          <button className="user-button" onClick={() => go('profile')}><span>研</span><small>研究员A<br /><i>标准版</i></small>⌄</button>
+          <button className="logout-button" onClick={logout}>退出登录</button>
+          {notifications && (
+            <div className="notification-popover" role="dialog" aria-label="通知中心">
+              <div className="notification-heading"><b>通知中心</b>{unreadCount > 0 && <span>{unreadCount} 条未读</span>}</div>
+              {notificationState.loading
+                ? <p>通知加载中</p>
+                : notificationState.error
+                  ? <><p>通知暂时不可用</p><button type="button" onClick={loadNotifications}>重试加载</button></>
+                  : notificationState.items.length === 0
+                    ? <p>暂无通知</p>
+                    : (
+                      <ul>
+                        {notificationState.items.map((item) => {
+                          const presentation = presentNotification(item);
+                          return (
+                            <li key={item.id}>
+                              <button
+                                type="button"
+                                className={`notification-item ${item.read ? 'read' : ''}`}
+                                onClick={() => markNotificationRead(item)}
+                              >
+                                <span className="notification-item-heading">
+                                  <strong>{presentation.title}</strong>
+                                  {presentation.severity && <span className={`notification-severity severity-${presentation.severityTone}`}>{presentation.severity}</span>}
+                                </span>
+                                <span className="notification-item-description">{presentation.description}</span>
+                                <span className="notification-item-meta">
+                                  <span className={`notification-status ${item.read ? 'is-read' : 'is-unread'}`}>
+                                    <i aria-hidden="true" />{item.read ? '已读' : '未读'}
+                                  </span>
+                                  <time dateTime={item.createdAt || undefined}>{formatNotificationTime(item.createdAt)}</time>
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+              {notificationState.actionError && <p className="notification-error">标记已读失败，请再次选择该通知重试。</p>}
+            </div>
+          )}
+        </header>
         <main className="workspace-content">{children}</main>
       </div>
     </div>

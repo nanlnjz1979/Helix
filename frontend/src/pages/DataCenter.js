@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Drawer, Space, Tag, Typography } from 'antd';
+import Table from '../components/SkeletonTable';
 import { EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { typedDatasetClient } from '../services/typedHelixApi';
 
@@ -58,7 +59,7 @@ export default function DataCenter() {
     </div>
     {state.error && <Alert type="error" showIcon message="数据集目录加载失败" description={state.error?.response?.data?.message || state.error.message || '请稍后重试'} action={<Button aria-label="重试" onClick={load}>重试</Button>} />}
     {!state.error && !state.loading && items.length === 0 && <Alert type="info" showIcon message="暂无可用数据集" description="当前账号没有可用于回测的 ready 数据集版本。" />}
-    <Card>{state.loading ? <div aria-live="polite">正在加载数据集目录</div> : items.length === 0 ? <Empty description="暂无授权数据集" /> : <Table rowKey={(item) => `${item.id}:${item.version}`} columns={columns} dataSource={items} pagination={false} />}</Card>
+    <Card><Table loading={state.loading} rowKey={(item) => `${item.id}:${item.version}`} columns={columns} dataSource={items} pagination={false} locale={{ emptyText: '暂无授权数据集' }} /></Card>
     <Drawer title={selected ? `数据质量：${selected.id} / ${selected.version}` : '数据质量'} width={560} open={Boolean(selected)} onClose={() => setSelected(null)}>
       {qualityState.loading && <div aria-live="polite">正在加载质量详情</div>}
       {qualityState.error && <Alert type="error" showIcon message="质量详情加载失败" description={qualityState.error?.response?.data?.message || qualityState.error.message || '请稍后重试'} />}

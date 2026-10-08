@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
+/** 模拟会话对外响应体，由 {@link SimulatorSessionRecord} 映射而来（不含策略代码等内部字段）。 */
 public record SimulatorSessionResponse(
         String id,
         String status,
@@ -26,9 +27,11 @@ public record SimulatorSessionResponse(
         String sourceStrategyName,
         SourceDateRange sourceDateRange) {
 
+    /** 来源回测的日期区间。 */
     public record SourceDateRange(LocalDate start, LocalDate end) {
     }
 
+    /** 由持久化记录构造响应；cash 取组合状态中的现金，缺失时回退为 initialCapital。 */
     public static SimulatorSessionResponse from(SimulatorSessionRecord session) {
         BigDecimal cash = null;
         if (session.portfolioState() != null && session.portfolioState().get("cash") != null) {

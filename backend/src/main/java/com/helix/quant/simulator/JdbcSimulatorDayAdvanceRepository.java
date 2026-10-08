@@ -13,6 +13,12 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * {@link SimulatorDayAdvanceRepository} 的 JDBC 实现（PostgreSQL）。
+ *
+ * <p>状态流转用带条件的 UPDATE（如 {@code WHERE status = 'QUEUED'}）实现，天然避免并发下的非法跃迁；
+ * request/result_summary 以 jsonb 存储，读取时反序列化。</p>
+ */
 @Repository
 public class JdbcSimulatorDayAdvanceRepository implements SimulatorDayAdvanceRepository {
     private final JdbcOperations jdbc;
@@ -105,6 +111,7 @@ public class JdbcSimulatorDayAdvanceRepository implements SimulatorDayAdvanceRep
         return advance;
     }
 
+    // 仅 FAILED/CANCELLED 可重置；清空 Gateway 关联与完成信息，回到干净的 QUEUED 重试状态
     @Override
     public SimulatorDayAdvanceRecord requeueFailed(String advanceId, Map<String, Object> request,
                                                    long portfolioStateVersionBefore) {
@@ -133,6 +140,7 @@ public class JdbcSimulatorDayAdvanceRepository implements SimulatorDayAdvanceRep
                 """, gatewayRequestId, celeryTaskId, advanceId);
     }
 
+    // 带 WHERE status='QUEUED' 的条件更新，保证并发下不会把终态推进误改为 RUNNING
     @Override
     public void markRunning(String advanceId) {
         jdbc.update("""

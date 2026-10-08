@@ -1,36 +1,40 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Tabs, Form, Input, Button, Card, message, TreeSelect, InputNumber, Switch } from 'antd';
-import { CodeOutlined, SaveOutlined, EyeOutlined, ArrowLeftOutlined, PlayCircleOutlined, StopOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { Form, Input, Button, message, TreeSelect, InputNumber, Switch } from 'antd';
+import {
+  ArrowLeftOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  CodeOutlined,
+  EyeOutlined,
+  FileSearchOutlined,
+  PlayCircleOutlined,
+  ProfileOutlined,
+  SaveOutlined,
+  SlidersOutlined,
+  StopOutlined
+} from '@ant-design/icons';
+import Editor from '@monaco-editor/react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { typedStrategyClient } from '../services/typedHelixApi';
 import { compileArtifact as toCompileArtifact, compileLogLines, compileStrategy } from '../services/strategyCompile';
 import STRATEGY_TYPES from '../constants/strategyTypes';
+import './StrategyEdit.css';
 
-const { TabPane } = Tabs;
 const { TextArea } = Input;
 const { TreeNode } = TreeSelect;
 
-// 轻量代码编辑器占位（与创建页一致）
-const MonacoEditor = ({ value, onChange }) => {
-  return (
-    <div style={{ border: '1px solid #d9d9d9', borderRadius: 4, minHeight: 400, backgroundColor: '#f0f2f5' }}>
-      <div style={{ padding: 12, fontSize: 14, backgroundColor: '#e6f7ff', borderBottom: '1px solid #d9d9d9' }}>
-        <CodeOutlined /> 策略代码编辑器 (Monaco Editor)
-      </div>
-      <TextArea
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        style={{ minHeight: 350, border: 0, resize: 'vertical' }}
-        placeholder="在此输入策略代码..."
-      />
-    </div>
-  );
-};
+const editorSections = [
+  { key: 'basic', label: '基本信息', detail: '名称、描述与类型', icon: <ProfileOutlined /> },
+  { key: 'code', label: '代码', detail: '编写并编译策略', icon: <CodeOutlined /> },
+  { key: 'params', label: '参数', detail: '调整策略参数', icon: <SlidersOutlined /> },
+  { key: 'preview', label: '预览', detail: '检查保存内容', icon: <FileSearchOutlined /> }
+];
 
 const StrategyEdit = () => {
   const navigate = useNavigate();
   const { id } = useParams();
-  const [activeTab, setActiveTab] = useState('basic');
+  const [activeTab, setActiveTab] = useState('code');
+  const [compileOutputTab, setCompileOutputTab] = useState('logs');
   const [form] = Form.useForm();
   const [code, setCode] = useState('');
   const [saving, setSaving] = useState(false);
@@ -48,10 +52,11 @@ const StrategyEdit = () => {
 
   // 编译相关状态
   const [compiling, setCompiling] = useState(false);
-  const [compileStatus, setCompileStatus] = useState('idle'); // idle | running | success | error
+  const [compileStatus, setCompileStatus] = useState('idle'); // idle | running | success | error | cancelled
   const [compileLogs, setCompileLogs] = useState([]);
   const [compileArtifact, setCompileArtifact] = useState(null);
   const compileSourceRef = useRef(null);
+  const compileTabRefs = useRef({});
 
   // 策略类型来自 Java API 契约，避免依赖已下线的旧分类接口。
   useEffect(() => {
@@ -62,7 +67,7 @@ const StrategyEdit = () => {
   // 从代码中解析参数（简化解析器，与模板页一致模式）
   const parseParamsFromCode = (codeStr) => {
     const params = [];
-    const paramClassRegex = /class\s+StrategyParams[\s\S]*?def\s+__init__\(self\):([\s\S]*?)class|$/;
+    const paramClassRegex = /class\s+StrategyParams[\s\S]*?def\s+__init__\(self\):([\s\S]*?)(?=\n\S|$)/;
     const match = (codeStr || '').match(paramClassRegex);
     if (match && match[1]) {
       const lines = match[1].split('\n');
@@ -211,10 +216,14 @@ const StrategyEdit = () => {
     setCompileLogs(['开始编译当前编辑器中的代码...']);
     setCompileArtifact(null);
     setCompileStatus('running');
+    setCompileOutputTab('logs');
     setCompiling(true);
 
     try {
-      const result = await compileStrategy(id, code, { signal: controller.signal });
+      const entryPoint = existingStrategy?.parameters?.strategyEntryPoint === 'qwesdk_script_v1'
+        ? 'qwesdk_script_v1'
+        : 'qwesdk_callback_v1';
+      const result = await compileStrategy(id, code, { entryPoint, signal: controller.signal });
       if (compileSourceRef.current !== controller) return;
       const lines = compileLogLines(result);
       setCompileLogs(lines.length > 0 ? lines : ['编译完成']);
@@ -247,130 +256,260 @@ const StrategyEdit = () => {
       controller.abort();
       compileSourceRef.current = null;
       setCompiling(false);
-      setCompileStatus('idle');
+      setCompileStatus('cancelled');
       setCompileLogs(prev => [...prev, '已停止编译']);
     }
   };
 
+  const handleCompileTabKeyDown = (event) => {
+    const keys = ['logs', 'artifact'];
+    const currentIndex = keys.indexOf(compileOutputTab);
+    let nextIndex = currentIndex;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % keys.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + keys.length) % keys.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = keys.length - 1;
+    else return;
+
+    event.preventDefault();
+    const nextTab = keys[nextIndex];
+    setCompileOutputTab(nextTab);
+    compileTabRefs.current[nextTab]?.focus();
+  };
+
   if (loading) {
-    return <div style={{ padding: 24 }}>加载中...</div>;
+    return <div className="se-loading" role="status">加载策略中...</div>;
   }
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/my-strategies')}>返回我的策略</Button>
-          <h2 style={{ margin: 0 }}>编辑策略</h2>
+    <div className="se-page">
+      <header className="se-header">
+        <div className="se-header-main">
+          <Button
+            aria-label="返回我的策略"
+            className="se-back-button"
+            icon={<ArrowLeftOutlined />}
+            onClick={() => navigate('/my-strategies')}
+          />
+          <div className="se-title-block">
+            <h1>编辑策略</h1>
+            <span title={existingStrategy?.name}>{existingStrategy?.name || '未命名策略'}</span>
+          </div>
         </div>
-        <div>
-          <Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={saving}>
-            保存修改
-          </Button>
-        </div>
-      </div>
+        <Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={saving}>
+          保存修改
+        </Button>
+      </header>
 
-      <Card>
-        <Tabs activeKey={activeTab} onChange={setActiveTab}>
-          <TabPane tab="基本信息" key="basic">
-            <Form form={form} layout="vertical">
-              <Form.Item name="name" label="策略名称" rules={[{ required: true, message: '请输入策略名称' }]}>
-                <Input placeholder="请输入策略名称" />
-              </Form.Item>
-              <Form.Item name="description" label="策略描述" rules={[{ required: true, message: '请输入策略描述' }]}>
-                <TextArea rows={4} placeholder="请输入策略描述" />
-              </Form.Item>
-              <Form.Item name="categoryId" label="策略类型（树形）">
-                <TreeSelect
-                  placeholder="请选择策略类型（可选）"
-                  allowClear
-                  treeDefaultExpandAll
-                  style={{ width: '100%' }}
-                  loading={loadingCategories}
-                  value={selectedCategoryId}
-                  onChange={(val) => {
-                    setSelectedCategoryId(val);
-                    const found = findNodeAndRoot(allCategories, val, null);
-                    setSelectedRootType(found?.rootName || '');
-                  }}
-                >
-                  {renderTreeNodes(allCategories)}
-                </TreeSelect>
-              </Form.Item>
-            </Form>
-          </TabPane>
+      <div className="se-workbench">
+        <nav className="se-navigation" aria-label="策略编辑">
+          {editorSections.map((section) => (
+            <button
+              aria-current={activeTab === section.key ? 'page' : undefined}
+              className={`se-navigation-item${activeTab === section.key ? ' is-active' : ''}`}
+              key={section.key}
+              onClick={() => setActiveTab(section.key)}
+              type="button"
+            >
+              <span className="se-navigation-icon" aria-hidden="true">{section.icon}</span>
+              <span className="se-navigation-copy">
+                <strong>{section.label}</strong>
+                <small>{section.detail}</small>
+              </span>
+            </button>
+          ))}
+        </nav>
 
-          <TabPane tab="代码编辑" key="code">
-            <MonacoEditor value={code} onChange={(val) => { setCode(val); parseParamsFromCode(val); }} />
-          </TabPane>
-
-          <TabPane tab="参数配置" key="params">
-            {parsedParams && parsedParams.length > 0 ? (
-              <Form layout="vertical">
-                {parsedParams.map((p, idx) => (
-                  <Form.Item key={p.name} label={`${p.name}${p.description ? ` - ${p.description}` : ''}`}>
-                    {p.type === 'number' ? (
-                      <InputNumber style={{ width: '100%' }} value={p.value} onChange={(val) => updateParamValue(idx, val)} />
-                    ) : p.type === 'boolean' ? (
-                      <Switch checked={!!p.value} onChange={(checked) => updateParamValue(idx, checked)} />
-                    ) : (
-                      <Input value={String(p.value)} onChange={(e) => updateParamValue(idx, e.target.value)} />
-                    )}
-                  </Form.Item>
-                ))}
+        <main className="se-main">
+          {activeTab === 'basic' && (
+            <section className="se-section" aria-labelledby="se-basic-heading">
+              <div className="se-section-heading">
+                <h2 id="se-basic-heading">基本信息</h2>
+                <p>维护策略的名称、说明和所属类型。</p>
+              </div>
+              <Form className="se-form se-basic-form" form={form} layout="vertical">
+                <Form.Item name="name" label="策略名称" rules={[{ required: true, message: '请输入策略名称' }]}>
+                  <Input placeholder="请输入策略名称" maxLength={100} />
+                </Form.Item>
+                <Form.Item name="categoryId" label="策略类型">
+                  <TreeSelect
+                    placeholder="请选择策略类型（可选）"
+                    allowClear
+                    treeDefaultExpandAll
+                    loading={loadingCategories}
+                    value={selectedCategoryId}
+                    onChange={(value) => {
+                      setSelectedCategoryId(value);
+                      const found = findNodeAndRoot(allCategories, value, null);
+                      setSelectedRootType(found?.rootName || '');
+                    }}
+                  >
+                    {renderTreeNodes(allCategories)}
+                  </TreeSelect>
+                </Form.Item>
+                <Form.Item name="description" label="策略描述" rules={[{ required: true, message: '请输入策略描述' }]}>
+                  <TextArea rows={5} placeholder="描述策略逻辑和适用场景" maxLength={1000} showCount />
+                </Form.Item>
               </Form>
-            ) : (
-              <p style={{ color: '#888', textAlign: 'center' }}>未解析到参数，请在代码中定义 StrategyParams 类，并在构造函数中以“self.name = value # 描述”的形式声明参数。</p>
-            )}
-          </TabPane>
+            </section>
+          )}
 
-          <TabPane tab="代码编译" key="compile">
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Button type="primary" icon={<PlayCircleOutlined />} onClick={startCompile} disabled={compiling}>开始编译</Button>
-                <Button danger icon={<StopOutlined />} onClick={stopCompile} disabled={!compiling}>停止</Button>
+          {activeTab === 'code' && (
+            <section className="se-section se-code-section" aria-labelledby="se-code-heading">
+              <div className="se-section-heading se-code-heading">
+                <div>
+                  <h2 id="se-code-heading">策略代码</h2>
+                  <p>编辑 Python 策略，并在保存前运行编译检查。</p>
+                </div>
+                <div className="se-code-actions">
+                  <span className="se-language-label">Python</span>
+                  <Button
+                    type="primary"
+                    aria-label="编译代码"
+                    icon={<PlayCircleOutlined />}
+                    onClick={startCompile}
+                    disabled={compiling}
+                  >
+                    编译
+                  </Button>
+                  <Button danger icon={<StopOutlined />} onClick={stopCompile} disabled={!compiling}>
+                    停止
+                  </Button>
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {compileStatus === 'running' && <span style={{ color: '#1890ff' }}><PlayCircleOutlined /> 编译中</span>}
-                {compileStatus === 'success' && <span style={{ color: '#52c41a' }}><CheckCircleOutlined /> 编译成功</span>}
-                {compileStatus === 'error' && <span style={{ color: '#ff4d4f' }}><CloseCircleOutlined /> 编译失败</span>}
-                {compileStatus === 'idle' && <span style={{ color: '#888' }}>未开始</span>}
+
+              <div className="se-editor-frame">
+                <Editor
+                  height="min(54vh, 520px)"
+                  defaultLanguage="python"
+                  theme="vs"
+                  value={code}
+                  onChange={(value) => {
+                    const nextCode = value || '';
+                    setCode(nextCode);
+                    parseParamsFromCode(nextCode);
+                  }}
+                  options={{
+                    automaticLayout: true,
+                    minimap: { enabled: false },
+                    fontSize: 13,
+                    scrollBeyondLastLine: false,
+                    wordWrap: 'on',
+                    lineNumbers: 'on',
+                    folding: true,
+                    tabSize: 4,
+                    padding: { top: 12, bottom: 12 }
+                  }}
+                />
               </div>
-            </div>
-            <Card title="编译日志" style={{ marginBottom: 16 }}>
-              <pre style={{ backgroundColor: '#f5f5f5', padding: 16, borderRadius: 4, maxHeight: '300px', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', fontFamily: 'Consolas, Menlo, Monaco, source-code-pro, monospace' }}>
-                {compileLogs.length > 0 ? compileLogs.join('\n') : '暂无日志'}
-              </pre>
-            </Card>
-            <Card title="编译产物">
-              {compileArtifact ? (
-                <pre style={{ backgroundColor: '#f5f5f5', padding: 16, borderRadius: 4, maxHeight: '300px', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', fontFamily: 'Consolas, Menlo, Monaco, source-code-pro, monospace' }}>
-                  {JSON.stringify(compileArtifact, null, 2)}
-                </pre>
+
+              <section className="se-output-panel" aria-label="编译输出">
+                <div className="se-output-toolbar">
+                  <div className="se-output-tabs" role="tablist" aria-label="编译结果视图">
+                    <button
+                      id="se-logs-tab"
+                      aria-selected={compileOutputTab === 'logs'}
+                      aria-controls="se-output-panel"
+                      ref={(element) => { compileTabRefs.current.logs = element; }}
+                      tabIndex={compileOutputTab === 'logs' ? 0 : -1}
+                      onClick={() => setCompileOutputTab('logs')}
+                      onKeyDown={handleCompileTabKeyDown}
+                      role="tab"
+                      type="button"
+                    >
+                      日志
+                    </button>
+                    <button
+                      id="se-artifact-tab"
+                      aria-selected={compileOutputTab === 'artifact'}
+                      aria-controls="se-output-panel"
+                      ref={(element) => { compileTabRefs.current.artifact = element; }}
+                      tabIndex={compileOutputTab === 'artifact' ? 0 : -1}
+                      onClick={() => setCompileOutputTab('artifact')}
+                      onKeyDown={handleCompileTabKeyDown}
+                      role="tab"
+                      type="button"
+                    >
+                      产物
+                    </button>
+                  </div>
+                  <span className={`se-compile-status is-${compileStatus}`} role="status" aria-live="polite">
+                    {compileStatus === 'running' && <><PlayCircleOutlined /> 编译中</>}
+                    {compileStatus === 'success' && <><CheckCircleOutlined /> 编译成功</>}
+                    {compileStatus === 'error' && <><CloseCircleOutlined /> 编译失败</>}
+                    {compileStatus === 'cancelled' && <><StopOutlined /> 已停止</>}
+                    {compileStatus === 'idle' && '尚未编译'}
+                  </span>
+                </div>
+                <div
+                  className="se-output-content"
+                  id="se-output-panel"
+                  aria-labelledby={compileOutputTab === 'logs' ? 'se-logs-tab' : 'se-artifact-tab'}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
+                  {compileOutputTab === 'logs' ? (
+                    <pre>{compileLogs.length > 0 ? compileLogs.join('\n') : '编译日志将在这里显示。'}</pre>
+                  ) : compileArtifact ? (
+                    <pre>{JSON.stringify(compileArtifact, null, 2)}</pre>
+                  ) : (
+                    <p>编译成功后，结构化产物会显示在这里。</p>
+                  )}
+                </div>
+              </section>
+            </section>
+          )}
+
+          {activeTab === 'params' && (
+            <section className="se-section" aria-labelledby="se-params-heading">
+              <div className="se-section-heading">
+                <h2 id="se-params-heading">参数配置</h2>
+                <p>参数从策略代码中的 StrategyParams 自动解析。</p>
+              </div>
+              {parsedParams.length > 0 ? (
+                <Form className="se-form se-params-form" layout="vertical">
+                  {parsedParams.map((parameter, index) => (
+                    <Form.Item key={parameter.name} label={parameter.description ? `${parameter.name} · ${parameter.description}` : parameter.name}>
+                      {parameter.type === 'number' ? (
+                        <InputNumber style={{ width: '100%' }} value={parameter.value} onChange={(value) => updateParamValue(index, value)} />
+                      ) : parameter.type === 'boolean' ? (
+                        <Switch checked={!!parameter.value} onChange={(checked) => updateParamValue(index, checked)} />
+                      ) : (
+                        <Input value={String(parameter.value)} onChange={(event) => updateParamValue(index, event.target.value)} />
+                      )}
+                    </Form.Item>
+                  ))}
+                </Form>
               ) : (
-                <div style={{ color: '#888' }}>暂无产物（编译成功后显示）</div>
+                <div className="se-empty-state">
+                  <p>未解析到参数</p>
+                  <span>在代码中定义 StrategyParams，并按 `self.name = value # 描述` 声明参数。</span>
+                  <Button type="link" onClick={() => setActiveTab('code')}>转到代码编辑</Button>
+                </div>
               )}
-            </Card>
-          </TabPane>
+            </section>
+          )}
 
-          <TabPane tab="预览保存" key="preview">
-            <div style={{ marginBottom: 16 }}>
-              <EyeOutlined /> 预览
-            </div>
-            <Card title="基本信息" style={{ marginBottom: 16 }}>
-              <p><strong>策略名称：</strong>{form.getFieldValue('name') || '-'}</p>
-              <p><strong>策略描述：</strong>{form.getFieldValue('description') || '-'}</p>
-              <p><strong>策略类型：</strong>{(['技术指标','机器学习','统计套利','事件驱动'].includes(selectedRootType) ? selectedRootType : (existingStrategy?.strategyType || '技术指标')) || '-'}</p>
-              <p><strong>状态：</strong>{existingStrategy?.status || '未启用'}</p>
-            </Card>
-            <Card title="代码预览">
-               <pre style={{ backgroundColor: '#f5f5f5', padding: 16, borderRadius: 4, maxHeight: '400px', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', fontFamily: 'Consolas, Menlo, Monaco, source-code-pro, monospace' }}>
- {code || ''}
-               </pre>
-            </Card>
-          </TabPane>
-        </Tabs>
-      </Card>
+          {activeTab === 'preview' && (
+            <section className="se-section" aria-labelledby="se-preview-heading">
+              <div className="se-section-heading">
+                <h2 id="se-preview-heading">保存预览</h2>
+                <p>确认策略信息与代码后保存修改。</p>
+              </div>
+              <dl className="se-preview-details">
+                <div><dt>策略名称</dt><dd>{form.getFieldValue('name') || '-'}</dd></div>
+                <div><dt>策略类型</dt><dd>{(['技术指标', '机器学习', '统计套利', '事件驱动'].includes(selectedRootType) ? selectedRootType : (existingStrategy?.strategyType || '技术指标'))}</dd></div>
+                <div><dt>状态</dt><dd>{existingStrategy?.status || '未启用'}</dd></div>
+                <div className="se-preview-description"><dt>策略描述</dt><dd>{form.getFieldValue('description') || '-'}</dd></div>
+              </dl>
+              <div className="se-preview-code">
+                <div className="se-preview-code-heading"><EyeOutlined /> 代码预览</div>
+                <pre>{code || '暂无策略代码'}</pre>
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 };

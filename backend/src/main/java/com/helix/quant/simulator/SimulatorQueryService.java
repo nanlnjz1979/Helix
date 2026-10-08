@@ -11,6 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * 模拟会话的只读查询服务：账户、持仓、成交、推进记录、净值曲线与风险事件。
+ *
+ * <p>每个查询入口先做归属校验（{@link #requireOwned}），保证只能读取当前用户自己的会话。
+ * 多个构造器用于兼容无账本/无推进仓储的测试场景，缺失依赖时按空结果降级。</p>
+ */
 @Service
 public class SimulatorQueryService {
     private final SimulatorSessionRepository sessions;
@@ -33,6 +39,7 @@ public class SimulatorQueryService {
         this.advances = advances;
     }
 
+    /** 列出用户名下账户摘要（最多 100 条，按更新时间倒序）。 */
     public SimulatorAccountList listAccounts(String ownerId) {
         List<SimulatorSessionRecord> records = sessions.listByOwner(ownerId, 100);
         List<SimulatorAccountSummary> items = new ArrayList<>();
@@ -42,6 +49,7 @@ public class SimulatorQueryService {
         return new SimulatorAccountList(List.copyOf(items));
     }
 
+    /** 查询某交易日持仓明细；{@code date} 为空时取最近一个有快照的交易日。 */
     public Map<String, Object> positions(String ownerId, String sessionId, LocalDate date) {
         requireOwned(ownerId, sessionId);
         List<SimulatorLedgerRepository.SimulatorPositionWrite> positions =
@@ -59,6 +67,7 @@ public class SimulatorQueryService {
         return Map.of("items", items);
     }
 
+    /** 查询成交明细；pageSize 夹取到 [1, 200]。 */
     public Map<String, Object> trades(String ownerId, String sessionId, LocalDate tradeDate, int pageSize) {
         requireOwned(ownerId, sessionId);
         int limit = Math.min(Math.max(pageSize, 1), 200);
@@ -82,6 +91,7 @@ public class SimulatorQueryService {
         return Map.of("items", items);
     }
 
+    /** 分页查询推进记录；pageSize 夹取到 [1, 100]，多取一条以判断 hasNext。 */
     public SimulatorAdvanceList listAdvances(String ownerId, String sessionId, int page, int pageSize) {
         requireOwned(ownerId, sessionId);
         int safePage = Math.max(page, 1);
@@ -98,18 +108,21 @@ public class SimulatorQueryService {
         return new SimulatorAdvanceList(List.copyOf(items), safePage, safePageSize, hasNext);
     }
 
+    /** 查询完整净值曲线（按交易日升序）。 */
     public Map<String, Object> equityCurve(String ownerId, String sessionId) {
         requireOwned(ownerId, sessionId);
         List<Map<String, Object>> items = ledger == null ? List.of() : ledger.listEquityCurve(sessionId);
         return Map.of("items", items);
     }
 
+    /** 查询最近 100 条风险事件。 */
     public Map<String, Object> riskEvents(String ownerId, String sessionId) {
         requireOwned(ownerId, sessionId);
         List<Map<String, Object>> items = ledger == null ? List.of() : ledger.listRiskEvents(sessionId, 100);
         return Map.of("items", items);
     }
 
+    /** 校验会话归属当前用户；不存在或不属于该用户时抛 {@link SimulatorNotFoundException}。 */
     private SimulatorSessionRecord requireOwned(String ownerId, String sessionId) {
         return sessions.findByIdForOwner(sessionId, ownerId)
                 .orElseThrow(() -> new SimulatorNotFoundException(sessionId));

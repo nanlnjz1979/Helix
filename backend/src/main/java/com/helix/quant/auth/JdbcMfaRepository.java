@@ -7,6 +7,10 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * MfaRepository 的 JDBC 实现（表 user_mfa、mfa_recovery_codes、mfa_challenges）。
+ * 恢复码与挑战的消费、限次均以条件 UPDATE 原子完成；enable 会先清空旧恢复码再写入新一批。
+ */
 @Repository
 public class JdbcMfaRepository implements MfaRepository {
     private final JdbcOperations jdbc;

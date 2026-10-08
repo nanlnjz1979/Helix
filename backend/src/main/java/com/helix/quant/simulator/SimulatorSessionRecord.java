@@ -6,11 +6,20 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 模拟会话的持久化记录，是模拟交易的聚合根。
+ *
+ * <p>状态机：{@code CREATED → RUNNING ⇄ PAUSED → STOPPED}；仅 RUNNING 会话可推进或 catch-up。</p>
+ *
+ * <p>策略代码在创建时从来源回测快照冻结，之后不再变化；{@code portfolioState} 与
+ * {@code portfolioStateVersion} 构成组合状态的乐观锁，每次成功推进版本 +1。</p>
+ */
 public record SimulatorSessionRecord(
         String id,
         String ownerId,
         String strategyVersionId,
         String sourceBacktestRunId,
+        // 会话状态机见类注释
         String status,
         String entryPoint,
         Map<String, Object> dataset,
@@ -22,7 +31,9 @@ public record SimulatorSessionRecord(
         BigDecimal initialCapital,
         LocalDate startDate,
         LocalDate asofDate,
+        // 组合状态快照（现金/持仓等），推进成功时随版本号一起更新
         Map<String, Object> portfolioState,
+        // 乐观锁版本，初始 0，每次成功推进 +1
         long portfolioStateVersion,
         String qwesdkVersion,
         String agreementVersion,

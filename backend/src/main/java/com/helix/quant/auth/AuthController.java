@@ -4,12 +4,18 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
+/**
+ * 认证入口：注册、登录、刷新令牌。
+ * 登录可能返回多种结果：直接下发会话（200），或要求先完成 MFA / 强制改密（202，携带挑战信息）。
+ */
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
     private final AuthService service;
     public AuthController(AuthService service) { this.service = service; }
+    /** 注册新账号；成功返回 201 与会话（或邮箱验证等中间态响应）。 */
     @PostMapping("/register") public ResponseEntity<AuthSessionResponse> register(@RequestBody Credentials request) { return ResponseEntity.status(201).body(service.register(request.email(), request.password())); }
+    /** 登录：需要 MFA 或强制改密时返回 202 中间态响应，否则返回 200 会话。 */
     @PostMapping("/login") public ResponseEntity<?> login(@RequestBody Credentials request) {
         AuthSessionResponse response = service.login(request.email(), request.password());
         if (response instanceof MfaChallengeResponse || response instanceof PasswordChangeRequiredResponse) {
@@ -17,7 +23,10 @@ public class AuthController {
         }
         return ResponseEntity.ok(response);
     }
+    /** 用刷新令牌换取新的访问/刷新令牌。 */
     @PostMapping("/refresh") public AuthSessionResponse refresh(@RequestBody RefreshRequest request) { return service.refresh(request.refreshToken()); }
+    /** 账号密码请求体。 */
     public record Credentials(String email, String password) {}
+    /** 刷新令牌请求体。 */
     public record RefreshRequest(String refreshToken) {}
 }

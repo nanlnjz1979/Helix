@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -34,7 +35,8 @@ class NotificationControllerTest {
     @Test
     void listsOnlyTheAuthenticatedUsersNotifications() throws Exception {
         when(service.list("usr_1", "cursor-1", 25)).thenReturn(new NotificationPage(
-                List.of(new NotificationItem("ntf_1", "BACKTEST_SUCCEEDED",
+                List.of(new NotificationItem("ntf_1", "SIMULATOR_ADVANCE_SUCCEEDED",
+                        Map.of("tradeDate", "2026-08-15", "valuationComplete", true),
                         OffsetDateTime.parse("2026-08-15T10:00:00Z"), false)),
                 new com.helix.quant.strategy.PageInfo("cursor-2", true, 25, 2)));
 
@@ -45,7 +47,9 @@ class NotificationControllerTest {
                                 new AuthPrincipal("usr_1", "ses_1"), null, List.of())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value("ntf_1"))
-                .andExpect(jsonPath("$.items[0].type").value("BACKTEST_SUCCEEDED"))
+                .andExpect(jsonPath("$.items[0].type").value("SIMULATOR_ADVANCE_SUCCEEDED"))
+                .andExpect(jsonPath("$.items[0].details.tradeDate").value("2026-08-15"))
+                .andExpect(jsonPath("$.items[0].details.valuationComplete").value(true))
                 .andExpect(jsonPath("$.items[0].read").value(false))
                 .andExpect(jsonPath("$.page.nextCursor").value("cursor-2"));
 

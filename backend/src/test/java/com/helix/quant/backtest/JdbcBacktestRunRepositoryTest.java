@@ -42,6 +42,22 @@ class JdbcBacktestRunRepositoryTest {
     }
 
     @Test
+    void usesFrozenNameAndMarksRunWhenCatalogStrategyWasDeleted() throws Exception {
+        BacktestRunResponse run = listOneRun("{\"strategyName\":\"旧策略名称\"}", "已删除策略", null, true);
+
+        assertThat(run.strategyName()).isEqualTo("旧策略名称");
+        assertThat(run.strategyDeleted()).isTrue();
+    }
+
+    @Test
+    void doesNotUseDeletedCatalogNameWhenHistoricalSnapshotHasNoName() throws Exception {
+        BacktestRunResponse run = listOneRun("{}", "旧目录名称", null, true);
+
+        assertThat(run.strategyName()).isEqualTo("已删除策略");
+        assertThat(run.strategyDeleted()).isTrue();
+    }
+
+    @Test
     void exposesCurrentCatalogDatasetNameWithoutRewritingTheSnapshot() throws Exception {
         BacktestRunResponse run = listOneRun("{\"dataset\":{\"id\":\"V\",\"version\":\"4\"}}", "趋势策略", "A股日线");
         Map<String, Object> response = objectMapper.convertValue(run, new TypeReference<>() { });
@@ -91,10 +107,15 @@ class JdbcBacktestRunRepositoryTest {
     }
 
     private BacktestRunResponse listOneRun(String requestSnapshot, String catalogName) throws Exception {
-        return listOneRun(requestSnapshot, catalogName, null);
+        return listOneRun(requestSnapshot, catalogName, null, false);
     }
 
     private BacktestRunResponse listOneRun(String requestSnapshot, String catalogName, String catalogDatasetName) throws Exception {
+        return listOneRun(requestSnapshot, catalogName, catalogDatasetName, false);
+    }
+
+    private BacktestRunResponse listOneRun(String requestSnapshot, String catalogName, String catalogDatasetName,
+                                           boolean strategyDeleted) throws Exception {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         ResultSet row = mock(ResultSet.class);
         when(row.getString("run_id")).thenReturn("bt-1234567890");
@@ -104,6 +125,7 @@ class JdbcBacktestRunRepositoryTest {
         when(row.getString("request_json")).thenReturn(requestSnapshot);
         when(row.getString("catalog_strategy_name")).thenReturn(catalogName);
         when(row.getString("catalog_dataset_name")).thenReturn(catalogDatasetName);
+        when(row.getBoolean("catalog_strategy_deleted")).thenReturn(strategyDeleted);
         when(row.wasNull()).thenReturn(true);
         doAnswer(invocation -> {
             RowMapper<BacktestRunResponse> mapper = invocation.getArgument(1);

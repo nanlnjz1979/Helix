@@ -4,6 +4,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.OffsetDateTime;
 
+/**
+ * MFA 二次验证挑战响应（登录第一步校验口令后返回，HTTP 202）。
+ * status 固定为 "mfa_required"；challengeId 供客户端随后提交动态码时引用，expiresAt 为挑战失效时刻。
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class MfaChallengeResponse extends AuthSessionResponse {
     private final String status = "mfa_required";

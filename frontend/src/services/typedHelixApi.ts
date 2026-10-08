@@ -753,6 +753,12 @@ export const typedStrategyClient = {
       'Strategy update request'
     );
   },
+  delete(strategyId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/strategies/{strategyId}', { params: { path: { strategyId } } }),
+      'Strategy delete request'
+    );
+  },
   listVersions(strategyId: string): Promise<components['schemas']['StrategyVersionList']> {
     return readTypedResponse(
       helixApi.GET('/api/v1/strategies/{strategyId}/versions', { params: { path: { strategyId } } }),
@@ -789,6 +795,53 @@ export const typedDatasetClient = {
       }),
       'Dataset quality request'
     );
+  }
+};
+
+export const typedFactorResearchClient = {
+  listFactors(): Promise<components['schemas']['FactorVersion'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/factors'), 'Factor list request');
+  },
+  createFactor(request: components['schemas']['FactorDefinitionRequest']): Promise<components['schemas']['FactorVersion']> {
+    return readTypedResponse(helixApi.POST('/api/v1/factors', { body: request }), 'Factor create request');
+  },
+  listVersions(factorId: string): Promise<components['schemas']['FactorVersion'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/factors/{factorId}/versions', {
+      params: { path: { factorId } }
+    }), 'Factor version list request');
+  },
+  createVersion(factorId: string, request: components['schemas']['FactorDefinitionRequest']): Promise<components['schemas']['FactorVersion']> {
+    return readTypedResponse(helixApi.POST('/api/v1/factors/{factorId}/versions', {
+      params: { path: { factorId } }, body: request
+    }), 'Factor version create request');
+  },
+  listRuns(): Promise<components['schemas']['FactorResearchRun'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/factor-research/runs'), 'Factor research run list request');
+  },
+  createRun(request: components['schemas']['FactorResearchRunRequest'], idempotencyKey: string): Promise<components['schemas']['FactorResearchRun']> {
+    return readTypedResponse(helixApi.POST('/api/v1/factor-research/runs', {
+      body: request, params: { header: { 'Idempotency-Key': idempotencyKey } }
+    }), 'Factor research run create request');
+  },
+  createPortfolioRun(request: components['schemas']['FactorPortfolioRunRequest'], idempotencyKey: string): Promise<components['schemas']['FactorResearchRun']> {
+    return readTypedResponse(helixApi.POST('/api/v1/factor-research/portfolio-runs', {
+      body: request, params: { header: { 'Idempotency-Key': idempotencyKey } }
+    }), 'Factor portfolio run create request');
+  },
+  getRun(runId: string): Promise<components['schemas']['FactorResearchRun']> {
+    return readTypedResponse(helixApi.GET('/api/v1/factor-research/runs/{runId}', {
+      params: { path: { runId } }
+    }), 'Factor research run request');
+  },
+  getResult(runId: string): Promise<Record<string, unknown>> {
+    return readTypedResponse(helixApi.GET('/api/v1/factor-research/runs/{runId}/result', {
+      params: { path: { runId } }
+    }), 'Factor research result request');
+  },
+  cancelRun(runId: string): Promise<components['schemas']['FactorResearchRun']> {
+    return readTypedResponse(helixApi.POST('/api/v1/factor-research/runs/{runId}/cancel', {
+      params: { path: { runId } }
+    }), 'Factor research cancellation request');
   }
 };
 

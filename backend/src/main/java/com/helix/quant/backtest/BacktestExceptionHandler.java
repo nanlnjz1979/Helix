@@ -9,6 +9,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 回测模块异常到 HTTP 响应的统一映射。
+ *
+ * <p>均返回 {@link ErrorResponse}（带随机 traceId）：认证失败 401；校验错误 400；
+ * 不存在 404；{@link IllegalStateException} 视为服务未配置返回 503。</p>
+ */
 @RestControllerAdvice
 public class BacktestExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

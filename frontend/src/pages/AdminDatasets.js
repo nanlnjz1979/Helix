@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { Alert, Button, Card, DatePicker, Form, Input, Modal, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, DatePicker, Form, Input, Modal, Space, Tag, Typography } from 'antd';
+import Table from '../components/SkeletonTable';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
 import './AdminDatasets.css';
@@ -168,7 +169,7 @@ export default function AdminDatasets() {
     </Space>
     <Alert type="info" showIcon message="仅登记 stockdata manifest" description="此页面不上传原始数据，也不直接写入 ClickHouse。" style={{ marginBottom: 16 }} />
     {state.error && <Alert type="error" showIcon message="数据集管理加载失败" description={state.error?.response?.data?.message || state.error.message || '请稍后重试'} action={<Button onClick={load}>重试</Button>} style={{ marginBottom: 16 }} />}
-    <Card>{state.loading ? <div aria-live="polite">正在加载数据集管理目录</div> : <Table rowKey={(item) => `${item.id}:${item.version}`} columns={columns} dataSource={items} pagination={false} locale={{ emptyText: '暂无登记的数据集版本' }} />}</Card>
+    <Card><Table loading={state.loading} rowKey={(item) => `${item.id}:${item.version}`} columns={columns} dataSource={items} pagination={false} locale={{ emptyText: '暂无登记的数据集版本' }} /></Card>
     <Modal className="admin-datasets-register-modal" width={820} title="登记数据集版本" open={registerOpen} onCancel={() => { setRegisterOpen(false); form.resetFields(); }} footer={null} destroyOnClose>
       <Form
         form={form}

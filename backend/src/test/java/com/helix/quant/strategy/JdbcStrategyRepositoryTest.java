@@ -18,6 +18,37 @@ import static org.mockito.Mockito.when;
 
 class JdbcStrategyRepositoryTest {
     @Test
+    void softDeletesOnlyTheOwnedLiveStrategyAndAuditsTheAction() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.update(ArgumentMatchers.contains("UPDATE strategies"), ArgumentMatchers.any(Object[].class)))
+                .thenReturn(1);
+
+        new JdbcStrategyRepository(jdbc, new com.fasterxml.jackson.databind.ObjectMapper())
+                .softDelete("usr_1", "st_1");
+
+        verify(jdbc).update(ArgumentMatchers.contains("deleted_at = COALESCE"),
+                ArgumentMatchers.eq("st_1"), ArgumentMatchers.eq("usr_1"));
+        verify(jdbc).update(ArgumentMatchers.contains("INSERT INTO audit_logs"),
+                ArgumentMatchers.any(Object[].class));
+    }
+
+    @Test
+    void treatsAnAlreadyDeletedOwnedStrategyAsIdempotent() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.update(ArgumentMatchers.contains("UPDATE strategies"), ArgumentMatchers.any(Object[].class)))
+                .thenReturn(0);
+        when(jdbc.queryForObject(ArgumentMatchers.contains("deleted_at IS NOT NULL"),
+                ArgumentMatchers.eq(Integer.class), ArgumentMatchers.eq("st_1"), ArgumentMatchers.eq("usr_1")))
+                .thenReturn(1);
+
+        new JdbcStrategyRepository(jdbc, new com.fasterxml.jackson.databind.ObjectMapper())
+                .softDelete("usr_1", "st_1");
+
+        verify(jdbc, org.mockito.Mockito.never()).update(ArgumentMatchers.contains("INSERT INTO audit_logs"),
+                ArgumentMatchers.any(Object[].class));
+    }
+
+    @Test
     void returnsTheRunIdAlongsideMetricsFromTheLatestPersistedSuccessfulResult() throws Exception {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         ResultSet row = mock(ResultSet.class);

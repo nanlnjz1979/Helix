@@ -6,6 +6,10 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * EmailVerificationRequestRepository 的 JDBC 实现（表 email_verification_requests）。
+ * consume 以条件 UPDATE（未用且未过期）保证令牌一次性；findRecentActive 用于按来源限流。
+ */
 @Repository
 public class JdbcEmailVerificationRequestRepository implements EmailVerificationRequestRepository {
     private static final String SELECT = "SELECT id,user_id,token_hash,expires_at,used_at,source_hash,created_at "

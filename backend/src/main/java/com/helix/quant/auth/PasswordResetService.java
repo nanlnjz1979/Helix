@@ -14,10 +14,18 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.Optional;
 
+/**
+ * 密码重置服务：自助重置与管理端代重置。
+ * 令牌 32 字节随机、只存哈希、15 分钟有效且一次性；同来源 1 分钟内重复请求被抑制；
+ * 重置成功后撤销该用户全部会话；投递失败时立即消费令牌以免留下可用凭据；
+ * 自助请求对不存在/非激活账号静默返回，避免账号枚举。
+ */
 @Service
 public class PasswordResetService {
     private static final int TOKEN_BYTES = 32;
+    // 同来源请求抑制窗口（分钟），防止重复发信。
     private static final int REQUEST_WINDOW_MINUTES = 1;
+    // 重置令牌有效期（分钟）。
     private static final int TOKEN_TTL_MINUTES = 15;
 
     private final PasswordResetRequestRepository requests;

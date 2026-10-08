@@ -1,17 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Empty,
-  Row,
-  Select,
-  Space,
-  Table,
-  Tooltip,
-  Typography
-} from 'antd';
+import { Alert, Button, Card, Col, Empty, Row, Select, Space, Tooltip, Typography } from 'antd';
+import Table from '../components/SkeletonTable';
 import { ArrowLeftOutlined, ReloadOutlined, SwapOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';

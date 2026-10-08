@@ -16,6 +16,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * 回测结果受理服务：校验并幂等落库执行侧回传的 {@link BacktestResult}，并推进运行终态。
+ *
+ * <p>一次受理的关键步骤（同一事务内）：格式/任务关联/R8 核心指标校验 → payload 摘要校验 →
+ * artifact 元数据校验 → insertIfAbsent 幂等落库 → 落交易/持仓明细 → 推进状态（succeeded/failed/timed_out）
+ * → 结算或退还积分 → 释放配额 → 记录资源用量。
+ * 仅当运行处于非终态（见 {@link #canRecordTerminalResult}）时才推进状态；重复回传返回 alreadyPersisted=true。
+ * 多个构造器用于兼容不同装配程度（测试/精简部署可传 null 依赖，对应能力自动跳过）。
+ */
 @Service
 public class BacktestResultService {
     private final BacktestResultRepository results;
@@ -68,6 +77,17 @@ public class BacktestResultService {
                 tradeDetails, positionDetails, null);
     }
 
+    /**
+     * 受理一次结果回传。
+     *
+     * @param runId  回测运行 ID，须与结果一致且运行存在
+     * @param result 执行侧结果
+     * @return {@link BacktestResultAcceptance}，alreadyPersisted=true 表示命中已有结果（未重复落库/结算）
+     * @throws BacktestNotFoundException   运行不存在
+     * @throws BacktestValidationException 格式、任务关联、checksum、核心指标或 artifact 校验失败
+     * @implNote 副作用：写 backtest_results/artifacts/trades/positions/resource_usage，
+     *           更新运行状态，结算或退还积分，释放配额。
+     */
     @Transactional
     public BacktestResultAcceptance accept(String runId, BacktestResult result) {
         validate(runId, result);
@@ -93,12 +113,14 @@ public class BacktestResultService {
                 pointsLedger.settle(run.ownerId(), runId, actualPoints(result, run), "backtest_succeeded");
             }
         } else {
+            boolean timedOut = "timed_out".equals(result.status());
             runs.recordErrorCode(runId, stableErrorCode(result.errorCode()));
             if (canTransition) {
-                runs.updateStatus(runId, BacktestRunStatus.FAILED, 100, "result_failed");
+                runs.updateStatus(runId, timedOut ? BacktestRunStatus.TIMED_OUT : BacktestRunStatus.FAILED,
+                        100, timedOut ? "result_timed_out" : "result_failed");
             }
             if (pointsLedger != null) {
-                pointsLedger.refund(run.ownerId(), runId, failureReason(result));
+                pointsLedger.refund(run.ownerId(), runId, timedOut ? "execution_timeout" : failureReason(result));
             }
         }
         if (quotaService != null) quotaService.release(run.ownerId(), runId);
@@ -207,6 +229,7 @@ public class BacktestResultService {
         }
     }
 
+    /** 仅这些非终态可被结果回传推进为终态，避免覆盖已取消/已终态的运行。 */
     private static boolean canRecordTerminalResult(BacktestRunStatus status) {
         return status == BacktestRunStatus.CREATED
                 || status == BacktestRunStatus.SUBMITTING
@@ -228,6 +251,7 @@ public class BacktestResultService {
         return reason == null || reason.toString().isBlank() ? "execution_failed" : reason.toString();
     }
 
+    /** 校验结果中的 Celery 任务 ID 与运行已关联的任务一致，防止串号。 */
     private void validateTaskCorrelation(String runId, BacktestResult result) {
         if (result.celeryTaskId() == null || result.celeryTaskId().isBlank()) return;
         String expected = runs.findCeleryTaskId(runId)
@@ -237,6 +261,7 @@ public class BacktestResultService {
         }
     }
 
+    /** R8（QWeSDK）结果的核心指标完整性校验：成功结果须含关键 summary 字段与 equityCurve。 */
     private void validateR8Metrics(BacktestResult result) {
         if (!"succeeded".equals(result.status())) return;
         boolean r8 = result.celeryTaskId() != null
@@ -299,7 +324,8 @@ public class BacktestResultService {
         if (result == null || result.resultId() == null || result.resultId().isBlank()
                 || !runId.equals(result.runId()) || !"1.0".equals(result.schemaVersion())
                 || result.generatedAt() == null || result.payloadSha256() == null
-                || (!"succeeded".equals(result.status()) && !"failed".equals(result.status()))) {
+                || (!"succeeded".equals(result.status()) && !"failed".equals(result.status())
+                && !"timed_out".equals(result.status()))) {
             throw new BacktestValidationException("回测结果格式不合法");
         }
     }

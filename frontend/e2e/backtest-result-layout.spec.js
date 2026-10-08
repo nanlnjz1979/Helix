@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 test('scales the result layout with available width and colors cash flow by trade side', async ({ page }) => {
+  const tradePageSizes = [];
   await page.addInitScript(() => {
     window.localStorage.setItem('token', 'result-layout-token');
     window.localStorage.setItem('user', JSON.stringify({ id: 'usr_result_layout' }));
@@ -38,6 +39,7 @@ test('scales the result layout with available width and colors cash flow by trad
     } else if (path.endsWith('/billing')) {
       body = { status: 'pending' };
     } else if (path.endsWith('/trades')) {
+      tradePageSizes.push(new URL(route.request().url()).searchParams.get('pageSize'));
       body = {
         items: [
           { tradeId: 'trade_buy', executedAt: '2024-01-01T09:30:00+08:00', symbol: '600000.SH', side: 'buy', quantity: 100, price: 10.25, netCashFlow: -1025 },
@@ -96,7 +98,8 @@ test('scales the result layout with available width and colors cash flow by trad
       charts: height('.result-chart-stack'),
       details: height('.result-sheet'),
       panelBottom: document.querySelector('.result-sheet').getBoundingClientRect().bottom,
-      paginationBottom: document.querySelector('.result-sheet .ant-pagination').getBoundingClientRect().bottom,
+      paginationBottom: document.querySelector('.result-sheet .result-pagination').getBoundingClientRect().bottom,
+      paginationTop: document.querySelector('.result-sheet .result-pagination').getBoundingClientRect().top,
       contentOverflow: getComputedStyle(document.querySelector('.result-sheet .ant-tabs-content-holder')).overflowY
     };
   });
@@ -105,9 +108,11 @@ test('scales the result layout with available width and colors cash flow by trad
   const chartColumnRatio = desktop.chartColumnWidth / (desktop.chartColumnWidth + desktop.detailsColumnWidth);
   expect(chartColumnRatio).toBeGreaterThan(0.63);
   expect(chartColumnRatio).toBeLessThan(0.67);
-  expect(Math.abs(desktop.charts - desktop.details)).toBeLessThanOrEqual(1);
+  expect(Math.abs(desktop.details - desktop.charts)).toBeLessThanOrEqual(1);
   expect(desktop.panelBottom - desktop.paginationBottom).toBeLessThanOrEqual(40);
-  expect(desktop.contentOverflow).toBe('auto');
+  expect(desktop.paginationTop).toBeGreaterThan(desktop.panelBottom - 80);
+  expect(desktop.contentOverflow).not.toBe('auto');
+  expect(tradePageSizes).toContain('20');
 
   await page.setViewportSize({ width: 1400, height: 1000 });
   await expect.poll(async () => (await getChartWidths()).container)

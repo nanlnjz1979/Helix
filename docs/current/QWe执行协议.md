@@ -55,6 +55,18 @@ Worker 必须拒绝：未知 `schemaVersion`、空或非法 `runId`、超过 2 M
 
 RunSpec 是回测不可变快照的执行投影，必须包含策略代码/哈希、参数、数据集版本/manifest、日期、初始资金、基准、成本模型、风控规则和资源限制。Gateway、Worker 和 Java 回调均不得修改这些字段。
 
+### 普通策略回测的动态执行预算
+
+普通策略回测的预算由 Helix 服务端在创建 Run 时估算，并与 `timeoutPolicy` 一起冻结进 RunSpec；前端不得指定执行秒数。估算版本 `v1` 使用股票数乘以自然日跨度换算的工作日近似值，按每 2500 个日线标的-交易日折算 1 分钟，再加 3 分钟启动余量，最终限制在 300 至 3600 秒。显式股票池使用请求中的去重股票数；自动股票池优先以 Manifest 日线行数除以 Manifest `coverage.tradingDays` 估算，统计缺失时按 Worker 允许的 5000 只股票保守估算。该数值是资源预算近似值，不是运行时长承诺。
+
+Helix 将同一估算值写入 `limits.wallSeconds` 和 `limits.cpuSeconds`。Worker 部署策略仍对两者分别施加 3600 秒上限。Gateway 等待时长为冻结的 `wallSeconds + 30` 秒；Worker 沙箱返回的 `timed_out` 与 `WALL_TIME_LIMIT_EXCEEDED` 必须原样保存。Gateway 等待超时则撤销 Celery 任务并返回 `timed_out` 与 `GATEWAY_RESULT_TIMEOUT`。Helix 接受这两种超时结果，Run 进入 `timed_out`，并保存稳定错误码，不能改写成 `WORKER_EXECUTION_FAILED`。
+
+### 因子研究 v1 的动态执行预算
+
+因子评价和因子组合回测使用 QWeSDK `factor-research/v1` 契约，不能由前端直接指定任意超时时间。Helix 根据冻结的股票池规模、日期跨度、因子数量、表达式最大回看窗口和研究类型生成 `timeoutPolicy`，并将同一个 `estimatedSeconds` 写入 `limits.wallSeconds`。当前估算版本为 `v1`，服务端预算限制为 300 至 3600 秒；交易日数量首版使用自然日的工作日近似，指数股票池使用服务端登记的规模估算。
+
+Gateway 到达 deadline 后应撤销仍在运行的 Celery 任务，并通过标准因子研究结果 envelope 返回 `FACTOR_RESEARCH_TIMEOUT`。Helix 保存该错误码和原始请求快照，不能将超时重新归类为通用 `WORKER_EXECUTION_FAILED`。
+
 ## 2. JSON Lines 事件
 
 每行是一个独立 JSON 事件，字段如下：

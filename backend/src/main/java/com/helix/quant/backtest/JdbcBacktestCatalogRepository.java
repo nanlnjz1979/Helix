@@ -11,6 +11,11 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * {@link BacktestCatalogRepository} 的 JDBC 实现，读取策略版本/模板版本/数据集版本的目录元数据。
+ * {@code findDatasetVersion} 只返回 {@code lifecycle_status='ready'} 的版本；
+ * parameter_schema/manifest_json 等 JSON 列反序列化失败抛 IllegalStateException（视为数据损坏）。
+ */
 @Repository
 public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository {
     private final JdbcOperations jdbc;
@@ -25,6 +30,7 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
     public Optional<StrategyVersionRecord> findStrategyVersion(String strategyVersionId) {
         return jdbc.query(
                 "SELECT sv.id, sv.strategy_id, s.owner_id AS strategy_owner_id, s.name AS strategy_name, "
+                        + "(s.deleted_at IS NOT NULL) AS strategy_deleted, "
                         + "sv.version_no, sv.code_hash, "
                         + "sv.status, sv.parameter_schema, sv.template_version_id, sv.code "
                         + "FROM strategy_versions sv JOIN strategies s ON s.id = sv.strategy_id WHERE sv.id = ?",
@@ -53,7 +59,7 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
         return new StrategyVersionRecord(rs.getString("id"), rs.getString("strategy_id"),
                 rs.getString("strategy_owner_id"), rs.getInt("version_no"), rs.getString("code_hash"), rs.getString("status"),
                 readSchema(rs.getString("parameter_schema")), rs.getString("template_version_id"),
-                rs.getString("code"), rs.getString("strategy_name"));
+                rs.getString("code"), rs.getString("strategy_name"), rs.getBoolean("strategy_deleted"));
     }
 
     private TemplateVersionRecord mapTemplate(ResultSet rs, int rowNum) throws SQLException {

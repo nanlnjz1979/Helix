@@ -8,6 +8,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/**
+ * 当前登录用户信息入口。
+ * 角色与权限来自权益（entitlement）服务：ADMIN 人员类别映射为 admin，其余为 user；
+ * 用户标识一律取自认证主体，不接受请求参数传入。
+ */
 @RestController
 public class CurrentUserController {
     private final UserRepository users;

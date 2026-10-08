@@ -14,6 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/**
+ * 回测数据质量报告接口。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/quality}：返回质量报告；结果尚未落库时返回 202
+ * 与 persisting 占位。需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestQualityController {
@@ -30,6 +36,7 @@ public class BacktestQualityController {
         this.permissions = permissions;
     }
 
+    /** 查询质量报告；无结果返回 202 与 persisting 占位。 */
     @GetMapping("/{runId}/quality")
     public ResponseEntity<?> get(@PathVariable String runId,
                                  @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {

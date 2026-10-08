@@ -8,6 +8,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 当前登录用户的积分流水查询接口。
+ *
+ * <p>以登录主体为准，不接受外部传入 userId，避免越权查看他人流水。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/points")
 public class PointsLedgerController {
@@ -17,6 +22,7 @@ public class PointsLedgerController {
         this.service = service;
     }
 
+    /** 游标分页查询当前用户积分流水；cursor 为空取第一页。 */
     @GetMapping("/ledger")
     public PointsLedgerPage list(Authentication authentication,
                                  @RequestParam(required = false) String cursor,

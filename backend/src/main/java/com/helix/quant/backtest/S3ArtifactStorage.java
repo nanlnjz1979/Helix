@@ -17,6 +17,12 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Optional;
 
+/**
+ * 基于 S3（或兼容对象存储）的 {@link ArtifactStoragePort} 实现。
+ *
+ * <p>读取前做多重防御：objectKey/size/sha256 格式校验、对象声明大小与上限（properties.maxBytes）校验、
+ * 流式读取限长、SHA-256 摘要比对；任一不满足即返回空（不抛异常），避免读越界或返回脏数据。
+ */
 public final class S3ArtifactStorage implements ArtifactStoragePort {
     private final S3Client client;
     private final ArtifactStorageProperties properties;

@@ -64,12 +64,28 @@ class DatasetCatalogMigrationTest {
         assertThat(sql).contains("manifest_json")
                 .contains("sourceType")
                 .contains("components")
-                .contains("coverage")
                 .contains("lifecycle_status")
                 .contains("UPDATE dataset_versions")
                 .contains("lifecycle_status = 'blocked'")
                 .contains("dataset_versions_clickhouse_manifest_check")
                 .contains("CHECK")
-                .contains("CREATE INDEX");
+                .contains("CREATE INDEX")
+                .doesNotContain("coverage_start")
+                .doesNotContain("coverage_end");
+    }
+
+    @Test
+    void tightensDatasetCoverageContractInANewMigration() throws Exception {
+        var resource = getClass().getResourceAsStream(
+                "/db/migration/V056__tighten_clickhouse_dataset_manifest.sql");
+        assertThat(resource).as("V056 dataset manifest tightening migration resource").isNotNull();
+        String sql = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql).contains("DROP CONSTRAINT IF EXISTS dataset_versions_clickhouse_manifest_check")
+                .contains("'{coverage,start}'")
+                .contains("'{coverage,end}'")
+                .contains("coverage_start")
+                .contains("coverage_end")
+                .contains("dataset_versions_clickhouse_manifest_check");
     }
 }

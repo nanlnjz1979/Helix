@@ -9,11 +9,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 模拟会话的风险规则评估器：依据会话的 {@code riskRuleSet} 检查推进后的组合状态。
+ *
+ * <p>当前支持两类规则：{@code maxDrawdownPct}（回撤阈值，critical，可选 {@code pauseOnBreach}
+ * 决定命中后是否暂停会话）与 {@code maxPositionWeight}（单标的权重阈值，warning）。
+ * 阈值均为小数比率口径（如 0.2 表示 20%）。规则缺失或初始资金非法时直接返回空列表。</p>
+ */
 @Component
 public class SimulatorRiskEvaluator {
+    /**
+     * 单条风险发现。
+     *
+     * @param severity 严重级别（critical / warning）
+     * @param pauseSession 命中后是否需要暂停会话
+     */
     public record RiskFinding(String severity, String code, String message, boolean pauseSession) {
     }
 
+    /**
+     * 评估组合状态，返回命中的风险发现（无命中返回空列表）。
+     *
+     * @param portfolioState 组合状态（含 positions 映射）；为空时跳过持仓权重检查
+     * @param totalValue 组合总市值；为空或非正时不做任何评估
+     */
     public List<RiskFinding> evaluate(SimulatorSessionRecord session, Map<String, Object> portfolioState,
                                       BigDecimal totalValue) {
         Map<String, Object> rules = flattenRules(session.riskRuleSet());
@@ -65,6 +84,7 @@ public class SimulatorRiskEvaluator {
         return findings;
     }
 
+    /** 将 riskRuleSet 中嵌套的 {@code snapshot} 字段摊平到顶层，便于按扁平键取值。 */
     @SuppressWarnings("unchecked")
     private Map<String, Object> flattenRules(Map<String, Object> riskRuleSet) {
         if (riskRuleSet == null || riskRuleSet.isEmpty()) {

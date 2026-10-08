@@ -7,6 +7,12 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
 
+/**
+ * 策略编译器装配。
+ *
+ * <p>根据配置构造 {@link PythonStrategyCompiler}：{@code helix.qwesdk.root} 指定 QWeSDK 根目录，
+ * {@code helix.qwesdk.python} 指定解释器（默认 {@code python3}），编译超时固定为 5 秒。</p>
+ */
 @Configuration
 public class StrategyCompilerConfiguration {
     @Bean

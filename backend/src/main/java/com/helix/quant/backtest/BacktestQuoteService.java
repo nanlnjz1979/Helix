@@ -17,8 +17,16 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * 回测报价服务。
+ *
+ * <p>按授权（entitlement）中的计价参数计算预估积分：基础费 + 按日费用 × 天数 +
+ * 按百万本金费用 × 本金（百万）后取下限，保留 4 位小数。同时校验策略版本存在、未删除、
+ * 源码哈希一致且包含 initialize/handle_data 入口。</p>
+ */
 @Service
 public class BacktestQuoteService {
+    // 计价按「每百万本金」为单位，故需除以该常量
     private static final BigDecimal MILLION = new BigDecimal("1000000");
     private final EntitlementQueryService entitlements;
     private final BacktestCatalogRepository catalog;
@@ -33,6 +41,14 @@ public class BacktestQuoteService {
         this.catalog = catalog;
     }
 
+    /**
+     * 计算回测报价。
+     *
+     * @param userId 归属主体
+     * @param request 回测请求（用于取日期区间与初始资金）
+     * @return 报价（含计价快照与账户余额）
+     * @throws BacktestValidationException 主体缺失、dateRange 非法或策略版本不可用
+     */
     public BacktestQuote quote(String userId, CreateBacktestRequest request) {
         if (userId == null || userId.isBlank()) throw new BacktestValidationException("ownerId 不能为空");
         if (request == null || request.dateRange() == null
@@ -92,10 +108,14 @@ public class BacktestQuoteService {
         }
     }
 
+    /** 校验策略版本存在、未删除、源码哈希一致且包含 initialize/handle_data；未装配目录时跳过。 */
     private void validateStrategySource(String strategyVersionId) {
         if (catalog == null) return;
         StrategyVersionRecord strategyVersion = catalog.findStrategyVersion(strategyVersionId)
                 .orElseThrow(() -> new BacktestValidationException("strategyVersionId 不存在或不可用"));
+        if (strategyVersion.strategyDeleted()) {
+            throw new BacktestValidationException("策略已删除，无法发起回测");
+        }
         String code = strategyVersion.code();
         if (code == null || code.isBlank()) {
             throw new BacktestValidationException("策略版本缺少源码，无法报价");

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 生命周期状态总览 HTTP 接口；需权限 {@code ADMIN_LIFECYCLE_READ}，未认证抛认证失败。 */
 @RestController
 @RequestMapping("/api/v1/admin/lifecycle")
 public class AdminLifecycleOverviewController {
@@ -19,6 +20,7 @@ public class AdminLifecycleOverviewController {
         this.permissions = permissions;
     }
 
+    /** GET /api/v1/admin/lifecycle/overview：返回生命周期与清理状态快照。 */
     @GetMapping("/overview")
     public AdminLifecycleOverview get(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {

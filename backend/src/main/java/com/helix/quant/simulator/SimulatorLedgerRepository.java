@@ -6,26 +6,41 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * 模拟账本仓储：持久化推进产生的成交、持仓快照、净值曲线与风险事件。
+ *
+ * <p>写入均为幂等（按唯一键 upsert 或 do nothing），以支持 Gateway 回调的重复投递。</p>
+ */
 public interface SimulatorLedgerRepository {
+    /** 写入某交易日的成交明细（按 session_id + id 去重，重复不覆盖）。 */
     void insertTrades(String sessionId, String advanceId, LocalDate tradeDate, List<SimulatorTradeWrite> trades);
 
+    /** 覆盖写入某交易日的持仓快照（按 session_id + trade_date + symbol upsert）。 */
     void upsertPositionSnapshots(String sessionId, LocalDate tradeDate, List<SimulatorPositionWrite> positions);
 
+    /** 覆盖写入某交易日的净值点（按 session_id + trade_date upsert）。 */
     void upsertEquityPoint(String sessionId, LocalDate tradeDate, BigDecimal cash, BigDecimal positionValue,
                            BigDecimal totalValue, BigDecimal dailyReturn);
 
+    /** 写入风险事件（按 id 去重）。 */
     void insertRiskEvents(String sessionId, String advanceId, List<Map<String, Object>> warnings);
 
+    /** 查询某交易日持仓；{@code tradeDate} 为空时取最近一个有快照的交易日。 */
     List<SimulatorPositionWrite> listPositions(String sessionId, LocalDate tradeDate);
 
+    /** 查询成交明细；{@code tradeDate} 为空时跨日按时间倒序返回。 */
     List<SimulatorTradeWrite> listTrades(String sessionId, LocalDate tradeDate, int limit);
 
+    /** 查询严格早于指定日期的最近一条净值总市值，用于计算当日收益率。 */
     Optional<BigDecimal> findPreviousEquityTotalValue(String sessionId, LocalDate beforeDate);
 
+    /** 查询完整净值曲线（按交易日升序）。 */
     List<Map<String, Object>> listEquityCurve(String sessionId);
 
+    /** 查询最近的风险事件（按创建时间倒序）。 */
     List<Map<String, Object>> listRiskEvents(String sessionId, int limit);
 
+    /** 成交写入记录。 */
     record SimulatorTradeWrite(
             String id,
             LocalDate tradeDate,
@@ -40,6 +55,7 @@ public interface SimulatorLedgerRepository {
             Map<String, Object> raw) {
     }
 
+    /** 持仓快照写入记录。 */
     record SimulatorPositionWrite(
             String symbol,
             BigDecimal quantity,

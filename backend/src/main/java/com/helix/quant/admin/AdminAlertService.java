@@ -5,6 +5,12 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * 管理员告警服务：复用 {@link AdminOverviewService} 的总览数据，按阈值派生告警。
+ *
+ * <p>规则：outbox 发布失败/积分未对账 → critical；结果持久化失败/结果质量告警 → warning；
+ * 依赖服务心跳 UNKNOWN → info（明确不得将 UNKNOWN 当作 UP）。阈值当前均为 {@code >0}。
+ */
 @Service
 public class AdminAlertService {
     private final AdminOverviewService overviewService;
@@ -13,6 +19,7 @@ public class AdminAlertService {
         this.overviewService = overviewService;
     }
 
+    /** 生成告警快照：先取总览，再按阈值逐项派生告警并统计各严重级别数量。 */
     public AdminAlert get() {
         AdminOverview overview = overviewService.get();
         List<AdminAlert.Item> alerts = new ArrayList<>();

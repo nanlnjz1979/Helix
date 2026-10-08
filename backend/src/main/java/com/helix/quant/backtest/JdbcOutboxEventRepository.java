@@ -11,6 +11,12 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * {@link OutboxEventRepository} 的 JDBC 实现，操作 {@code outbox_events} 表。
+ * {@code claimPending} 用 {@code FOR UPDATE SKIP LOCKED} 抢占可投递事件并累加 attempts；
+ * markPublished/markProcessed/markRetry/markFailed 均限定 {@code status='pending'}，
+ * 保证状态迁移幂等且不被并发覆盖。
+ */
 @Repository
 public class JdbcOutboxEventRepository implements OutboxEventRepository {
     private final JdbcOperations jdbc;

@@ -18,11 +18,19 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * 模拟会话的生命周期服务：从成功回测创建会话、启动/暂停/停止，并提供交易日辅助工具。
+ *
+ * <p>状态机：{@code CREATED → RUNNING ⇄ PAUSED → STOPPED}；启动仅允许 CREATED/PAUSED，暂停仅允许
+ * RUNNING，停止为幂等。创建时会话侧行情边界以 live catalog 刷新（策略仍冻结在回测快照）。</p>
+ */
 @Service
 public class SimulatorSessionService {
+    /** 当前模拟交易协议版本，创建会话时必须与之匹配。 */
     public static final String AGREEMENT_VERSION = "sim-agreement-v1";
+    /** 会话所需的最低 QWeSDK 版本。 */
     public static final String MIN_QWESDK_VERSION = "1.0.14";
 
     private final SimulatorSessionRepository sessions;
@@ -41,6 +49,12 @@ public class SimulatorSessionService {
         this.catalog = catalog;
     }
 
+    /**
+     * 基于当前用户的一条成功回测创建模拟会话。
+     *
+     * <p>从回测快照提取策略代码/数据集/成本模型/风控规则并冻结；起始交易日默认取回测结束后的
+     * 下一工作日，显式指定时不得超过最新完整交易日。会话初始为 CREATED 状态。</p>
+     */
     @Transactional
     public SimulatorSessionResponse create(String ownerId, CreateSimulatorSessionRequest request) {
         if (request == null || request.sourceBacktestRunId() == null || request.sourceBacktestRunId().isBlank()) {
@@ -112,7 +126,7 @@ public class SimulatorSessionService {
         LocalDate sourceDateRangeStart = dateValue(dateRangeValue(snapshot, "start"));
         LocalDate sourceDateRangeEnd = dateValue(dateRangeValue(snapshot, "end"));
         SimulatorSessionRecord created = new SimulatorSessionRecord(
-                "sims_" + UUID.randomUUID().toString().replace("-", ""),
+                Ids.generate("sims_"),
                 ownerId,
                 run.strategyVersionId(),
                 run.runId(),
@@ -139,6 +153,7 @@ public class SimulatorSessionService {
         return SimulatorSessionResponse.from(sessions.insert(created));
     }
 
+    /** 从 live catalog 解析数据集 coverage 与最新完整交易日，并校验后者位于 coverage 内。 */
     private DatasetBounds resolveDatasetBounds(Map<String, Object> dataset) {
         String datasetId = text(dataset.get("id"));
         String version = text(dataset.get("version"));
@@ -166,6 +181,7 @@ public class SimulatorSessionService {
         return new DatasetBounds(coverageStart, coverageEnd, latestComplete);
     }
 
+    /** 默认起始日 = 回测结束后的下一工作日；须不早于数据集 coverageStart。 */
     private LocalDate defaultStartAfterBacktest(Map<String, Object> snapshot, DatasetBounds bounds) {
         LocalDate backtestEnd = dateRangeEnd(snapshot);
         if (backtestEnd == null) {
@@ -214,15 +230,18 @@ public class SimulatorSessionService {
         }
     }
 
+    /** 列出当前用户的会话（最多 100 条）。 */
     public SimulatorSessionList list(String ownerId) {
         return new SimulatorSessionList(sessions.listByOwner(ownerId, 100).stream()
                 .map(SimulatorSessionResponse::from).toList());
     }
 
+    /** 查询会话详情（校验归属当前用户）。 */
     public SimulatorSessionResponse get(String ownerId, String sessionId) {
         return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
     }
 
+    /** 启动会话（CREATED/PAUSED → RUNNING），已是 RUNNING 时幂等返回。 */
     @Transactional
     public SimulatorSessionResponse start(String ownerId, String sessionId) {
         SimulatorSessionRecord session = requireOwned(ownerId, sessionId);
@@ -238,6 +257,7 @@ public class SimulatorSessionService {
         return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
     }
 
+    /** 暂停会话（RUNNING → PAUSED），已是 PAUSED 时幂等返回。 */
     @Transactional
     public SimulatorSessionResponse pause(String ownerId, String sessionId) {
         SimulatorSessionRecord session = requireOwned(ownerId, sessionId);
@@ -253,6 +273,7 @@ public class SimulatorSessionService {
         return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
     }
 
+    /** 停止会话（→ STOPPED），幂等；{@code liquidate=true} 暂不支持。 */
     @Transactional
     public SimulatorSessionResponse stop(String ownerId, String sessionId, boolean liquidate) {
         if (liquidate) {
@@ -268,11 +289,13 @@ public class SimulatorSessionService {
         return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
     }
 
+    /** 校验会话归属当前用户，否则抛 {@link SimulatorNotFoundException}。 */
     SimulatorSessionRecord requireOwned(String ownerId, String sessionId) {
         return sessions.findByIdForOwner(sessionId, ownerId)
                 .orElseThrow(() -> new SimulatorNotFoundException(sessionId));
     }
 
+    /** 构造会话初始组合状态（全额现金、空持仓、订单号从 1 起、asofDate 为空）。 */
     static Map<String, Object> initialPortfolioState(BigDecimal capital) {
         Map<String, Object> state = new LinkedHashMap<>();
         state.put("schemaVersion", "1.0");
@@ -287,6 +310,7 @@ public class SimulatorSessionService {
         return state;
     }
 
+    /** 返回严格晚于给定日期的下一个工作日（仅跳过周末，不含法定节假日）。 */
     static LocalDate nextWeekday(LocalDate day) {
         LocalDate cursor = day == null ? null : day.plusDays(1);
         while (cursor != null && !isWeekday(cursor)) {
@@ -295,6 +319,7 @@ public class SimulatorSessionService {
         return cursor;
     }
 
+    /** 是否为工作日（周一至周五；不判断法定节假日）。 */
     static boolean isWeekday(LocalDate day) {
         if (day == null) {
             return false;

@@ -5,6 +5,7 @@ import com.helix.quant.auth.AuthenticationFailureException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,6 +15,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.helix.quant.entitlement.PermissionChecker;
 
+/**
+ * 策略管理的 REST 入口（{@code /api/v1/strategies}）。
+ *
+ * <p>除列表外均要求登录，并按操作类型校验权限：读操作需 {@code STRATEGY_READ}，
+ * 写操作（创建/更新/删除/编译）需 {@code STRATEGY_WRITE}。所有操作以当前登录用户为归属人，
+ * 越权访问他人策略由下层按 owner 过滤兜底。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/strategies")
 public class StrategyController {
@@ -28,16 +36,19 @@ public class StrategyController {
         this.compiler = compiler;
     }
 
+    // 未注入编译器时的兜底构造：任何编译调用都抛异常。
     public StrategyController(StrategyService service, PermissionChecker permissions) {
         this(service, permissions, (code, entryPoint) -> {
             throw new IllegalStateException("策略编译器未配置");
         });
     }
 
+    // 测试用构造：权限校验为空操作。
     StrategyController(StrategyService service) {
         this(service, (userId, permission) -> { });
     }
 
+    /** 分页列出当前用户的策略。 */
     @GetMapping
     public StrategyPage list(Authentication authentication,
                              @RequestParam(defaultValue = "50") int pageSize) {
@@ -48,6 +59,7 @@ public class StrategyController {
         return service.list(principal.userId(), pageSize);
     }
 
+    /** 创建策略，成功返回 201 与创建结果。 */
     @PostMapping
     public ResponseEntity<StrategyCreated> create(Authentication authentication,
                                                    @RequestBody CreateStrategyRequest request) {
@@ -57,6 +69,7 @@ public class StrategyController {
                 .body(service.create(principal.userId(), request));
     }
 
+    /** 获取指定策略详情（仅限本人策略）。 */
     @GetMapping("/{strategyId}")
     public StrategyDetail get(Authentication authentication,
                               @org.springframework.web.bind.annotation.PathVariable String strategyId) {
@@ -65,6 +78,7 @@ public class StrategyController {
         return service.get(principal.userId(), strategyId);
     }
 
+    /** 列出指定策略的全部历史版本。 */
     @GetMapping("/{strategyId}/versions")
     public StrategyVersionPage listVersions(Authentication authentication,
                                              @org.springframework.web.bind.annotation.PathVariable String strategyId) {
@@ -73,6 +87,7 @@ public class StrategyController {
         return service.listVersions(principal.userId(), strategyId);
     }
 
+    /** 更新策略（追加新版本并切换当前版本）。 */
     @org.springframework.web.bind.annotation.PatchMapping("/{strategyId}")
     public StrategyUpdated update(Authentication authentication,
                                   @org.springframework.web.bind.annotation.PathVariable String strategyId,
@@ -82,6 +97,22 @@ public class StrategyController {
         return service.update(principal.userId(), strategyId, request);
     }
 
+    /** 软删除策略，成功返回 204。 */
+    @DeleteMapping("/{strategyId}")
+    public ResponseEntity<Void> delete(Authentication authentication,
+                                        @org.springframework.web.bind.annotation.PathVariable String strategyId) {
+        AuthPrincipal principal = requirePrincipal(authentication);
+        permissions.requirePermission(principal.userId(), "STRATEGY_WRITE");
+        service.delete(principal.userId(), strategyId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 编译指定策略的源码。
+     *
+     * <p>先确认该策略归属当前用户（{@code service.get}），再校验入口契约：
+     * 仅接受 {@code qwesdk_callback_v1} 与 {@code qwesdk_script_v1} 两种，缺省为前者。</p>
+     */
     @PostMapping("/{strategyId}/compile")
     public StrategyCompileResult compile(Authentication authentication,
                                          @org.springframework.web.bind.annotation.PathVariable String strategyId,
@@ -95,12 +126,14 @@ public class StrategyController {
         String entryPoint = request.entryPoint() == null || request.entryPoint().isBlank()
                 ? "qwesdk_callback_v1"
                 : request.entryPoint();
+        // 入口白名单：只允许受支持的版本化入口契约。
         if (!entryPoint.equals("qwesdk_callback_v1") && !entryPoint.equals("qwesdk_script_v1")) {
             throw new StrategyValidationException("不支持的入口类型");
         }
         return compiler.compile(request.code(), entryPoint);
     }
 
+    /** 从认证上下文取出登录主体，未登录则抛认证失败异常。 */
     private AuthPrincipal requirePrincipal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {
             throw new AuthenticationFailureException("请先登录后继续");

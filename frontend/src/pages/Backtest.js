@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Card, Form, Select, InputNumber, Button, Tabs, Table, message, Input, Progress } from 'antd';
+import { Card, Form, Select, InputNumber, Button, Tabs, message, Input, Progress } from 'antd';
+import Table from '../components/SkeletonTable';
 import { PlayCircleOutlined, CodeOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import { useSelector } from 'react-redux';

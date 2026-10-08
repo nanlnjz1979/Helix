@@ -8,6 +8,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * MFA 管理入口：启用（setup/confirm）、停用，以及登录第二步的挑战校验。
+ * setup/confirm/disable 需已登录（操作当前用户）；verify 面向尚未建立会话的登录流程，凭 challengeId 校验。
+ */
 @RestController
 @RequestMapping("/api/v1")
 public class MfaController {

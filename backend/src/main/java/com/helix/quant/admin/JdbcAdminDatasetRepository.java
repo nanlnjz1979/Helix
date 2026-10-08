@@ -13,11 +13,18 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 数据集版本的 JDBC 持久化实现。
+ *
+ * <p>表：{@code dataset_versions}（版本与 Manifest 元数据）、{@code dataset_authorizations}（授权）、
+ * {@code audit_logs}（审计）。JSON 列以 jsonb 存储。
+ */
 @Repository
 public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
     private final JdbcOperations jdbc;
     private final ObjectMapper objectMapper;
 
+    /** 便捷构造：使用独立 ObjectMapper，仅用于无共享 mapper 的装配/测试场景。 */
     public JdbcAdminDatasetRepository(JdbcOperations jdbc) {
         this(jdbc, new ObjectMapper());
     }
@@ -28,6 +35,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         this.objectMapper = objectMapper;
     }
 
+    /** 列出全部版本（按更新时间倒序），total 为全表计数（不受本页排序影响）。 */
     @Override
     public AdminDatasetPage findAll() {
         List<AdminDatasetSummary> items = jdbc.query(selectSql() + " ORDER BY dv.updated_at DESC, dv.id, dv.version",
@@ -36,6 +44,11 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         return new AdminDatasetPage(items, total == null ? 0 : total);
     }
 
+    /**
+     * 登记数据集版本，幂等：同 id+version 已存在时——
+     * hash 相同直接返回已有记录，hash 不同则抛冲突（不允许同版本改 Manifest）。
+     * 生命周期初始状态固定为 {@code registered}；并发插入撞唯一键时转冲突异常。
+     */
     @Override
     public AdminDatasetSummary register(DatasetAdminRequest request, String actorId) {
         List<AdminDatasetSummary> existing = jdbc.query(selectSql() + " WHERE dv.id = ? AND dv.version = ?",
@@ -72,6 +85,15 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         return findOne(request.id(), request.version());
     }
 
+    /**
+     * 执行生命周期迁移。要点：
+     * <ul>
+     *   <li>目标状态与当前一致时直接返回（幂等）；</li>
+     *   <li>发布（ready）仅允许从 registered 迁入，且质量状态为 blocked 时拒绝；</li>
+     *   <li>UPDATE 带 {@code lifecycle_status = 当前值} 作为乐观条件，影响行数非 1 即说明并发变更，抛冲突；</li>
+     *   <li>发布成功后追加默认公开回测授权。</li>
+     * </ul>
+     */
     @Override
     public AdminDatasetSummary transition(String datasetId, String version, String targetStatus,
                                           String reason, String actorId) {
@@ -85,9 +107,6 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
                 throw new AdminDatasetConflictException("质量状态为 blocked 的数据集不能发布");
             }
         }
-        if ("withdrawn".equals(targetStatus) && "registered".equals(current.lifecycleStatus())) {
-            // A source version may be withdrawn before it is made available.
-        }
         int updated = jdbc.update("UPDATE dataset_versions SET lifecycle_status = ?, updated_at = CURRENT_TIMESTAMP "
                         + "WHERE id = ? AND version = ? AND lifecycle_status = ?",
                 targetStatus, datasetId, version, current.lifecycleStatus());
@@ -99,6 +118,10 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         return findOne(datasetId, version);
     }
 
+    /**
+     * 发布后追加一条 PUBLIC/BACKTEST 授权，幂等：已存在同 dataset+version+scope 的授权则不重复插入，
+     * 并以 ON CONFLICT DO NOTHING 兜底并发。
+     */
     private void grantPublicBacktestAccess(String datasetId, String version, String actorId) {
         jdbc.update("INSERT INTO dataset_authorizations "
                         + "(id, dataset_id, dataset_version, subject_type, subject_id, scope, starts_at, reason, created_by) "
@@ -143,6 +166,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
                 rs.getString("storage_mode"));
     }
 
+    /** 质量状态归一化：passed/ready→ready，passed_with_warnings/warning→warning，blocked→blocked；其余拒绝。 */
     private String normalizeQualityStatus(String value) {
         return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "passed", "ready" -> "ready";
@@ -152,6 +176,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         };
     }
 
+    /** 解析 ISO-8601 时间；空值返回 null，格式非法抛校验异常。 */
     private OffsetDateTime parseDateTime(String value) {
         if (value == null || value.isBlank()) return null;
         try {
@@ -174,6 +199,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         }
     }
 
+    /** 读取 JSON 列；读取失败说明库中数据损坏，抛不可恢复状态异常（非用户输入问题）。 */
     private Map<String, Object> readJson(String value) {
         if (value == null || value.isBlank()) return null;
         try {

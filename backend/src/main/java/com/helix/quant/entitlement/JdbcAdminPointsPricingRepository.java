@@ -15,8 +15,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * {@link AdminPointsPricingRepository} 的 JDBC 实现。
+ *
+ * <p>计费规则以 JSON 形式存于 {@code member_category_policy_versions.pricing_definition}。
+ * 创建草稿在同一事务内完成：先对类别行 FOR UPDATE 锁定并取出当前策略的角色/权益定义作为继承模板，
+ * 再按幂等键查重（命中即回放），随后自增 version_no 插入草稿，最后写审计日志。
+ * 审计同时记录前/后镜像，保证规则变更可追溯。</p>
+ */
 @Repository
 public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepository {
     private final JdbcOperations jdbc;
@@ -34,6 +42,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
 
     @Override
     public List<AdminPointsPricingSummary> findAll() {
+        // 只列未禁用类别，按编码排序保证输出稳定
         return jdbc.query("SELECT id, code, name FROM member_categories WHERE status <> 'disabled' "
                         + "ORDER BY code",
                 (rs, rowNum) -> summary(rs.getString("id"), rs.getString("code"), rs.getString("name")));
@@ -42,6 +51,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
     @Override
     public AdminPointsPricingSummary find(String categoryId) {
         try {
+            // 查询不限制 status，允许查看被禁用类别的既有配置
             return jdbc.queryForObject("SELECT id, code, name FROM member_categories WHERE id = ?",
                     (rs, rowNum) -> summary(rs.getString("id"), rs.getString("code"), rs.getString("name")), categoryId);
         } catch (EmptyResultDataAccessException exception) {
@@ -51,6 +61,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
 
     @Override
     public Optional<AdminPointsPricingVersion> findByIdempotency(String categoryId, String idempotencyKey) {
+        // 幂等键唯一约束保证同一类别下同一 key 至多一条记录
         return jdbc.query("SELECT id, category_id, version_no, pricing_definition::text, effective_at, created_at "
                         + "FROM member_category_policy_versions "
                         + "WHERE category_id = ? AND creation_idempotency_key = ?",
@@ -62,6 +73,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
     @Transactional
     public AdminPointsPricingVersion createDraft(String actorId, String categoryId, String idempotencyKey,
                                                  String reason, AdminPointsPricingRule rule) {
+        // 锁定类别行并继承其当前策略的角色集与权益定义；FOR UPDATE 串行化同类别并发建草稿
         List<PolicySeed> policies = jdbc.query("SELECT mc.policy_version_id, p.role_set::text, "
                         + "p.entitlement_definition::text "
                         + "FROM member_categories mc "
@@ -78,7 +90,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
                 "SELECT COALESCE(MAX(version_no), 0) + 1 FROM member_category_policy_versions WHERE category_id = ?",
                 Integer.class, categoryId);
         int versionNo = nextVersion == null ? 1 : nextVersion;
-        String id = "mcpv_" + UUID.randomUUID();
+        String id = Ids.generate("mcpv_");
         OffsetDateTime createdAt = OffsetDateTime.now();
         String pricingJson = writePricing(rule);
         int inserted = jdbc.update("INSERT INTO member_category_policy_versions "
@@ -94,11 +106,13 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
                         + "VALUES (?, ?, 'POINTS_PRICING_DRAFT_CREATE', 'member_category_policy', ?, ?, 'SUCCESS', "
                         + "jsonb_build_object('policyVersionId', ?), "
                         + "jsonb_build_object('policyVersionId', ?, 'versionNo', ?, 'pricing', ?::jsonb))",
-                "audit_" + UUID.randomUUID(), actorId, id, reason, policies.get(0).policyVersionId(),
+                Ids.generate("audit_"), actorId, id, reason, policies.get(0).policyVersionId(),
                 id, versionNo, pricingJson);
+        // 草稿 effective_at 为空，标识尚未发布
         return new AdminPointsPricingVersion(id, categoryId, versionNo, "draft", rule, createdAt, null, false);
     }
 
+    /** 组装类别概要：当前生效版本 + 最多 10 个未发布草稿（按版本号倒序）。 */
     private AdminPointsPricingSummary summary(String categoryId, String categoryCode, String categoryName) {
         AdminPointsPricingVersion current = jdbc.query("SELECT p.id, p.category_id, p.version_no, "
                         + "p.pricing_definition::text, p.effective_at, p.created_at "
@@ -114,6 +128,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
         return new AdminPointsPricingSummary(categoryId, categoryCode, categoryName, current, drafts);
     }
 
+    /** 将结果行映射为版本对象；status 由调用场景指定（current/draft）。 */
     private AdminPointsPricingVersion mapVersion(java.sql.ResultSet rs, String status, boolean replayed)
             throws java.sql.SQLException {
         return new AdminPointsPricingVersion(rs.getString("id"), rs.getString("category_id"),
@@ -122,6 +137,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
                 rs.getObject("effective_at", OffsetDateTime.class), replayed);
     }
 
+    /** 解析 pricing_definition JSON；缺失或非法时抛异常（空串按空规则处理）。 */
     private AdminPointsPricingRule readPricing(String json) {
         try {
             Map<String, Object> values = objectMapper.readValue(json == null ? "{}" : json,
@@ -134,11 +150,13 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
         }
     }
 
+    /** 解析金额为 4 位小数的 BigDecimal；null 视为 0。 */
     private BigDecimal decimal(Object value) {
         if (value == null) return BigDecimal.ZERO.setScale(4);
         return new BigDecimal(String.valueOf(value)).setScale(4);
     }
 
+    /** 解析正整数，非正数或不可解析时返回 fallback。 */
     private int positiveInt(Object value, int fallback) {
         if (value instanceof Number number && number.intValue() > 0) return number.intValue();
         try {
@@ -149,6 +167,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
         }
     }
 
+    /** 将规则序列化为定价 JSON；使用 LinkedHashMap 保持字段顺序稳定。 */
     private String writePricing(AdminPointsPricingRule rule) {
         try {
             Map<String, Object> values = new LinkedHashMap<>();
@@ -163,5 +182,6 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
         }
     }
 
+    /** 建草稿时从类别当前策略继承的角色集与权益定义（JSON 文本）。 */
     private record PolicySeed(String policyVersionId, String roleSet, String entitlementDefinition) { }
 }

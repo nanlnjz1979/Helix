@@ -11,6 +11,15 @@ import java.util.Optional;
 import com.helix.quant.entitlement.PointsLedgerRepository;
 import com.helix.quant.entitlement.BacktestQuotaService;
 
+/**
+ * 回测事件接收与状态推进服务。
+ *
+ * <p>{@link #accept} 处理执行侧回调：校验事件格式与 payload 校验和、校验 Celery 任务关联、
+ * 幂等写入，然后按状态机推进运行状态与进度。到达终态时释放配额、落资源用量，并按需退还
+ * 积分（仅非 SUCCEEDED）。</p>
+ *
+ * <p>多套构造器用于不同装配场景注入可选依赖（积分台账/配额/资源用量），为 null 时跳过对应副作用。</p>
+ */
 @Service
 public class BacktestEventService {
     private final BacktestEventRepository events;
@@ -45,6 +54,14 @@ public class BacktestEventService {
         this(events, runs, objectMapper, pointsLedger, null, null);
     }
 
+    /**
+     * 接收一条回测事件并据此推进运行状态（幂等，单事务）。
+     *
+     * @param runId 运行 ID，必须与事件内 runId 一致
+     * @return 接收结果；{@code duplicate=true} 表示事件已存在、未重复处理
+     * @throws BacktestValidationException 事件格式不合法、payload 校验和不匹配、或 Celery 任务不匹配
+     * @throws BacktestNotFoundException 运行不存在
+     */
     @Transactional
     public BacktestEventAcceptance accept(String runId, BacktestEvent event) {
         if (event == null || !runId.equals(event.runId()) || event.eventId() == null || event.eventId().isBlank()
@@ -83,6 +100,10 @@ public class BacktestEventService {
         return new BacktestEventAcceptance(event.eventId(), false);
     }
 
+    /**
+     * 校验回调携带的 Celery 任务 ID 与该运行已记录的任务一致，防止跨运行串扰。
+     * 回调未带任务 ID 时跳过校验。
+     */
     private void validateTaskCorrelation(String runId, BacktestEvent event) {
         String callbackTaskId = event.celeryTaskId();
         if (callbackTaskId == null && event.payload() != null && event.payload().get("celeryTaskId") != null) {
@@ -104,6 +125,7 @@ public class BacktestEventService {
         }
     }
 
+    /** 运行状态机：判断是否允许从 current 迁移到 next。终态不再接受任何迁移。 */
     private static boolean canAdvance(BacktestRunStatus current, BacktestRunStatus next) {
         if (current == next) return true;
         if (isTerminal(current)) return false;

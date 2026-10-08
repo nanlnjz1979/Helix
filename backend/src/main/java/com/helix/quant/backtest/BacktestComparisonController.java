@@ -7,6 +7,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * 回测对比接口。
+ *
+ * <p>{@code POST /api/v1/backtest-comparisons}：请求体 {@link CompareBacktestsRequest}
+ * （leftRunId/rightRunId），返回两次成功回测的指标与曲线对比。需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtest-comparisons")
 public class BacktestComparisonController {
@@ -23,6 +29,13 @@ public class BacktestComparisonController {
         this.permissions = permissions;
     }
 
+    /**
+     * 对比两次回测。
+     *
+     * @param headerOwner 仅在开发模式下作为身份兜底
+     * @param request 左右两侧的 runId
+     * @return 对比结果
+     */
     @PostMapping
     public BacktestComparison compare(
             @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner,

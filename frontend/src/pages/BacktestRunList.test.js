@@ -91,6 +91,44 @@ test('shows strategy identity, range, metrics, and result or comparison links', 
   expect(await screen.findByText('结果占位')).toBeInTheDocument();
 });
 
+test('keeps deleted-strategy runs identifiable from their frozen snapshot', async () => {
+  typedBacktestClient.listRuns.mockResolvedValue(page([
+    {
+      runId: 'bt_deleted',
+      strategyVersionId: 'sv_1',
+      strategyName: '旧目录名称',
+      strategyDeleted: true,
+      status: 'succeeded',
+      requestSnapshot: { strategyName: '历史策略', strategyVersionNo: 2 }
+    }
+  ]));
+
+  render(<MemoryRouter><BacktestRunList /></MemoryRouter>);
+
+  expect(await screen.findByText('历史策略 · v2')).toBeInTheDocument();
+  expect(screen.getByText('策略已删除')).toBeInTheDocument();
+  expect(screen.getByText('bt_deleted')).toBeInTheDocument();
+});
+
+test('uses an explicit deleted-strategy label when no frozen name exists', async () => {
+  typedBacktestClient.listRuns.mockResolvedValue(page([
+    {
+      runId: 'bt_deleted_unnamed',
+      strategyVersionId: 'sv_legacy',
+      strategyName: '旧目录名称',
+      strategyDeleted: true,
+      status: 'failed',
+      requestSnapshot: {}
+    }
+  ]));
+
+  render(<MemoryRouter><BacktestRunList /></MemoryRouter>);
+
+  expect(await screen.findByText('已删除策略 · sv_legacy')).toBeInTheDocument();
+  expect(screen.getByText('策略已删除')).toBeInTheDocument();
+  expect(screen.queryByText(/旧目录名称/)).not.toBeInTheDocument();
+});
+
 test('shows empty state when there are no runs', async () => {
   typedBacktestClient.listRuns.mockResolvedValue(page());
 

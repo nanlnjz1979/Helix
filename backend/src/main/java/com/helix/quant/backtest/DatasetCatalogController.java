@@ -8,6 +8,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 数据集目录查询入口。
+ *
+ * <p>路径前缀 {@code /api/v1/datasets}：{@code GET} 列出当前用户可见的就绪数据集版本；
+ * {@code GET /{datasetId}/versions/{version}/quality} 查询单版本质量摘要。
+ * 需已登录（{@link AuthPrincipal}）；列表按用户可见性过滤，质量查询对无权限用户抛授权拒绝异常。
+ */
 @RestController
 @RequestMapping("/api/v1/datasets")
 public class DatasetCatalogController {

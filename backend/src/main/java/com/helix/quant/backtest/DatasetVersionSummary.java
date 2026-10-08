@@ -3,6 +3,7 @@ package com.helix.quant.backtest;
 import java.time.LocalDate;
 import java.util.Map;
 
+/** 数据集版本对外摘要（列表展示用），字段取自 {@code dataset_versions} 的可展示列。 */
 public record DatasetVersionSummary(
         String id,
         String version,

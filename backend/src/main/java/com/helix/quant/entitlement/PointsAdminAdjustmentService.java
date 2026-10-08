@@ -10,6 +10,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+/**
+ * 管理员批量积分调整的校验与编排。
+ *
+ * <p>负责入参规范化与约束校验：理由非空且不超过 500 字符、条目 1~100 条、同一批次不得重复用户、
+ * 变化量非零且精度受限。创建幂等：命中既有 Idempotency-Key 时返回既有批次（replayed）。
+ * 真正的余额校验、加锁与落账由 {@link PointsAdminAdjustmentRepository} 在同一事务内完成。</p>
+ */
 @Service
 public class PointsAdminAdjustmentService {
     private final PointsAdminAdjustmentRepository repository;
@@ -18,6 +25,11 @@ public class PointsAdminAdjustmentService {
         this.repository = repository;
     }
 
+    /**
+     * 校验入参并执行批量调整。
+     *
+     * <p>幂等：命中既有 Idempotency-Key 时直接返回既有批次，不重复调整。</p>
+     */
     public PointsAdminAdjustmentBatch adjust(String actorId, String idempotencyKey,
                                              PointsAdminAdjustmentRequest request) {
         String actor = required(actorId, "操作者不能为空");
@@ -31,6 +43,7 @@ public class PointsAdminAdjustmentService {
             throw new IllegalArgumentException("积分调整条目必须为 1 至 100 条");
         }
         Set<String> userIds = new HashSet<>();
+        // 逐条校验：非空、用户不重复、变化量非零且精度受限
         for (PointsAdminAdjustmentItem item : items) {
             if (item == null) throw new IllegalArgumentException("积分调整条目不能为空");
             String userId = required(item.userId(), "用户 ID 不能为空");
@@ -46,6 +59,7 @@ public class PointsAdminAdjustmentService {
         return repository.adjust(actor, key, reason, items);
     }
 
+    /** 去空白并校验非空，否则抛出带指定提示的异常。 */
     private String required(String value, String message) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(message);
         return value.trim();

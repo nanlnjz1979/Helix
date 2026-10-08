@@ -13,6 +13,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 人员类别策略发布接口（管理端）。要求 {@code ADMIN_CATEGORY_POLICY_PUBLISH} 权限；
+ * 首次发布返回 201，幂等回放返回 200。
+ */
 @RestController
 @RequestMapping("/api/v1/admin/categories")
 public class CategoryPolicyPublishController {
@@ -24,6 +28,8 @@ public class CategoryPolicyPublishController {
         this.permissions = permissions;
     }
 
+    // Idempotency-Key 优先取请求头，其次回退到请求体字段；两者都缺则交由 service 报错。
+    // 幂等命中回放返回 200，首次发布返回 201。
     @PostMapping("/{categoryId}/policy-publications")
     public ResponseEntity<CategoryPolicyPublication> publish(
             Authentication authentication,
@@ -41,6 +47,7 @@ public class CategoryPolicyPublishController {
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(result);
     }
 
+    // 从认证主体取 principal；缺失或类型不符视为未认证。
     private AuthPrincipal requirePrincipal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {
             throw new AuthenticationFailureException("请先登录后继续");

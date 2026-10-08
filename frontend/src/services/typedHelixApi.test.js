@@ -6,6 +6,7 @@ import {
   typedEntitlementClient,
   typedHealthClient,
   typedNotificationClient,
+  typedFactorResearchClient,
   typedSimulatorClient,
   typedStrategyClient,
   typedTemplateClient
@@ -692,15 +693,19 @@ describe('typed health client', () => {
       }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         items: [{ id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '前复权', coverageStart: '2024-01-01', coverageEnd: '2026-08-15', qualityStatus: 'ready' }]
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
     await expect(typedStrategyClient.list(25)).resolves.toMatchObject({ items: [{ id: 'st_1' }] });
     await expect(typedStrategyClient.listVersions('st_1')).resolves.toMatchObject({ items: [{ id: 'sv_1' }] });
     await expect(typedDatasetClient.listReady()).resolves.toMatchObject({ items: [{ id: 'data' }] });
+    await expect(typedStrategyClient.delete('st_1')).resolves.toBeUndefined();
 
     expect(global.fetch.mock.calls[0][0].url).toContain('/api/v1/strategies?pageSize=25');
     expect(global.fetch.mock.calls[1][0].url).toContain('/api/v1/strategies/st_1/versions');
     expect(global.fetch.mock.calls[2][0].url).toContain('/api/v1/datasets');
+    expect(global.fetch.mock.calls[3][0].url).toContain('/api/v1/strategies/st_1');
+    expect(global.fetch.mock.calls[3][0].method).toBe('DELETE');
   });
 
   test('registers and transitions datasets through the admin contract', async () => {
@@ -1042,5 +1047,40 @@ describe('typed simulator client', () => {
       .toContain('/api/v1/simulator/sessions/sims_1/advances?page=2&pageSize=25');
     expect(global.fetch.mock.calls[1][0].url)
       .toContain('/api/v1/simulator/sessions/sims_1/trades?pageSize=200&tradeDate=2026-10-08');
+  });
+});
+
+describe('typed factor portfolio client', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    global.fetch = jest.fn();
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  test('submits a portfolio request with an idempotency key through the typed API', async () => {
+    window.localStorage.setItem('token', 'access-token');
+    global.fetch.mockResolvedValue(new Response(JSON.stringify({
+      runId: 'fr_portfolio_1', analysisType: 'portfolio_backtest', status: 'queued', progress: 0, stage: 'queued'
+    }), { status: 202, headers: { 'Content-Type': 'application/json' } }));
+    const request = {
+      factorVersionId: 'factor-v1', datasetId: 'daily', datasetVersion: 'v1',
+      universe: { type: 'index', indexCode: '000300' },
+      startDate: '2026-01-01', endDate: '2026-03-31', adjustmentMode: 'none',
+      rebalanceFrequency: 'monthly', holdingCount: 30, weighting: 'equal', benchmark: '000300'
+    };
+
+    await expect(typedFactorResearchClient.createPortfolioRun(request, 'portfolio-key-1'))
+      .resolves.toMatchObject({ runId: 'fr_portfolio_1', analysisType: 'portfolio_backtest' });
+
+    const [httpRequest] = global.fetch.mock.calls[0];
+    expect(httpRequest.url).toContain('/api/v1/factor-research/portfolio-runs');
+    expect(httpRequest.headers.get('Authorization')).toBe('Bearer access-token');
+    expect(httpRequest.headers.get('Idempotency-Key')).toBe('portfolio-key-1');
+    await expect(httpRequest.json()).resolves.toEqual(request);
   });
 });

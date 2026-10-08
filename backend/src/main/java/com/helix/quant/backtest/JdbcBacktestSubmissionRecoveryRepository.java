@@ -5,6 +5,11 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
+/**
+ * {@link BacktestSubmissionRecoveryRepository} 的 JDBC 实现。
+ * 找出「提交请求已失败（outbox 状态 failed）但并发租约仍 HELD、且尚未关联 Celery 任务」的僵尸运行，
+ * 供历史恢复 Runner 兜底清理；limit 收敛到 1..1000。
+ */
 @Repository
 public class JdbcBacktestSubmissionRecoveryRepository implements BacktestSubmissionRecoveryRepository {
     private final JdbcOperations jdbc;

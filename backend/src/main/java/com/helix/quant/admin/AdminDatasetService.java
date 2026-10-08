@@ -11,16 +11,31 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/**
+ * 数据集（Dataset Manifest）登记与生命周期管理服务。
+ *
+ * <p>职责：登记 ClickHouse 数据源 Manifest、校验其契约、驱动生命周期状态迁移。
+ * 生命周期状态机：{@code registered} → {@code ready}（发布）/ {@code blocked} / {@code withdrawn}，
+ * 迁移合法性由 {@link AdminDatasetRepository#transition} 与库层乐观校验共同把关。
+ *
+ * <p>关键不变量：登记时 Manifest 正文必须与请求的口径字段一致，且 {@code manifestHash}
+ * 必须等于按 {@link ManifestHashing} 规则重算的结果（防止提交后篡改 Manifest 正文）。
+ */
 @Service
 public class AdminDatasetService {
     private final AdminDatasetRepository repository;
     private final ObjectMapper objectMapper;
 
+    /** 数据集 ID/版本等安全组件名：首字符字母或数字，后续允许字母数字与 {@code _.-}，长度 1..128。 */
     private static final Pattern SAFE_COMPONENT = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$");
+    /** ClickHouse 库/表标识符：字母或下划线开头，后续字母数字下划线，长度 1..128，用于阻断 SQL 注入。 */
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    /** 允许的复权方式口径：none=不复权、qfq=前复权、hfq=后复权。 */
     private static final Set<String> ADJUSTMENT_MODES = Set.of("none", "qfq", "hfq");
+    /** 允许的存储模式：immutable_table=不可变快照表；current_view=滚动当前视图。 */
     private static final Set<String> STORAGE_MODES = Set.of("immutable_table", "current_view");
 
+    /** 便捷构造：使用独立 ObjectMapper，仅用于无共享 mapper 的装配/测试场景。 */
     public AdminDatasetService(AdminDatasetRepository repository) {
         this(repository, new ObjectMapper());
     }
@@ -31,11 +46,26 @@ public class AdminDatasetService {
         this.objectMapper = objectMapper;
     }
 
+    /** 列出全部数据集版本（按更新时间倒序）；只读，不改变任何状态。 */
     @Transactional(readOnly = true)
     public AdminDatasetPage list() {
         return repository.findAll();
     }
 
+    /**
+     * 登记一个数据集版本。
+     *
+     * <p>校验顺序：必填字段 → ID/版本格式（{@link #SAFE_COMPONENT}）→ 覆盖日期区间 →
+     * 复权/存储口径归一化 → {@link #validateClickHouseManifest} 校验 Manifest 契约与 hash。
+     *
+     * <p>副作用：写库登记（{@link AdminDatasetRepository#register}），并补全默认值——
+     * 不可变快照未显式提供 {@code latestCompleteTradingDate} 时默认取 {@code coverageEnd}；
+     * 存储模式缺省为 {@code immutable_table}；滚动视图则要求最新完整交易日与公共回测结束日非空。
+     *
+     * @param actorId 操作人用户 ID，用于审计
+     * @return 落库后的数据集摘要
+     * @throws AdminDatasetValidationException 任一字段非法、Manifest 契约不满足或 hash 不一致
+     */
     @Transactional
     public AdminDatasetSummary register(DatasetAdminRequest request, String actorId) {
         require(request != null, "数据集登记请求不能为空");
@@ -87,21 +117,30 @@ public class AdminDatasetService {
         return repository.register(normalized, actorId);
     }
 
+    /** 发布：registered → ready；要求当前质量状态不为 blocked（否则拒绝发布）。 */
     @Transactional
     public AdminDatasetSummary publish(String datasetId, String version, String reason, String actorId) {
         return transition(datasetId, version, "ready", reason, actorId);
     }
 
+    /** 阻断：任意状态 → blocked；发布前的质量校验会拦截 blocked 版本。 */
     @Transactional
     public AdminDatasetSummary block(String datasetId, String version, String reason, String actorId) {
         return transition(datasetId, version, "blocked", reason, actorId);
     }
 
+    /** 撤回：任意状态 → withdrawn；未发布（registered）的源版本也可直接撤回。 */
     @Transactional
     public AdminDatasetSummary withdraw(String datasetId, String version, String reason, String actorId) {
         return transition(datasetId, version, "withdrawn", reason, actorId);
     }
 
+    /**
+     * 生命周期迁移的公共入口：统一做非空校验与 trim，再委托仓库执行带乐观状态校验的更新。
+     *
+     * @param targetStatus ready / blocked / withdrawn
+     * @param reason       操作原因，写入审计日志
+     */
     private AdminDatasetSummary transition(String datasetId, String version, String targetStatus,
                                            String reason, String actorId) {
         requireText(datasetId, "数据集 ID");
@@ -118,6 +157,18 @@ public class AdminDatasetService {
         if (!condition) throw new AdminDatasetValidationException(message);
     }
 
+    /**
+     * 校验 ClickHouse Manifest 契约（登记校验范围）：
+     * <ul>
+     *   <li>{@code sourceType} 必须为 {@code clickhouse}；</li>
+     *   <li>{@code datasetId}/{@code releaseVersion} 若存在则必须与请求一致；</li>
+     *   <li>{@code coverage.start/end} 必须可解析且与请求覆盖日期完全一致；</li>
+     *   <li>{@code components.daily.database} 必须为 {@code default}；</li>
+     *   <li>{@code components.daily.tables} 必须给出 none/qfq/hfq 三张合法标识符表名；</li>
+     *   <li>重算 hash 必须等于请求 {@code manifestHash}（覆盖除 manifestHash 外的全部字段）。</li>
+     * </ul>
+     * 任一项不满足即抛 {@link AdminDatasetValidationException}。
+     */
     @SuppressWarnings("unchecked")
     private void validateClickHouseManifest(DatasetAdminRequest request) {
         // 服务端固定可访问的 ClickHouse 对象，避免浏览器提交任意数据库、表名或本地路径。
@@ -185,6 +236,7 @@ public class AdminDatasetService {
         return result;
     }
 
+    /** 复权方式归一化：接受中英文别名，统一为 none/qfq/hfq；未知值直接拒绝。 */
     private String normalizeAdjustmentMode(String value) {
         return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "none", "不复权" -> "none";
@@ -194,6 +246,7 @@ public class AdminDatasetService {
         };
     }
 
+    /** 存储模式归一化：空值默认 immutable_table；仅允许 immutable_table/current_view，其余拒绝。 */
     private String normalizeStorageMode(String value) {
         if (value == null || value.isBlank()) return "immutable_table";
         String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);

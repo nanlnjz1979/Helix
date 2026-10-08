@@ -15,9 +15,16 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.Map;
 
+/**
+ * 事件 payload 的规范化 SHA-256 校验和（包内工具，不可实例化）。
+ *
+ * <p>先对 JSON 对象按键排序、递归规范化（数组保持顺序），再序列化计算摘要，保证与跨语言
+ * 实现（如 Python 侧）对同一 payload 得到一致结果。返回带 {@code sha256:} 前缀的十六进制串。</p>
+ */
 final class BacktestEventPayloadChecksum {
     private BacktestEventPayloadChecksum() { }
 
+    /** 计算 payload 的规范化 SHA-256；序列化或算法不可用时抛 {@link IllegalStateException}。 */
     static String sha256(ObjectMapper mapper, Map<String, Object> payload) {
         try {
             JsonNode canonical = canonical(mapper.valueToTree(payload));

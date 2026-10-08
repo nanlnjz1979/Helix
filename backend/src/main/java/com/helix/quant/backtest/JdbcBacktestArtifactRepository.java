@@ -10,6 +10,10 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * {@link BacktestArtifactRepository} 的 JDBC 实现，操作 {@code backtest_artifacts} 表。
+ * {@code saveIfAbsent} 幂等：主键冲突（同一 artifact 重复登记）时返回 false，不覆盖既有记录。
+ */
 @Repository
 public class JdbcBacktestArtifactRepository implements BacktestArtifactRepository {
     private final JdbcOperations jdbc;

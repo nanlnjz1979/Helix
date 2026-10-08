@@ -15,6 +15,12 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * 回测资源用量查询接口。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/usage}：返回该回测的资源用量；无记录时返回各字段
+ * 为 null 的占位结构。需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestResourceUsageController {
@@ -39,6 +45,7 @@ public class BacktestResourceUsageController {
         this(repository, devUserHeaderEnabled, permissions, null);
     }
 
+    /** 查询资源用量；无记录时返回全 null 的占位结构。 */
     @GetMapping("/{runId}/usage")
     public ResponseEntity<?> get(@PathVariable String runId,
                                  @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {

@@ -5,6 +5,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
+/**
+ * 回测成交明细查询服务：先按 run 归属校验，再分页返回成交，支持 symbol/side/date 过滤。
+ * 分页大小上限 100，side 仅接受 buy/sell。
+ */
 @Service
 public class BacktestTradeQueryService {
     private static final int DEFAULT_PAGE_SIZE = 50;
@@ -18,6 +22,17 @@ public class BacktestTradeQueryService {
         this.trades = trades;
     }
 
+    /**
+     * 分页查询某次回测的成交明细。
+     *
+     * @param runId    回测运行 ID
+     * @param ownerId  请求方用户 ID，须为运行归属人，否则抛 BacktestNotFoundException
+     * @param cursor   游标（上一页最后一条的编码），可为空
+     * @param pageSize 每页大小，为空取默认 50，范围 1..100
+     * @param symbol   股票代码过滤，可空
+     * @param side     方向过滤（buy/sell），可空
+     * @param date     交易日过滤（按东八区自然日），可空
+     */
     @Transactional(readOnly = true)
     public BacktestTradePage list(String runId, String ownerId, String cursor, Integer pageSize,
                                   String symbol, String side, LocalDate date) {

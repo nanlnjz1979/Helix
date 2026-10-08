@@ -7,6 +7,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 密码重置入口（自助）。
+ * requestReset 无论邮箱是否存在均返回 202（防账号枚举）；
+ * reset 用一次性令牌设置新口令，成功后返回 204。
+ */
 @RestController
 @RequestMapping("/api/v1/auth/password")
 public class PasswordResetController {

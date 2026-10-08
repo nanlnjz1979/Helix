@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 审计日志 HTTP 接口；需权限 {@code ADMIN_AUDIT_READ}，未认证抛认证失败。 */
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminAuditLogController {
@@ -20,6 +21,7 @@ public class AdminAuditLogController {
         this.permissions = permissions;
     }
 
+    /** GET /api/v1/admin/audit-logs：按 limit/action/resourceType 查询审计日志。 */
     @GetMapping("/audit-logs")
     public AdminAuditLogPage get(
             Authentication authentication,

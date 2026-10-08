@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Map;
 
+/** 单日推进的对外响应体，由 {@link SimulatorDayAdvanceRecord} 映射而来。 */
 public record SimulatorAdvanceResponse(
         String id,
         String sessionId,
@@ -18,6 +19,7 @@ public record SimulatorAdvanceResponse(
         OffsetDateTime createdAt,
         OffsetDateTime finishedAt) {
 
+    /** 由持久化记录构造响应，字段一一对应。 */
     public static SimulatorAdvanceResponse from(SimulatorDayAdvanceRecord advance) {
         return new SimulatorAdvanceResponse(
                 advance.id(), advance.sessionId(), advance.tradeDate(), advance.status(), advance.errorCode(),

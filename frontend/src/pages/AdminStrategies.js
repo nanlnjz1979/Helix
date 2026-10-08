@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Table, Button, Modal, Form, Select, message, Typography, Tag, Card, Input } from 'antd';
+import { Button, Modal, Form, Select, message, Typography, Tag, Card, Input } from 'antd';
+import Table from '../components/SkeletonTable';
 import { EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';

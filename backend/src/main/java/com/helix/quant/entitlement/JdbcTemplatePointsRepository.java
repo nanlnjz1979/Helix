@@ -13,10 +13,19 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * {@link TemplatePointsRepository} 的 JDBC 实现：模板发布费与克隆作者分账。
+ *
+ * <p>发布费按模板版本冻结/结算/退款，幂等键分别为 TEMPLATE_PUBLISH_HOLD:/SETTLE:/REFUND:；
+ * 克隆分账在单事务内锁定付款方与作者两个账户（按 userId 排序加锁以防死锁），扣付款方、加作者，
+ * 并写双向流水与 points_transfer_transactions/template_clone_transactions。自克隆不产生资金变动，
+ * 仅登记记录。所有账户更新走 version 乐观锁。</p>
+ */
 @Repository
 public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
+    // 模板发布费冻结/结算/退款三类流水的幂等键前缀
     private static final String PUBLISH_HOLD_PREFIX = "TEMPLATE_PUBLISH_HOLD:";
     private static final String PUBLISH_SETTLE_PREFIX = "TEMPLATE_PUBLISH_SETTLE:";
     private static final String PUBLISH_REFUND_PREFIX = "TEMPLATE_PUBLISH_REFUND:";
@@ -31,11 +40,13 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
     @Transactional
     public TemplatePointsOperation holdPublishFee(String userId, String templateVersionId, BigDecimal amount) {
         String key = PUBLISH_HOLD_PREFIX + templateVersionId;
+        // 锁定账户，串行化同一账户的并发变更
         List<AccountRow> accounts = lockAccount(userId);
         if (accounts.isEmpty()) {
             throw new PointsInsufficientException(amount, BigDecimal.ZERO);
         }
         AccountRow account = accounts.get(0);
+        // 幂等：同一模板版本已有冻结流水则回放
         Optional<TemplatePointsOperation> existing = findPublishOperation(account.id(), templateVersionId,
                 "HOLD", key);
         if (existing.isPresent()) return existing.get();
@@ -63,6 +74,7 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         if (existing.isPresent()) return existing.get();
         BigDecimal held = heldAmount(account.id(), templateVersionId);
         if (held.signum() <= 0) throw new TemplatePointsException("模板发布费未冻结");
+        // 结算：冻结额转入消耗（available 不变），held 减少
         BigDecimal heldAfter = account.held().subtract(held);
         updateAccount(account, account.available(), heldAfter);
         insertLedger("ple_template_settle_" + templateVersionId, account.id(), "SETTLE", held,
@@ -83,6 +95,7 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         if (existing.isPresent()) return existing.get();
         BigDecimal held = heldAmount(account.id(), templateVersionId);
         if (held.signum() <= 0) throw new TemplatePointsException("模板发布费未冻结");
+        // 退款：冻结额退回可用余额，held 减少
         BigDecimal availableAfter = account.available().add(held);
         BigDecimal heldAfter = account.held().subtract(held);
         updateAccount(account, availableAfter, heldAfter);
@@ -95,6 +108,7 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
     @Override
     @Transactional(readOnly = true)
     public Optional<TemplatePointsOperation> findTransferByIdempotency(String idempotencyKey) {
+        // 同时覆盖普通转账与自克隆两类记录，自克隆以 SELF_CLONE 状态对外呈现
         return jdbc.query("SELECT id, template_version_id, status, amount, idempotency_key, created_at "
                         + "FROM (SELECT id, template_version_id, status, amount, idempotency_key, created_at "
                         + "      FROM points_transfer_transactions WHERE idempotency_key = ? "
@@ -112,6 +126,7 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findCloneStrategyByIdempotency(String idempotencyKey) {
+        // 仅返回已完成的克隆记录，用于幂等回放派生策略 ID
         return jdbc.query("SELECT derived_strategy_id FROM template_clone_transactions "
                         + "WHERE idempotency_key = ? AND status = 'completed' AND derived_strategy_id IS NOT NULL",
                 (rs, rowNum) -> rs.getString("derived_strategy_id"), idempotencyKey)
@@ -123,8 +138,10 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
     public TemplatePointsOperation transferClonePoints(String cloneUserId, String authorUserId,
                                                         String templateVersionId, String strategyId,
                                                         BigDecimal amount, String idempotencyKey) {
+        // 幂等：命中既有转账即回放
         Optional<TemplatePointsOperation> existing = findTransferByIdempotency(idempotencyKey);
         if (existing.isPresent()) return existing.get();
+        // 按 userId 排序后统一加锁，避免与并发分账互相死锁
         List<String> userIds = List.of(cloneUserId, authorUserId).stream().distinct().sorted().toList();
         List<AccountRow> locked = new ArrayList<>();
         for (String userId : userIds) locked.add(lockAccount(userId).stream()
@@ -134,11 +151,12 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         if (payer.available().compareTo(amount) < 0) {
             throw new PointsInsufficientException(amount, payer.available());
         }
+        // 付款方扣减、作者增加，两边都走乐观锁
         BigDecimal payerAfter = payer.available().subtract(amount);
         BigDecimal authorAfter = author.available().add(amount);
         updateAvailable(payer, payerAfter);
         updateAvailable(author, authorAfter);
-        String transferId = "ptx_" + UUID.randomUUID().toString().replace("-", "");
+        String transferId = Ids.generate("ptx_");
         OffsetDateTime now = OffsetDateTime.now();
         jdbc.update("INSERT INTO points_transfer_transactions "
                         + "(id, from_account_id, to_account_id, template_version_id, derived_strategy_id, amount, idempotency_key, status, created_at) "
@@ -161,10 +179,11 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
     @Transactional
     public TemplatePointsOperation recordSelfClone(String userId, String templateVersionId,
                                                     String strategyId, String idempotencyKey) {
+        // 自克隆不产生资金变动，仅登记一条完成记录用于幂等
         Optional<TemplatePointsOperation> existing = findTransferByIdempotency(idempotencyKey);
         if (existing.isPresent()) return existing.get();
         OffsetDateTime now = OffsetDateTime.now();
-        String id = "tclone_self_" + UUID.randomUUID().toString().replace("-", "");
+        String id = Ids.generate("tclone_self_");
         jdbc.update("INSERT INTO template_clone_transactions "
                         + "(id, template_version_id, clone_user_id, author_user_id, price_points, self_clone, derived_strategy_id, idempotency_key, status, created_at) "
                         + "VALUES (?, ?, ?, ?, 0, TRUE, ?, ?, 'completed', ?)",
@@ -173,6 +192,7 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
                 null, null, now);
     }
 
+    /** 查发布费的指定动作流水（HOLD/SETTLE/REFUND），用于幂等判定；金额取绝对值。 */
     private Optional<TemplatePointsOperation> findPublishOperation(String accountId, String versionId,
                                                                      String status, String key) {
         return jdbc.query("SELECT id, amount, created_at FROM points_ledger_entries WHERE account_id = ? "
@@ -184,6 +204,7 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
                 .stream().findFirst();
     }
 
+    /** 取该模板版本最近一条 HOLD 流水金额，即当前冻结额；无则 0。 */
     private BigDecimal heldAmount(String accountId, String versionId) {
         return jdbc.query("SELECT amount FROM points_ledger_entries WHERE account_id = ? "
                         + "AND source_type = 'TEMPLATE_VERSION' AND source_id = ? AND entry_type = 'HOLD' "
@@ -192,11 +213,13 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
                 .stream().findFirst().orElse(BigDecimal.ZERO);
     }
 
+    /** 按 userId 加锁查询账户。 */
     private List<AccountRow> lockAccount(String userId) {
         return jdbc.query("SELECT id, user_id, available_balance, held_balance, version FROM points_accounts "
                         + "WHERE user_id = ? FOR UPDATE", this::mapAccount, userId);
     }
 
+    /** 以 version 乐观锁更新可用与冻结余额；版本不匹配抛异常提示重试。 */
     private void updateAccount(AccountRow account, BigDecimal available, BigDecimal held) {
         int updated = jdbc.update("UPDATE points_accounts SET available_balance = ?, held_balance = ?, "
                         + "version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND version = ?",
@@ -204,10 +227,12 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         if (updated != 1) throw new IllegalStateException("积分账户版本冲突，请重试");
     }
 
+    /** 仅更新可用余额（冻结额保持不变）。 */
     private void updateAvailable(AccountRow account, BigDecimal available) {
         updateAccount(account, available, account.held());
     }
 
+    /** 写一条模板来源的积分流水；幂等键冲突（DuplicateKey）转成可重试异常。 */
     private void insertLedger(String id, String accountId, String type, BigDecimal amount, BigDecimal balanceAfter,
                                BigDecimal availableDelta, BigDecimal heldDelta, String sourceType, String sourceId,
                                String key) {
@@ -221,10 +246,12 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         }
     }
 
+    /** 映射积分账户行（含 version 乐观锁字段）。 */
     private AccountRow mapAccount(ResultSet rs, int rowNum) throws SQLException {
         return new AccountRow(rs.getString("id"), rs.getString("user_id"),
                 rs.getBigDecimal("available_balance"), rs.getBigDecimal("held_balance"), rs.getLong("version"));
     }
 
+    /** 账户快照：available 可用余额、held 冻结余额、version 乐观锁版本号。 */
     private record AccountRow(String id, String userId, BigDecimal available, BigDecimal held, long version) { }
 }

@@ -19,6 +19,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Objects;
 
+/**
+ * {@link BacktestRunRepository} 的 JDBC 实现，操作 {@code backtest_runs} 表。
+ *
+ * <p>列表查询联表目录（strategies/dataset_versions）与结果表补充策略名、数据集名与收益指标，
+ * 以 (created_at, run_id) 复合游标倒序分页。状态推进均为条件更新（见各方法 SQL 的 status 约束），
+ * 返回是否发生迁移以支持并发下的乐观控制；落库状态字符串为小写。
+ */
 @Repository
 public class JdbcBacktestRunRepository implements BacktestRunRepository {
     private final JdbcOperations jdbc;
@@ -36,7 +43,8 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                 "SELECT r.run_id, r.owner_id, r.strategy_version_id, r.status, r.progress, r.current_stage, "
                         + "r.idempotency_key, r.request_json, r.created_at, r.quoted_points, r.held_points, "
                         + "r.pricing_policy_version, r.quote_expires_at, r.parent_run_id, r.retry_no, r.error_code, "
-                        + "s.name AS catalog_strategy_name, dv.display_name AS catalog_dataset_name, "
+                        + "s.name AS catalog_strategy_name, (s.deleted_at IS NOT NULL) AS catalog_strategy_deleted, "
+                        + "dv.display_name AS catalog_dataset_name, "
                         + "(br.summary_json ->> 'totalReturn')::double precision AS total_return, "
                         + "(br.summary_json ->> 'maxDrawdown')::double precision AS max_drawdown "
                         + "FROM backtest_runs r "
@@ -92,6 +100,7 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                 this::mapOne, runId, ownerId).stream().findFirst();
     }
 
+    /** 统计排在本运行之前（同序按 created_at, run_id）的 queued/submitting 运行数，用于展示排队位次。 */
     @Override
     public int countQueuedAhead(OffsetDateTime createdAt, String runId) {
         Integer count = jdbc.queryForObject(
@@ -142,6 +151,10 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                 stage, runId);
     }
 
+    /**
+     * 记录网关受理结果并推进状态：created/submitting → queued；cancelling 保持 cancelling 仅补关联信息。
+     * 条件更新未命中时回查确认是否已由并发写入相同关联（幂等），否则抛异常。
+     */
     @Override
     public void markQueued(String runId, ExecutionGatewaySubmission submission) {
         int updated = jdbc.update("UPDATE backtest_runs SET status = CASE WHEN status IN ('created', 'submitting') "
@@ -162,6 +175,7 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
         }
     }
 
+    /** 请求取消：created/submitting/queued/running/persisting → cancelling（带 owner 归属约束）。 */
     @Override
     public boolean markCancelling(String runId, String ownerId) {
         return jdbc.update("UPDATE backtest_runs SET status = 'cancelling', current_stage = 'cancellation_requested' "
@@ -169,6 +183,7 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                 runId, ownerId) == 1;
     }
 
+    /** 确认取消：仅 cancelling → cancelled。 */
     @Override
     public boolean markCancelled(String runId) {
         return jdbc.update("UPDATE backtest_runs SET status = 'cancelled', progress = 100, current_stage = 'cancelled' "
@@ -186,7 +201,8 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     private BacktestRunResponse mapListItem(ResultSet rs, int rowNum) throws SQLException {
         return BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"),
                 rs.getString("catalog_dataset_name"),
-                readNullableDouble(rs, "total_return"), readNullableDouble(rs, "max_drawdown"));
+                readNullableDouble(rs, "total_return"), readNullableDouble(rs, "max_drawdown"),
+                rs.getBoolean("catalog_strategy_deleted"));
     }
 
     private BacktestRunSnapshot mapOne(ResultSet rs, int rowNum) throws SQLException {
@@ -221,6 +237,7 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
         }
     }
 
+    /** 列表分页游标：以 (createdAt, runId) 定位，Base64Url 编码，无填充。 */
     private record Cursor(OffsetDateTime createdAt, String runId) {
         static String encode(BacktestRunResponse item) {
             String value = item.createdAt() + "|" + item.runId();

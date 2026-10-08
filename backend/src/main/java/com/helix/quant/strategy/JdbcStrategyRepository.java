@@ -11,8 +11,15 @@ import java.sql.SQLException;
 import java.util.List;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * 策略仓储的 JDBC 实现（PostgreSQL）。
+ *
+ * <p>所有查询均以 {@code owner_id} 过滤以保证资源归属，并以 {@code deleted_at IS NULL} 排除软删除。
+ * 创建/更新为事务操作；更新时通过 {@code SELECT ... FOR UPDATE} 串行化同一策略的并发更新，
+ * 保证版本号按 {@code MAX(version_no)+1} 递增不重号。</p>
+ */
 @Repository
 public class JdbcStrategyRepository implements StrategyRepository {
     private final JdbcOperations jdbc;
@@ -23,6 +30,7 @@ public class JdbcStrategyRepository implements StrategyRepository {
         this.objectMapper = objectMapper;
     }
 
+    /** 列表查询：用 LATERAL 子查询取每个策略最近一次成功回测的指标与运行 ID。 */
     @Override
     public StrategyPage findByOwner(String ownerId, int pageSize) {
         // Keep the card metrics and result link tied to the same persisted successful run.
@@ -57,6 +65,7 @@ public class JdbcStrategyRepository implements StrategyRepository {
         return new StrategyPage(rows, new PageInfo(null, false, pageSize, rows.size()));
     }
 
+    /** 详情查询：只返回当前生效版本（{@code current_version_id}）的内容。 */
     @Override
     public StrategyDetail findDetailByOwner(String ownerId, String strategyId) {
         return jdbc.queryForObject(
@@ -72,11 +81,12 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         rs.getObject("updated_at", OffsetDateTime.class)), strategyId, ownerId);
     }
 
+    /** 创建策略与 1 号版本，最后回填 {@code current_version_id}；三步在同一事务内完成。 */
     @Override
     @Transactional
     public StrategyCreated create(String ownerId, CreateStrategyRequest request, String codeHash) {
-        String strategyId = "st_" + UUID.randomUUID().toString().replace("-", "");
-        String versionId = "sv_" + UUID.randomUUID().toString().replace("-", "");
+        String strategyId = Ids.generate("st_");
+        String versionId = Ids.generate("sv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("INSERT INTO strategies "
                         + "(id, owner_id, name, description, strategy_type, status, created_at, updated_at) "
@@ -93,12 +103,13 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 codeHash, now);
     }
 
+    /** 与 {@link #create} 相同，额外把来源模板版本写入 {@code template_version_id}。 */
     @Override
     @Transactional
     public StrategyCreated createFromTemplate(String ownerId, CreateStrategyRequest request, String templateVersionId,
                                                String codeHash) {
-        String strategyId = "st_" + UUID.randomUUID().toString().replace("-", "");
-        String versionId = "sv_" + UUID.randomUUID().toString().replace("-", "");
+        String strategyId = Ids.generate("st_");
+        String versionId = Ids.generate("sv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("INSERT INTO strategies "
                         + "(id, owner_id, name, description, strategy_type, status, created_at, updated_at) "
@@ -116,6 +127,7 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 codeHash, now);
     }
 
+    /** 版本列表：校验策略归属后按版本号倒序返回。 */
     @Override
     public StrategyVersionPage findVersionsByOwner(String ownerId, String strategyId) {
         List<StrategyVersionSummary> rows = jdbc.query(
@@ -130,10 +142,14 @@ public class JdbcStrategyRepository implements StrategyRepository {
         return new StrategyVersionPage(rows);
     }
 
+    /**
+     * 更新策略：先校验归属，再用行锁串行化并发更新，计算下一版本号并插入新版本，
+     * 最后切换 {@code current_version_id} 并刷新名称/描述/类型。
+     */
     @Override
     @Transactional
     public StrategyUpdated update(String ownerId, String strategyId, UpdateStrategyRequest request, String codeHash) {
-        String versionId = "sv_" + UUID.randomUUID().toString().replace("-", "");
+        String versionId = Ids.generate("sv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Integer owned = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM strategies WHERE id = ? AND owner_id = ? AND deleted_at IS NULL",
@@ -141,6 +157,7 @@ public class JdbcStrategyRepository implements StrategyRepository {
         if (owned == null || owned == 0) {
             throw new StrategyNotFoundException(strategyId);
         }
+        // 行锁：锁定该策略行，避免并发更新拿到相同版本号。
         jdbc.queryForObject("SELECT id FROM strategies WHERE id = ? FOR UPDATE", String.class, strategyId);
         Integer nextVersion = jdbc.queryForObject(
                 "SELECT COALESCE(MAX(version_no), 0) + 1 FROM strategy_versions WHERE strategy_id = ?",
@@ -163,11 +180,44 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 codeHash, now);
     }
 
+    /**
+     * 软删除策略。首次删除成功时写审计日志；若已删除（{@code updated == 0}）则不再写审计，
+     * 但需区分"已删除"（幂等成功）与"不存在/非本人"（抛 404）。
+     */
+    @Override
+    @Transactional
+    public void softDelete(String ownerId, String strategyId) {
+        int updated = jdbc.update(
+                "UPDATE strategies SET deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP), "
+                        + "updated_at = CURRENT_TIMESTAMP "
+                        + "WHERE id = ? AND owner_id = ? AND deleted_at IS NULL",
+                strategyId, ownerId);
+        if (updated > 0) {
+            jdbc.update("INSERT INTO audit_logs "
+                            + "(id, actor_id, action, resource_type, resource_id, reason, outcome, before_json, after_json) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb))",
+                    Ids.generate("audit_strategy_"), ownerId,
+                    "STRATEGY_DELETED", "strategy", strategyId, "用户删除策略", "SUCCESS",
+                    "{\"ownerId\":\"" + ownerId + "\",\"deleted\":false}",
+                    "{\"ownerId\":\"" + ownerId + "\",\"deleted\":true}");
+            return;
+        }
+
+        Integer deleted = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM strategies WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL",
+                Integer.class, strategyId, ownerId);
+        if (deleted == null || deleted == 0) {
+            throw new StrategyNotFoundException(strategyId);
+        }
+    }
+
+    /** 读取可空的 double 列：SQL NULL 映射为 {@code null} 而非 0。 */
     private static Double nullableDouble(ResultSet rs, String column) throws SQLException {
         double value = rs.getDouble(column);
         return rs.wasNull() ? null : value;
     }
 
+    /** 把参数表序列化为 jsonb 文本；序列化失败视为参数不合法。 */
     private String parametersJson(java.util.Map<String, Object> parameters) {
         try {
             return objectMapper.writeValueAsString(parameters == null ? java.util.Map.of() : parameters);
@@ -176,6 +226,7 @@ public class JdbcStrategyRepository implements StrategyRepository {
         }
     }
 
+    /** 把 jsonb 文本反序列化为参数表；空值返回空表，损坏则视为参数不合法。 */
     private java.util.Map<String, Object> parametersMap(String json) {
         try {
             if (json == null || json.isBlank()) return java.util.Map.of();

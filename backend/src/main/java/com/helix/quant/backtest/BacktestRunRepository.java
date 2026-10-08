@@ -3,36 +3,53 @@ package com.helix.quant.backtest;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * 回测运行持久化端口，对应 {@code backtest_runs} 表。
+ *
+ * <p>状态推进方法（markQueued/markCancelling/markCancelled/markSubmissionFailed）均为条件更新，
+ * 返回布尔值表示本次是否真正发生了状态迁移，用于并发下的乐观控制。接口提供默认实现是为兼容
+ * 尚未启用这些能力的部署（如内存/精简实现）。
+ */
 public interface BacktestRunRepository {
     BacktestRunPage findPage(String ownerId, String status, String cursor, int pageSize);
 
     Optional<BacktestRunSnapshot> findById(String runId);
 
+    /** 按 (ownerId, idempotencyKey) 查找，用于创建/重试的幂等去重。 */
     Optional<BacktestRunSnapshot> findByIdempotencyKey(String ownerId, String idempotencyKey);
 
+    /** 带归属校验的查询：非本人运行返回空，防止越权读取。 */
     Optional<BacktestRunSnapshot> findByIdForOwner(String runId, String ownerId);
 
+    /** 统计排在给定 (createdAt, runId) 之前、处于 queued/submitting 的运行数，用于展示排队位次。 */
     default int countQueuedAhead(OffsetDateTime createdAt, String runId) {
         return 0;
     }
 
+    /** 插入新运行；幂等键冲突时抛 DuplicateKeyException，由上层回查已有记录。 */
     BacktestRunSnapshot insert(BacktestRunSnapshot snapshot);
 
     void updateStatus(String runId, BacktestRunStatus status, int progress, String currentStage);
 
     void recordErrorCode(String runId, String errorCode);
 
+    /** 提交失败兜底：把 created/submitting/cancelling 置为 failed；返回是否发生迁移。 */
     boolean markSubmissionFailed(String runId);
 
+    /** 记录网关受理结果（gatewayRequestId/celeryTaskId/queueName）并推进到 queued（或取消中保持 cancelling）。 */
     void markQueued(String runId, ExecutionGatewaySubmission submission);
 
+    /** 在不改变状态的前提下刷新 current_stage，仅对 created/submitting 生效。 */
     default void noteActiveStage(String runId, String stage) {
     }
 
+    /** 请求取消：把可取消状态置为 cancelling；返回是否发生迁移。 */
     boolean markCancelling(String runId, String ownerId);
 
+    /** 确认取消：仅 cancelling → cancelled；返回是否发生迁移。 */
     boolean markCancelled(String runId);
 
+    /** 读取已关联的 Celery 任务 ID，用于结果回传时的任务关联校验与取消投递。 */
     default Optional<String> findCeleryTaskId(String runId) {
         return Optional.empty();
     }

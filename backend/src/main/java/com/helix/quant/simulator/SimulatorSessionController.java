@@ -17,6 +17,12 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.util.Map;
 
+/**
+ * 模拟会话 API：会话生命周期（创建/启动/暂停/停止）、单日推进、catch-up 及各类查询。
+ *
+ * <p>所有接口要求已登录；写操作需 {@code SIMULATOR_WRITE} 权限，读操作需 {@code SIMULATOR_READ} 权限。
+ * 资源归属由 service 层按 ownerId 校验。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/simulator/sessions")
 public class SimulatorSessionController {
@@ -38,6 +44,7 @@ public class SimulatorSessionController {
         this.catchUpJobs = catchUpJobs;
     }
 
+    /** 基于当前用户的一条成功回测创建模拟会话，返回 CREATED 状态会话。 */
     @PostMapping
     public ResponseEntity<SimulatorSessionResponse> create(Authentication authentication,
                                                            @RequestBody CreateSimulatorSessionRequest request) {
@@ -46,6 +53,7 @@ public class SimulatorSessionController {
         return ResponseEntity.status(HttpStatus.CREATED).body(sessions.create(principal.userId(), request));
     }
 
+    /** 列出当前用户的模拟会话。 */
     @GetMapping
     public SimulatorSessionList list(Authentication authentication) {
         AuthPrincipal principal = requirePrincipal(authentication);
@@ -53,6 +61,7 @@ public class SimulatorSessionController {
         return sessions.list(principal.userId());
     }
 
+    /** 查询单个会话详情。 */
     @GetMapping("/{sessionId}")
     public SimulatorSessionResponse get(Authentication authentication, @PathVariable String sessionId) {
         AuthPrincipal principal = requirePrincipal(authentication);
@@ -60,6 +69,7 @@ public class SimulatorSessionController {
         return sessions.get(principal.userId(), sessionId);
     }
 
+    /** 启动会话（CREATED/PAUSED → RUNNING）。 */
     @PostMapping("/{sessionId}/start")
     public SimulatorSessionResponse start(Authentication authentication, @PathVariable String sessionId) {
         AuthPrincipal principal = requirePrincipal(authentication);
@@ -67,6 +77,7 @@ public class SimulatorSessionController {
         return sessions.start(principal.userId(), sessionId);
     }
 
+    /** 暂停会话（RUNNING → PAUSED）。 */
     @PostMapping("/{sessionId}/pause")
     public SimulatorSessionResponse pause(Authentication authentication, @PathVariable String sessionId) {
         AuthPrincipal principal = requirePrincipal(authentication);
@@ -74,6 +85,7 @@ public class SimulatorSessionController {
         return sessions.pause(principal.userId(), sessionId);
     }
 
+    /** 停止会话（→ STOPPED）；{@code liquidate=true} 当前不支持（M3），由 service 拒绝。 */
     @PostMapping("/{sessionId}/stop")
     public SimulatorSessionResponse stop(Authentication authentication,
                                          @PathVariable String sessionId,
@@ -83,6 +95,7 @@ public class SimulatorSessionController {
         return sessions.stop(principal.userId(), sessionId, liquidate);
     }
 
+    /** 提交单日推进；请求体可省略，tradeDate 为空时由服务端推导下一交易日。返回 202。 */
     @PostMapping("/{sessionId}/advances")
     public ResponseEntity<SimulatorAdvanceResponse> advance(Authentication authentication,
                                                             @PathVariable String sessionId,
@@ -93,6 +106,7 @@ public class SimulatorSessionController {
                 request == null ? new CreateSimulatorAdvanceRequest(null) : request));
     }
 
+    /** 分页查询会话的推进记录。 */
     @GetMapping("/{sessionId}/advances")
     public SimulatorAdvanceList advances(Authentication authentication,
                                          @PathVariable String sessionId,
@@ -103,6 +117,7 @@ public class SimulatorSessionController {
         return queries.listAdvances(principal.userId(), sessionId, page, pageSize);
     }
 
+    /** 同步 catch-up：阻塞推进多日直到完成、失败或到达上限（maxDays）。返回 202。 */
     @PostMapping("/{sessionId}/advances:catchUp")
     public ResponseEntity<SimulatorCatchUpResponse> catchUp(Authentication authentication,
                                                             @PathVariable String sessionId,
@@ -112,6 +127,7 @@ public class SimulatorSessionController {
         return ResponseEntity.accepted().body(advances.catchUp(principal.userId(), sessionId, maxDays));
     }
 
+    /** 创建异步 catch-up 任务，立即返回任务 ID，由后台调度器逐日推进。返回 202。 */
     @PostMapping("/{sessionId}/catch-up-jobs")
     public ResponseEntity<SimulatorCatchUpJobCreateResponse> createCatchUpJob(
             Authentication authentication,
@@ -122,6 +138,7 @@ public class SimulatorSessionController {
         return ResponseEntity.accepted().body(catchUpJobs.create(principal.userId(), sessionId, maxDays));
     }
 
+    /** 查询 catch-up 任务状态。 */
     @GetMapping("/{sessionId}/catch-up-jobs/{jobId}")
     public SimulatorCatchUpJobResponse getCatchUpJob(Authentication authentication,
                                                      @PathVariable String sessionId,
@@ -131,6 +148,7 @@ public class SimulatorSessionController {
         return catchUpJobs.get(principal.userId(), sessionId, jobId);
     }
 
+    /** 查询单条推进记录。 */
     @GetMapping("/{sessionId}/advances/{advanceId}")
     public SimulatorAdvanceResponse getAdvance(Authentication authentication,
                                                @PathVariable String sessionId,
@@ -140,6 +158,7 @@ public class SimulatorSessionController {
         return advances.getAdvance(principal.userId(), sessionId, advanceId);
     }
 
+    /** 查询持仓；{@code date} 为空时取最近一个有快照的交易日。 */
     @GetMapping("/{sessionId}/positions")
     public Map<String, Object> positions(Authentication authentication,
                                          @PathVariable String sessionId,
@@ -149,6 +168,7 @@ public class SimulatorSessionController {
         return queries.positions(principal.userId(), sessionId, date);
     }
 
+    /** 查询成交明细；{@code tradeDate} 为空时跨日返回。 */
     @GetMapping("/{sessionId}/trades")
     public Map<String, Object> trades(Authentication authentication,
                                       @PathVariable String sessionId,
@@ -159,6 +179,7 @@ public class SimulatorSessionController {
         return queries.trades(principal.userId(), sessionId, tradeDate, pageSize);
     }
 
+    /** 查询净值曲线。 */
     @GetMapping("/{sessionId}/equity-curve")
     public Map<String, Object> equityCurve(Authentication authentication, @PathVariable String sessionId) {
         AuthPrincipal principal = requirePrincipal(authentication);
@@ -166,6 +187,7 @@ public class SimulatorSessionController {
         return queries.equityCurve(principal.userId(), sessionId);
     }
 
+    /** 查询风险事件。 */
     @GetMapping("/{sessionId}/risk-events")
     public Map<String, Object> riskEvents(Authentication authentication, @PathVariable String sessionId) {
         AuthPrincipal principal = requirePrincipal(authentication);

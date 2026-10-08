@@ -1,24 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Table,
-  Button,
-  Modal,
-  Form,
-  Input,
-  Select,
-  TreeSelect,
-  Tag,
-  Popconfirm,
-  Space,
-  Card,
-  Row,
-  Col,
-  Statistic,
-  Typography,
-  message,
-  Divider,
-  Tooltip
-} from 'antd';
+import { Button, Modal, Form, Input, Select, TreeSelect, Tag, Popconfirm, Space, Card, Row, Col, Statistic, Typography, message, Divider, Tooltip } from 'antd';
+import Table from '../components/SkeletonTable';
 import {
   PlusOutlined,
   EditOutlined,

@@ -13,6 +13,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 回测日志查询接口。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/logs}：游标分页查询日志（cursor/limit）。
+ * 需 BACKTEST_READ 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestLogController {
@@ -29,6 +35,7 @@ public class BacktestLogController {
         this.permissions = permissions;
     }
 
+    /** 分页查询回测日志；{@code cursor}/{@code limit} 为游标分页参数。 */
     @GetMapping("/{runId}/logs")
     public BacktestLogPage list(@PathVariable String runId,
                                 @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner,

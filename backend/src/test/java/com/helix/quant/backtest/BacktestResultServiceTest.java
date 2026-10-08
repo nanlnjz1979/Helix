@@ -259,6 +259,20 @@ class BacktestResultServiceTest {
     }
 
     @Test
+    void timedOutResultKeepsTimeoutStateAndWorkerErrorCode() {
+        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
+        when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
+        BacktestResult draft = failedResult("WALL_TIME_LIMIT_EXCEEDED").withStatus("timed_out");
+        BacktestResult timedOut = draft.withChecksum(BacktestResultChecksum.sha256(mapper, draft));
+
+        service.accept("bt_1", timedOut);
+
+        verify(runs).updateStatus("bt_1", BacktestRunStatus.TIMED_OUT, 100, "result_timed_out");
+        verify(runs).recordErrorCode("bt_1", "WALL_TIME_LIMIT_EXCEEDED");
+        verify(points).refund("usr_1", "bt_1", "execution_timeout");
+    }
+
+    @Test
     void failedResultWithoutErrorCodeRecordsResultFailed() {
         when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);

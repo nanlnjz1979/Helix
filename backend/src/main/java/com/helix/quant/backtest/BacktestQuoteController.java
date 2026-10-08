@@ -11,6 +11,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 回测报价接口。
+ *
+ * <p>{@code POST /api/v1/backtests/quote}：请求体 {@link CreateBacktestRequest}，返回预估积分
+ * 消耗与账户余额。需 BACKTEST_CREATE 权限。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestQuoteController {
@@ -27,6 +33,7 @@ public class BacktestQuoteController {
         this.permissions = permissions;
     }
 
+    /** 预估回测积分消耗。 */
     @PostMapping("/quote")
     public ResponseEntity<BacktestQuote> quote(
             @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner,

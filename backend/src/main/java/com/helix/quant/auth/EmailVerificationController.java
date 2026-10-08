@@ -4,6 +4,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * 邮箱验证入口。
+ * requestVerification 无论邮箱是否存在均返回 202（不暴露账号是否注册）；
+ * verify 校验并消费一次性验证令牌。
+ */
 @RestController
 @RequestMapping("/api/v1/auth/email")
 public class EmailVerificationController {

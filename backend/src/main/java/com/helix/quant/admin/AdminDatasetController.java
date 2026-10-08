@@ -6,6 +6,12 @@ import com.helix.quant.entitlement.PermissionChecker;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * 数据集管理 HTTP 接口。
+ *
+ * <p>权限：查询需 {@code ADMIN_DATA_READ}；登记与生命周期迁移需 {@code ADMIN_DATA_MANAGE}。
+ * 未认证请求抛 {@link AuthenticationFailureException}。
+ */
 @RestController
 @RequestMapping("/api/v1/admin/datasets")
 public class AdminDatasetController {
@@ -17,6 +23,7 @@ public class AdminDatasetController {
         this.permissions = permissions;
     }
 
+    /** GET /api/v1/admin/datasets：列出全部数据集版本。 */
     @GetMapping
     public AdminDatasetPage list(Authentication authentication) {
         AuthPrincipal principal = principal(authentication);
@@ -24,6 +31,7 @@ public class AdminDatasetController {
         return service.list();
     }
 
+    /** POST /api/v1/admin/datasets：登记一个新的数据集版本。 */
     @PostMapping
     public AdminDatasetSummary register(Authentication authentication, @RequestBody DatasetAdminRequest request) {
         AuthPrincipal principal = principal(authentication);
@@ -49,6 +57,10 @@ public class AdminDatasetController {
         return transition(authentication, datasetId, version, request, "withdraw");
     }
 
+    /**
+     * 生命周期迁移的公共入口：统一鉴权并分发 publish/block/withdraw。
+     * 未知操作回退为 withdraw（防御式兜底）。
+     */
     private AdminDatasetSummary transition(Authentication authentication, String datasetId, String version,
                                            DatasetLifecycleRequest request, String operation) {
         AuthPrincipal principal = principal(authentication);
@@ -61,6 +73,7 @@ public class AdminDatasetController {
         };
     }
 
+    /** 从认证上下文取出当前主体；未登录或主体类型不符时抛认证失败。 */
     private AuthPrincipal principal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal value)) {
             throw new AuthenticationFailureException("请先登录后继续");

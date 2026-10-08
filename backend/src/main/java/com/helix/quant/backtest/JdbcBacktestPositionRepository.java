@@ -10,6 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * {@link BacktestPositionRepository} 的 JDBC 实现，操作 {@code backtest_position_snapshots} 表。
+ * 查询按 run_id + owner_id 联表 {@code backtest_runs} 做归属校验；date 为空时取该 run 的最大交易日快照。
+ * {@code replaceForRun} 先删后批插，幂等重写某 run 的全部持仓快照。
+ */
 @Repository
 public class JdbcBacktestPositionRepository implements BacktestPositionRepository {
     private final JdbcOperations jdbc;

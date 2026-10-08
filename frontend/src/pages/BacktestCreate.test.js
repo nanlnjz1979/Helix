@@ -10,7 +10,8 @@ import { typedBacktestClient, typedDatasetClient, typedStrategyClient } from '..
 jest.mock('../services/typedHelixApi', () => ({
   typedStrategyClient: {
     list: jest.fn().mockResolvedValue({ items: [] }),
-    listVersions: jest.fn().mockResolvedValue({ items: [] })
+    listVersions: jest.fn().mockResolvedValue({ items: [] }),
+    get: jest.fn().mockResolvedValue({ parameters: {} })
   },
   typedDatasetClient: {
     listReady: jest.fn().mockResolvedValue({ items: [] })
@@ -24,6 +25,7 @@ jest.mock('../services/typedHelixApi', () => ({
 beforeEach(() => {
   typedStrategyClient.list.mockReset().mockResolvedValue({ items: [] });
   typedStrategyClient.listVersions.mockReset().mockResolvedValue({ items: [] });
+  typedStrategyClient.get.mockReset().mockResolvedValue({ parameters: {} });
   typedDatasetClient.listReady.mockReset().mockResolvedValue({ items: [] });
   typedBacktestClient.quoteRun.mockReset();
   typedBacktestClient.createRun.mockReset();
@@ -72,9 +74,10 @@ test('labels a dataset by its display name and Chinese adjustment', async () => 
 
   expect(await screen.findByText('A股日线 · 不复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
   expect(screen.queryByText('V · none')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('标的')).not.toBeInTheDocument();
 });
 
-test('builds a quote/create request without any client supplied points', () => {
+test('builds an automatic-universe request without client symbols or points', () => {
   const request = buildBacktestRequest({
     strategyVersionId: 'sv_1',
     parameters: { window: 20 },
@@ -89,7 +92,7 @@ test('builds a quote/create request without any client supplied points', () => {
   expect(request).not.toHaveProperty('heldPoints');
 });
 
-test('quotes a backtest without a symbol field', async () => {
+test('quotes a backtest without a client-selected symbol list', async () => {
   await renderReadyBacktest();
   typedBacktestClient.quoteRun.mockResolvedValueOnce({
     quotedPoints: 10,
@@ -101,6 +104,37 @@ test('quotes a backtest without a symbol field', async () => {
 
   await waitFor(() => expect(typedBacktestClient.quoteRun).toHaveBeenCalledTimes(1));
   expect(typedBacktestClient.quoteRun.mock.calls[0][0]).not.toHaveProperty('symbols');
+});
+
+test('uses the saved QWeSDK entry point when selecting a generated factor strategy', async () => {
+  typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_factor', name: '因子组合策略' }] });
+  typedStrategyClient.listVersions.mockResolvedValue({ items: [{ id: 'sv_factor', versionNo: 1, codeHash: 'sha256:factor', status: 'draft' }] });
+  typedStrategyClient.get.mockResolvedValue({ parameters: { strategyEntryPoint: 'qwesdk_script_v1' } });
+  typedDatasetClient.listReady.mockResolvedValue({ items: [] });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
+  const strategySelect = (await screen.findAllByRole('combobox'))[0];
+  fireEvent.mouseDown(strategySelect);
+  fireEvent.click(await screen.findByText('因子组合策略', { selector: '.ant-select-item-option-content' }));
+
+  await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledWith('st_factor'));
+  await waitFor(() => expect(
+    screen.getByText('自定义运行脚本', { selector: '.ant-select-selection-item' })
+  ).toBeInTheDocument());
+  expect(screen.getByText(/main\(runtime\).*自行组织执行流程/)).toBeInTheDocument();
+});
+
+test('explains the strategy execution modes in plain language', async () => {
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
+
+  expect(screen.getByText('按回测流程运行（推荐）', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  expect(screen.getByText(/initialize.*按交易日.*handle_data.*处理行情/)).toBeInTheDocument();
+
+  fireEvent.mouseDown(screen.getAllByRole('combobox').at(-1));
+  expect(await screen.findByText('按回测流程运行（推荐）', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+  expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
 });
 
 test('clamps a backtest date range to the selected dataset coverage', () => {

@@ -13,6 +13,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/**
+ * 设备注册与管理入口：注册/更新、列出、撤销。
+ * 所有操作以当前登录用户为界；撤销时的设备归属校验在 DeviceService 内完成。
+ */
 @RestController
 @RequestMapping("/api/v1/devices")
 public class DeviceController {

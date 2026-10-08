@@ -8,6 +8,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * 模板审核的后台接口（{@code /api/v1/admin/templates}），
+ * 全部操作需 {@code ADMIN_TEMPLATE_REVIEW} 权限。
+ */
 @RestController
 @RequestMapping("/api/v1/admin/templates")
 public class AdminTemplateReviewController {
@@ -19,6 +23,7 @@ public class AdminTemplateReviewController {
         this.permissions = permissions;
     }
 
+    /** 列出全部待审版本。 */
     @GetMapping("/reviews")
     public List<TemplateReviewRecord> list(Authentication authentication) {
         AuthPrincipal principal = principal(authentication);
@@ -26,6 +31,7 @@ public class AdminTemplateReviewController {
         return service.listReviewing();
     }
 
+    /** 审核通过指定版本。 */
     @PostMapping("/{templateId}/versions/{versionId}/approve")
     public TemplateReviewRecord approve(Authentication authentication, @PathVariable String templateId,
                                         @PathVariable String versionId) {
@@ -34,6 +40,7 @@ public class AdminTemplateReviewController {
         return service.approve(principal.userId(), templateId, versionId);
     }
 
+    /** 驳回指定版本，需在请求体给出原因。 */
     @PostMapping("/{templateId}/versions/{versionId}/reject")
     public TemplateReviewRecord reject(Authentication authentication, @PathVariable String templateId,
                                        @PathVariable String versionId, @RequestBody ReviewDecisionRequest request) {
@@ -42,6 +49,7 @@ public class AdminTemplateReviewController {
         return service.reject(principal.userId(), templateId, versionId, request == null ? null : request.reason());
     }
 
+    /** 下线已发布版本，原因可选。 */
     @PostMapping("/{templateId}/versions/{versionId}/offline")
     public TemplateReviewRecord offline(Authentication authentication, @PathVariable String templateId,
                                         @PathVariable String versionId, @RequestBody(required = false) ReviewDecisionRequest request) {
@@ -50,6 +58,7 @@ public class AdminTemplateReviewController {
         return service.offline(principal.userId(), templateId, versionId, request == null ? null : request.reason());
     }
 
+    /** 从认证上下文取出登录主体，未登录则抛认证失败异常。 */
     private AuthPrincipal principal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthPrincipal value)) {
             throw new AuthenticationFailureException("请先登录后继续");
@@ -57,5 +66,6 @@ public class AdminTemplateReviewController {
         return value;
     }
 
+    /** 审核决定请求体：仅含原因（驳回时必填、下线时可选）。 */
     public record ReviewDecisionRequest(String reason) { }
 }

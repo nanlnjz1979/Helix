@@ -9,13 +9,22 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 
+/**
+ * TOTP 密钥的对称加解密（AES-256-GCM）。
+ * 密钥为 Base64 编码的 32 字节；密文格式为 "v1:" + Base64(nonce||ciphertext||tag)，
+ * 版本前缀用于将来算法轮换；GCM 同时提供机密性与完整性，解密失败即抛异常（不返回部分明文）。
+ */
 public class MfaSecretCipher {
+    // 密文格式版本前缀，解密时强校验，便于将来算法升级时区分历史密文。
     private static final String VERSION = "v1:";
+    // GCM nonce 长度（字节），每次加密随机生成，禁止复用。
     private static final int NONCE_BYTES = 12;
+    // GCM 认证标签位数（bit）。
     private static final int TAG_BITS = 128;
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
 
+    /** 以 Base64 编码的 32 字节密钥构造；密钥缺失、非 Base64 或长度不符时抛 IllegalArgumentException。 */
     public MfaSecretCipher(String base64Key) {
         if (base64Key == null || base64Key.isBlank()) {
             throw new IllegalArgumentException("MFA 加密密钥未配置");
@@ -30,6 +39,7 @@ public class MfaSecretCipher {
         this.key = new SecretKeySpec(decoded, "AES");
     }
 
+    /** 加密明文密钥，返回带版本前缀的密文串。 */
     public String encrypt(String plaintext) {
         if (plaintext == null) throw new IllegalArgumentException("待加密 MFA 密钥不能为空");
         byte[] nonce = new byte[NONCE_BYTES];
@@ -45,6 +55,7 @@ public class MfaSecretCipher {
         }
     }
 
+    /** 解密带版本前缀的密文；版本不符、Base64 非法或完整性校验失败时抛 IllegalArgumentException。 */
     public String decrypt(String ciphertext) {
         if (ciphertext == null || !ciphertext.startsWith(VERSION)) {
             throw new IllegalArgumentException("MFA 密文版本无效");

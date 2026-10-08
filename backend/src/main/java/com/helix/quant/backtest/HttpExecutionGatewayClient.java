@@ -16,10 +16,21 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.security.MessageDigest;
+import java.util.regex.Pattern;
 
+/**
+ * 基于 HTTP 的执行网关客户端（{@code helix.execution.gateway.enabled=true} 时装配）。
+ *
+ * <p>协议边界：{@code POST {base}/v1/backtests/{runId}} 提交 RunSpec；{@code POST {base}/v1/backtests/{runId}/cancel}
+ * 请求取消。请求头含 X-Request-Id（事件 id）、X-Idempotency-Key（runId）、X-Timestamp（UTC）、
+ * X-Payload-SHA256（body 的 {@code sha256:<hex>}）与 X-Helix-Internal-Signature（HMAC-SHA256，见
+ * {@link InternalRequestSignatureVerifier#sign}）。非 2xx 视为失败并抛异常，交由 Outbox 重试；
+ * 提交响应须为 JSON 对象且含 gatewayRequestId/celeryTaskId。
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "helix.execution.gateway",
@@ -27,6 +38,7 @@ import java.security.MessageDigest;
         havingValue = "true"
 )
 public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
+    private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
     private final URI baseUri;
     private final HttpClient client;
     private final Duration requestTimeout;
@@ -56,6 +68,11 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
     }
 
+    /**
+     * 提交回测任务：POST {@code {base}/v1/backtests/{runId}}，body 为 RunSpec。
+     * 以事件 eventId 作 X-Request-Id、runId 作 X-Idempotency-Key，并附带 HMAC 签名。
+     * 非 2xx 或响应缺少任务关联信息时抛异常（交由 Outbox 重试）。
+     */
     @Override
     public ExecutionGatewaySubmission publish(OutboxEvent event) {
         String body = serializeRunSpec(event);
@@ -85,6 +102,10 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         }
     }
 
+    /**
+     * 请求取消：POST {@code {base}/v1/backtests/{runId}/cancel}，body 为 {@code {"runId":...}}。
+     * 幂等键为 {@code cancel_{runId}}；非 2xx 抛异常。
+     */
     @Override
     public void cancel(String runId) {
         String body;
@@ -141,6 +162,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         requireRunSpecField(runSpec, "strategyCode");
         requireRunSpecField(runSpec, "strategyCodeHash");
         requireRunSpecField(runSpec, "strategyEntryPoint");
+        validateOptionalSymbols(runSpec);
         normalizeDataset(runSpec);
         normalizeSnapshot(runSpec, "costModel", "costModelVersionId");
         normalizeSnapshot(runSpec, "riskRuleSet", "riskRuleSetVersionId");
@@ -150,6 +172,21 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
             return objectMapper.writeValueAsString(runSpec);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Execution Gateway RunSpec 无法序列化", exception);
+        }
+    }
+
+    private void validateOptionalSymbols(Map<String, Object> runSpec) {
+        Object value = runSpec.get("symbols");
+        if (value == null) {
+            return;
+        }
+        if (!(value instanceof List<?> symbols)) {
+            throw new IllegalStateException("RunSpec symbols 格式不合法");
+        }
+        for (Object symbol : symbols) {
+            if (!(symbol instanceof String text) || !SAFE_SYMBOL.matcher(text.trim()).matches()) {
+                throw new IllegalStateException("RunSpec symbols 格式不合法");
+            }
         }
     }
 
@@ -190,7 +227,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
 
     private Map<String, Object> defaultLimits() {
         return Map.of("wallSeconds", 300, "cpuSeconds", 300, "memoryBytes", 4294967296L,
-                "maxOutputBytes", 1048576, "maxProcesses", 128);
+                "maxOutputBytes", 16 * 1024 * 1024, "maxProcesses", 128);
     }
 
     private URI runUri(String runId) {

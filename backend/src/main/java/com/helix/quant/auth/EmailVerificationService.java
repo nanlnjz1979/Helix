@@ -14,10 +14,18 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.Optional;
 
+/**
+ * 邮箱验证服务：签发验证令牌并投递，校验令牌完成验证。
+ * 令牌 32 字节随机、只存 SHA-256 哈希、15 分钟有效且一次性；
+ * 同一来源 1 分钟内重复请求会被抑制；投递失败时立即消费令牌以免留下可用凭据；
+ * 请求入口对不存在/已激活/已验证的邮箱静默返回，避免账号枚举。
+ */
 @Service
 public class EmailVerificationService {
     private static final int TOKEN_BYTES = 32;
+    // 同来源请求抑制窗口（分钟），防止重复发信。
     private static final int REQUEST_WINDOW_MINUTES = 1;
+    // 验证令牌有效期（分钟）。
     private static final int TOKEN_TTL_MINUTES = 15;
 
     private final EmailVerificationRequestRepository requests;

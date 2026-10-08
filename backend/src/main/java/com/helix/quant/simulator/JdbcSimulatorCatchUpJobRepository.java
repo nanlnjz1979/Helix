@@ -15,6 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * {@link SimulatorCatchUpJobRepository} 的 JDBC 实现（PostgreSQL）。
+ *
+ * <p>{@code claimNext} 用 CTE + {@code FOR UPDATE SKIP LOCKED} 挑选候选行并原子写入租约，
+ * 使多实例可安全接管超时任务而不重复认领。</p>
+ */
 @Repository
 public class JdbcSimulatorCatchUpJobRepository implements SimulatorCatchUpJobRepository {
     private static final String COLUMNS = "id, owner_id, session_id, status, planned_dates_json, requested_days, "
@@ -72,12 +78,17 @@ public class JdbcSimulatorCatchUpJobRepository implements SimulatorCatchUpJobRep
                     claim_until = CURRENT_TIMESTAMP + (? * INTERVAL '1 millisecond'),
                     updated_at = CURRENT_TIMESTAMP
                 FROM candidate WHERE job.id = candidate.id
-                RETURNING id, owner_id, session_id, status, planned_dates_json, requested_days,
-                          completed_days, current_trade_date, current_advance_id, stop_reason,
-                          created_at, updated_at, claim_token, claim_until
+                RETURNING job.id AS id, job.owner_id AS owner_id, job.session_id AS session_id,
+                          job.status AS status, job.planned_dates_json AS planned_dates_json,
+                          job.requested_days AS requested_days, job.completed_days AS completed_days,
+                          job.current_trade_date AS current_trade_date,
+                          job.current_advance_id AS current_advance_id, job.stop_reason AS stop_reason,
+                          job.created_at AS created_at, job.updated_at AS updated_at,
+                          job.claim_token AS claim_token, job.claim_until AS claim_until
                 """, this::mapOne, claimToken, lease.toMillis()).stream().findFirst();
     }
 
+    // 仅任务持有者可关联推进；current_advance_id 允许为空或与本次相同，保证幂等重试
     @Override
     public boolean attachAdvance(String jobId, String claimToken, LocalDate tradeDate, String advanceId) {
         return jdbc.update("""
@@ -88,6 +99,7 @@ public class JdbcSimulatorCatchUpJobRepository implements SimulatorCatchUpJobRep
                 """, tradeDate, advanceId, jobId, claimToken, advanceId) == 1;
     }
 
+    // 按会话最终状态与完成度决定任务去向：会话非 RUNNING→CANCELLED；已补满→SUCCEEDED；否则继续 RUNNING
     @Override
     public int completeAdvance(String advanceId, String sessionStatus) {
         return jdbc.update("""

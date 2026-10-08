@@ -10,6 +10,11 @@ import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
 
+/**
+ * PasswordResetDelivery 与 EmailVerificationDelivery 的 SMTP 实现（helix.auth.mail.enabled=true 时装配）。
+ * 构造时校验必需配置（主机、发件人、基础链接地址，启用鉴权时还需用户名/口令），缺失即抛异常使启动失败；
+ * 发送失败统一转 PasswordResetDeliveryUnavailableException；邮件链接中的 token 为一次性凭据，不得落日志。
+ */
 @Component
 @ConditionalOnProperty(name = "helix.auth.mail.enabled", havingValue = "true")
 public class SmtpEmailDelivery implements PasswordResetDelivery, EmailVerificationDelivery {

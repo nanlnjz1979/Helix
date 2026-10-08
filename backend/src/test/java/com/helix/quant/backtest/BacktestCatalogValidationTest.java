@@ -44,6 +44,35 @@ class BacktestCatalogValidationTest {
     }
 
     @Test
+    void rejectsNewBacktestsForDeletedStrategyBeforeWritingRun() {
+        String code = runnableCode();
+        when(catalog.findStrategyVersion("sv-deleted")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-deleted", "strategy-1", "user-1", 3, sha256(code), "published",
+                Map.of(), null, code, "已删除策略", true)));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-deleted", requestFor("sv-deleted")))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("已删除");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsRetryWhenTheParentStrategyWasDeleted() {
+        BacktestRunSnapshot failed = terminalSnapshot("bt-deleted", "user-1");
+        when(runs.findByIdempotencyKey("user-1", "retry-deleted")).thenReturn(Optional.empty());
+        when(runs.findByIdForOwner("bt-deleted", "user-1")).thenReturn(Optional.of(failed));
+        String code = runnableCode();
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-1", "strategy-1", "user-1", 3, sha256(code), "published",
+                Map.of(), null, code, "已删除策略", true)));
+
+        assertThatThrownBy(() -> service.retry("user-1", "bt-deleted", "retry-deleted"))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("已删除");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
     void allowsOwnerDraftStrategyVersion() {
         String code = runnableCode();
         when(catalog.findStrategyVersion("sv-draft")).thenReturn(Optional.of(new StrategyVersionRecord(
@@ -346,5 +375,20 @@ class BacktestCatalogValidationTest {
         } catch (Exception exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+    private static BacktestRunSnapshot terminalSnapshot(String runId, String ownerId) {
+        Map<String, Object> snapshot = Map.of(
+                "strategyVersionId", "sv-1",
+                "parameters", Map.of(),
+                "symbols", java.util.List.of("000001.SZ"),
+                "dataset", Map.of("id", "cn-stock-daily", "version", "2026-08-11",
+                        "manifestHash", "sha256:manifest", "adjustmentMode", "前复权"),
+                "dateRange", Map.of("start", "2024-01-01", "end", "2024-01-02"),
+                "initialCapital", "100",
+                "benchmark", "000300.SH");
+        return new BacktestRunSnapshot(runId, ownerId, "sv-1", BacktestRunStatus.FAILED,
+                100, "failed", runId + "-idem", snapshot, java.time.OffsetDateTime.now(),
+                BigDecimal.ZERO, BigDecimal.ZERO, 0, null, null, 0);
     }
 }

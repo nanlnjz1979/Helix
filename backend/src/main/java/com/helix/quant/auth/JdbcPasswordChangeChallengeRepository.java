@@ -6,6 +6,10 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * PasswordChangeChallengeRepository 的 JDBC 实现（表 password_change_challenges）。
+ * consume 以条件 UPDATE（未消费且未过期）保证一次性；revokeAllForUser 把该用户未消费的挑战批量置为已消费。
+ */
 @Repository
 public class JdbcPasswordChangeChallengeRepository implements PasswordChangeChallengeRepository {
     private final JdbcOperations jdbc;

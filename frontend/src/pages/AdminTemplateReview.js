@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Modal, Space, Spin, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Descriptions, Drawer, Input, Modal, Space, Tag, Typography, message } from 'antd';
+import Table from '../components/SkeletonTable';
 import { EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
 
@@ -50,7 +51,7 @@ export default function AdminTemplateReview() {
   return <div>
     <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}><Typography.Title level={2} style={{ margin: 0 }}>模板审核</Typography.Title><Button icon={<ReloadOutlined />} onClick={load}>刷新</Button></Space>
     {state.error && <Alert type="error" showIcon message="审核队列加载失败" description={state.error.message || '请稍后重试'} action={<Button onClick={load}>重试</Button>} style={{ marginBottom: 16 }} />}
-    <Card>{state.loading ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div> : items.length === 0 ? <Empty description="暂无待审核模板" /> : <Table rowKey="templateVersionId" columns={columns} dataSource={items} pagination={false} />}</Card>
+    <Card><Table loading={state.loading} rowKey="templateVersionId" columns={columns} dataSource={items} pagination={false} locale={{ emptyText: '暂无待审核模板' }} /></Card>
     <Drawer title={selected ? `审核内容：${selected.name} v${selected.versionNo}` : '审核内容'} width={760} open={Boolean(selected)} onClose={() => setSelected(null)}>
       {selected && <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         <Descriptions bordered size="small" column={2}>

@@ -3,6 +3,12 @@ package com.helix.quant.admin;
 import java.time.LocalDate;
 import java.util.Map;
 
+/**
+ * 数据集登记请求体。
+ *
+ * <p>{@code manifestHash} 必须与 {@code manifestJson} 按 {@link ManifestHashing} 规则重算的结果一致；
+ * {@code storageMode} 缺省视为 {@code immutable_table}。保留两个历史重载构造以兼容旧调用点。
+ */
 public record DatasetAdminRequest(
         String id,
         String version,

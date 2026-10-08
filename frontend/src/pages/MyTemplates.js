@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Empty, Space, Spin, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Space, Tag, Typography, message } from 'antd';
+import Table from '../components/SkeletonTable';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { typedMyTemplateClient } from '../services/typedHelixApi';
@@ -51,7 +52,7 @@ export default function MyTemplates() {
     </div>
     {state.error && <Alert type="error" showIcon message="我的模板加载失败" description={state.error.message || '请稍后重试'} action={<Button onClick={load}>重试</Button>} style={{ marginBottom: 16 }} />}
     <Card>
-      {state.loading ? <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div> : items.length === 0 ? <Empty description="还没有模板，先发布一个策略模板" /> : <Table rowKey="templateVersionId" columns={columns} dataSource={items} pagination={false} />}
+      <Table loading={state.loading} rowKey="templateVersionId" columns={columns} dataSource={items} pagination={false} locale={{ emptyText: '还没有模板，先发布一个策略模板' }} />
     </Card>
   </div>;
 }

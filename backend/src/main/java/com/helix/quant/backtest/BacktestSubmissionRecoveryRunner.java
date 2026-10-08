@@ -8,6 +8,11 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
+/**
+ * 历史提交失败恢复的一次性启动任务：仅在 {@code helix.backtest.submission-recovery.enabled=true}
+ * 且 confirmation 等于 {@link #REQUIRED_CONFIRMATION} 时执行，把僵尸运行批量收敛为 failed。
+ * 要求显式确认值以防误触发。
+ */
 @Component
 @ConditionalOnProperty(prefix = "helix.backtest.submission-recovery", name = "enabled", havingValue = "true")
 public class BacktestSubmissionRecoveryRunner implements ApplicationRunner {
@@ -32,6 +37,7 @@ public class BacktestSubmissionRecoveryRunner implements ApplicationRunner {
         this.maxRuns = maxRuns;
     }
 
+    /** 启动时执行一次恢复；未启用则不动作；确认值不符直接抛错，避免静默跳过。 */
     @Override
     public void run(ApplicationArguments args) {
         if (!enabled) return;

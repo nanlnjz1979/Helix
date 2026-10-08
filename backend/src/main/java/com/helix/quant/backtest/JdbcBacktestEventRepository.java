@@ -14,6 +14,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * {@link BacktestEventRepository} 的 JDBC 实现，操作 {@code backtest_events} 表。
+ * {@code insertIfAbsent} 以 (run_id, sequence_no) 幂等；{@code upsertSubmissionLog} 写入固定
+ * sequence_no=0 的提交日志行，以 event_id 守卫的 ON CONFLICT 覆盖更新，保证同一 run 仅一条提交日志。
+ */
 @Repository
 public class JdbcBacktestEventRepository implements BacktestEventRepository {
     private final JdbcOperations jdbc;

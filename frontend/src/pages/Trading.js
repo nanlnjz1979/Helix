@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Card, Table, Button, Tag, Tabs, Form, Select, InputNumber, Switch, message, Popconfirm } from 'antd';
+import { Card, Button, Tag, Tabs, Form, Select, InputNumber, Switch, message, Popconfirm } from 'antd';
+import Table from '../components/SkeletonTable';
 import { PlayCircleOutlined, PauseCircleOutlined, PlusOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useSelector, useDispatch } from 'react-redux';
 

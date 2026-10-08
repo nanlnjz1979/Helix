@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Table, Select, Row, Col, Statistic, Button } from 'antd';
+import { Card, Select, Row, Col, Statistic, Button } from 'antd';
+import Table from '../components/SkeletonTable';
 import { ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 

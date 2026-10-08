@@ -6,6 +6,10 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.List;
 
+/**
+ * SessionRepository 的 JDBC 实现（表 sessions）。
+ * 撤销采用「置 revoked_at」而非物理删除；查询有效会话时以 revoked_at IS NULL 且未过期为准。
+ */
 @Repository
 public class JdbcSessionRepository implements SessionRepository {
     private final JdbcOperations jdbc;

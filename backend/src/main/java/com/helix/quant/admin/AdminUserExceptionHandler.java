@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 用户管理接口的异常到 HTTP 响应映射。
+ * 认证失败→401，校验失败→400，未找到→404，受保护账号→409；响应体统一携带随机 requestId。
+ */
 @RestControllerAdvice
 public class AdminUserExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

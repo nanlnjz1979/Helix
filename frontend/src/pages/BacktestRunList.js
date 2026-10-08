@@ -58,6 +58,10 @@ function strategyTitle(run) {
   const version = snapshot.strategyVersionNo ? `v${snapshot.strategyVersionNo}` : '';
   const frozen = typeof snapshot.strategyName === 'string' ? snapshot.strategyName.trim() : '';
   if (frozen) return version ? `${frozen} · ${version}` : frozen;
+  if (run?.strategyDeleted) {
+    const versionId = run?.strategyVersionId || snapshot.strategyVersionId;
+    return `已删除策略${version ? ` · ${version}` : versionId ? ` · ${versionId}` : ''}`;
+  }
   const catalog = typeof run?.strategyName === 'string' ? run.strategyName.trim() : '';
   if (catalog) return version ? `${catalog}（当前目录） · ${version}` : `${catalog}（当前目录）`;
   const versionId = run?.strategyVersionId || snapshot.strategyVersionId;
@@ -166,6 +170,7 @@ export default function BacktestRunList() {
                 <div className="run-list-head">
                   <div className="run-list-title">
                     <Text strong>{strategyTitle(run)}</Text>
+                    {run.strategyDeleted && <Tag color="default">策略已删除</Tag>}
                     <Tag aria-label={`状态 ${statusLabel}`} color={STATUS_COLORS[runStatus] || 'processing'}>{statusLabel}</Tag>
                   </div>
                   <Space size={12} wrap>

@@ -7,6 +7,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 
+/**
+ * 会话管理服务：列出、撤销单个会话、撤销全部会话。
+ * 撤销前校验会话归属（session.userId 必须等于当前用户），否则抛 PermissionDeniedException 防越权；
+ * 撤销采用置 revoked_at 而非删除。
+ */
 @Service
 public class SessionService {
     private final SessionRepository sessions;

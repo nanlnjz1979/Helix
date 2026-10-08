@@ -8,6 +8,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 会话管理入口：列出当前用户会话、撤销指定会话、撤销全部会话。
+ * 所有操作以当前登录用户为界，仅能操作自己的会话（归属校验在 SessionService 内）。
+ */
 @RestController
 @RequestMapping("/api/v1/sessions")
 public class SessionController {

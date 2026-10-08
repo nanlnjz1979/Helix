@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import Table from '../components/SkeletonTable';
 import dayjs from 'dayjs';
-import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DownloadOutlined, DoubleLeftOutlined, DoubleRightOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
+import * as echarts from 'echarts';
 import ReactECharts, { type EChartsReactProps } from 'echarts-for-react';
+import type { EChartsType } from 'echarts';
 import { useNavigate, useParams } from 'react-router-dom';
 import './backtestResult.css';
 import {
@@ -20,9 +23,16 @@ const { Text } = Typography;
 
 type CandleTooltipPoint = { name?: string; data?: number[] | { value?: number[] } };
 
-function ResponsiveECharts(props: EChartsReactProps) {
+type ResponsiveEChartsProps = EChartsReactProps & { syncGroup?: string };
+
+function ResponsiveECharts({ syncGroup, onChartReady, ...props }: ResponsiveEChartsProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReactECharts>(null);
+
+  const handleChartReady = useCallback((chart: EChartsType) => {
+    if (syncGroup) chart.group = syncGroup;
+    onChartReady?.(chart);
+  }, [onChartReady, syncGroup]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -41,8 +51,8 @@ function ResponsiveECharts(props: EChartsReactProps) {
   }, []);
 
   return (
-    <div ref={containerRef} style={{ width: '100%' }}>
-      <ReactECharts ref={chartRef} {...props} />
+    <div ref={containerRef} data-chart-group={syncGroup} style={{ width: '100%', height: '100%' }}>
+      <ReactECharts ref={chartRef} {...props} onChartReady={handleChartReady} style={{ ...props.style, height: '100%' }} />
     </div>
   );
 }
@@ -136,7 +146,41 @@ type ReportState = components['schemas']['BacktestReport'] | ReportGenerating;
 type QualityState = components['schemas']['BacktestQualityReport'];
 type QualityAlert = components['schemas']['BacktestQualityAlert'];
 type DetailTabKey = 'overview' | 'trades' | 'positions';
-const TRADE_PAGE_SIZE = 10;
+const TRADE_PAGE_SIZE = 20;
+
+function ResultPagination({
+  currentPage,
+  totalPages,
+  totalSummary,
+  loading = false,
+  onFirst,
+  onPrevious,
+  onNext,
+  onLast
+}: {
+  currentPage: number;
+  totalPages: number | null;
+  totalSummary: string;
+  loading?: boolean;
+  onFirst: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onLast: () => void;
+}) {
+  if (totalPages === 1) return null;
+  return (
+    <nav className="result-pagination" aria-label="表格分页">
+      <span className="result-pagination-total">{totalSummary}</span>
+      <div className="result-pagination-actions">
+        <Button aria-label="第一页" title="第一页" size="small" icon={<DoubleLeftOutlined />} disabled={loading || currentPage === 1} onClick={onFirst} />
+        <Button aria-label="上一页" title="上一页" size="small" icon={<LeftOutlined />} disabled={loading || currentPage === 1} onClick={onPrevious} />
+        <span className="result-pagination-current" aria-current="page">第 {currentPage} 页</span>
+        <Button aria-label="下一页" title="下一页" size="small" icon={<RightOutlined />} disabled={loading || (totalPages !== null && currentPage >= totalPages)} onClick={onNext} />
+        <Button aria-label="最后一页" title="最后一页" size="small" icon={<DoubleRightOutlined />} disabled={loading || (totalPages !== null && currentPage >= totalPages)} onClick={onLast} />
+      </div>
+    </nav>
+  );
+}
 
 function currentDevelopmentUserId(): string | undefined {
   try {
@@ -226,11 +270,11 @@ export function riskLines(snapshot: Record<string, unknown> | null | undefined):
   if (!snapshot) return ['未能读取本次冻结的风控规则。'];
   const risk = isRecord(snapshot.riskRuleSet) ? snapshot.riskRuleSet : null;
   const version = textValue(risk?.versionId) || textValue(snapshot.riskRuleSetVersionId);
-  const body = isRecord(risk?.snapshot) ? risk.snapshot : null;
+  const body = risk && isRecord(risk.snapshot) ? risk.snapshot : null;
   const bodyEntries = body
     ? Object.entries(body).filter(([, value]) => value !== null && value !== undefined && value !== '')
     : [];
-  const events = Array.isArray(risk?.events) ? risk.events : [];
+  const events = risk && Array.isArray(risk.events) ? risk.events : [];
   const lines: string[] = [];
   if (!version && bodyEntries.length === 0) {
     lines.push('本次回测没有冻结风控规则。');
@@ -302,6 +346,7 @@ export default function BacktestResultSummary() {
   const detailSectionRef = useRef<HTMLDivElement>(null);
   const [positionSnapshot, setPositionSnapshot] = useState<PositionState | null>(null);
   const [positionDate, setPositionDate] = useState('');
+  const [positionPageNumber, setPositionPageNumber] = useState(1);
   const [positionLoading, setPositionLoading] = useState(false);
   const [report, setReport] = useState<ReportState | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
@@ -317,7 +362,15 @@ export default function BacktestResultSummary() {
   const activeRunIdRef = useRef(runId);
   const resultRequestSequence = useRef(0);
   const runRequestSequence = useRef(0);
+  const resultChartGroup = `backtest-result-${runId || 'unknown'}`;
   activeRunIdRef.current = runId;
+
+  const connectResultCharts = useCallback((chart: EChartsType) => {
+    chart.group = resultChartGroup;
+    echarts.connect(resultChartGroup);
+  }, [resultChartGroup]);
+
+  useEffect(() => () => echarts.disconnect(resultChartGroup), [resultChartGroup]);
 
   const loadResult = useCallback(async () => {
     const requestId = resultRequestSequence.current + 1;
@@ -471,6 +524,42 @@ export default function BacktestResultSummary() {
     }
   }, [runId, tradeDate, tradeSide, tradeSymbol]);
 
+  const loadLastTradePage = useCallback(async () => {
+    if (!runId || !tradePage?.hasNext || tradeLoading) return;
+    const requestRunId = runId;
+    const visited = new Set<string>();
+    let page = tradePageNumber;
+    let cursor = tradePage.nextCursor;
+    let lastPage = tradePage;
+    setTradeLoading(true);
+    try {
+      while (cursor) {
+        if (visited.has(cursor)) throw new Error('交易分页游标重复，无法定位末页');
+        visited.add(cursor);
+        const nextPageNumber = page + 1;
+        tradeCursors.current[page] = cursor;
+        lastPage = await typedBacktestClient.getTrades(runId, {
+          cursor,
+          pageSize: TRADE_PAGE_SIZE,
+          symbol: tradeSymbol || undefined,
+          side: tradeSide || undefined,
+          date: tradeDate || undefined
+        }, currentDevelopmentUserId());
+        if (activeRunIdRef.current !== requestRunId) return;
+        page = nextPageNumber;
+        cursor = lastPage.nextCursor;
+      }
+      setTradePageNumber(page);
+      setTradePage(lastPage);
+    } catch (loadError) {
+      if (activeRunIdRef.current === requestRunId) {
+        setTradePage({ ...lastPage, error: resultErrorMessage(loadError) });
+      }
+    } finally {
+      if (activeRunIdRef.current === requestRunId) setTradeLoading(false);
+    }
+  }, [runId, tradeDate, tradePage, tradePageNumber, tradeSide, tradeSymbol, tradeLoading]);
+
   const loadPositions = useCallback(async (date = positionDate) => {
     if (!runId) return;
     const requestRunId = runId;
@@ -480,6 +569,7 @@ export default function BacktestResultSummary() {
       const nextPositionSnapshot = await typedBacktestClient.getPositions(runId, requestedDate, currentDevelopmentUserId());
       if (activeRunIdRef.current === requestRunId) {
         setPositionSnapshot(nextPositionSnapshot);
+        setPositionPageNumber(1);
         if (!requestedDate && nextPositionSnapshot?.date) setPositionDate(nextPositionSnapshot.date);
       }
     } catch (loadError) {
@@ -504,20 +594,34 @@ export default function BacktestResultSummary() {
   const equityCurve = useMemo<ResultCurvePoint[]>(() => result?.series?.equityCurve || [], [result]);
   const benchmarkCurve = useMemo<ResultCurvePoint[]>(() => result?.series?.benchmarkCurve || [], [result]);
   const returnCandles = useMemo<ReturnCandle[]>(() => result?.series?.returnCandles || [], [result]);
-  const returnCandleOption = useMemo(() => ({
+  const chartDates = useMemo(() => [...new Set([
+    ...returnCandles.map((candle) => candle.date),
+    ...equityCurve.map((point) => point.date),
+    ...benchmarkCurve.map((point) => point.date)
+  ].filter(Boolean))].sort(), [benchmarkCurve, equityCurve, returnCandles]);
+  const returnCandleOption = useMemo(() => {
+    const candleByDate = new Map(returnCandles.map((candle) => [candle.date, candle] as const));
+    return {
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'cross' },
         formatter: formatReturnCandleTooltip
       },
+      dataZoom: [
+        { id: 'result-inside-zoom', type: 'inside', xAxisIndex: 0, filterMode: 'none' },
+        // Connected charts resolve zoom actions by dataZoom ID, so mirror the NAV slider without rendering a second one.
+        { id: 'result-time-axis', type: 'slider', show: false, xAxisIndex: 0, filterMode: 'none' }
+      ],
       grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
-      xAxis: { type: 'category', triggerEvent: true, data: returnCandles.map((candle) => candle.date) },
+      xAxis: { type: 'category', triggerEvent: true, data: chartDates },
       yAxis: { type: 'value', scale: true, axisLabel: { formatter: formatReturnPercent } },
       series: [{
         name: '累计收益率',
         type: 'candlestick',
         cursor: 'pointer',
-        data: returnCandles.map((candle) => {
+        data: chartDates.map((date) => {
+          const candle = candleByDate.get(date);
+          if (!candle) return '-';
           const value = [candle.open, candle.close, candle.low, candle.high];
           if (candle.date !== tradeDate) return value;
           return {
@@ -527,28 +631,34 @@ export default function BacktestResultSummary() {
         }),
         itemStyle: { color: '#cf1322', color0: '#389e0d', borderColor: '#cf1322', borderColor0: '#389e0d' }
       }]
-  }), [returnCandles, tradeDate]);
+    };
+  }, [chartDates, returnCandles, tradeDate]);
   const chartOption = useMemo(() => {
-    const dates = [...new Set([...equityCurve, ...benchmarkCurve].map((point) => point.date).filter(Boolean))];
+    const equityByDate = new Map(equityCurve.map((point) => [point.date, point.normalizedValue] as const));
+    const benchmarkByDate = new Map(benchmarkCurve.map((point) => [point.date, point.normalizedValue] as const));
     return {
       tooltip: {
         trigger: 'axis',
         valueFormatter: (value: number | string) => value === null || value === undefined || value === '' ? '--' : Number(value).toFixed(2)
       },
       legend: { data: ['账户净值', '沪深300'] },
-      xAxis: { type: 'category', data: dates },
+      dataZoom: [
+        { id: 'result-inside-zoom', type: 'inside', xAxisIndex: 0, filterMode: 'none' },
+        { id: 'result-time-axis', type: 'slider', xAxisIndex: 0, height: 20, bottom: 4, showDetail: true, brushSelect: false, filterMode: 'none' }
+      ],
+      xAxis: { type: 'category', data: chartDates },
       yAxis: {
         type: 'value',
         scale: true,
         axisLabel: { formatter: (value: number) => Number(value).toFixed(2) }
       },
-      grid: { left: 8, right: 16, top: 32, bottom: 8, containLabel: true },
+      grid: { left: 8, right: 16, top: 32, bottom: 40, containLabel: true },
       series: [
-        { name: '账户净值', type: 'line', showSymbol: false, lineStyle: { width: 1.5, color: '#1A2332' }, itemStyle: { color: '#1A2332' }, data: dates.map((date) => equityCurve.find((point) => point.date === date)?.normalizedValue ?? null) },
-        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#5C6B7A' }, itemStyle: { color: '#5C6B7A' }, data: dates.map((date) => benchmarkCurve.find((point) => point.date === date)?.normalizedValue ?? null) }
+        { name: '账户净值', type: 'line', showSymbol: false, lineStyle: { width: 1.5, color: '#1A2332' }, itemStyle: { color: '#1A2332' }, data: chartDates.map((date) => equityByDate.get(date) ?? null) },
+        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#5C6B7A' }, itemStyle: { color: '#5C6B7A' }, data: chartDates.map((date) => benchmarkByDate.get(date) ?? null) }
       ]
     };
-  }, [benchmarkCurve, equityCurve]);
+  }, [benchmarkCurve, chartDates, equityCurve]);
 
   if (loading) return <Card loading title="回测结果" />;
   if (error) return <Card title="回测结果"><Alert type="error" showIcon message="结果加载失败" description={error} action={<Button icon={<ReloadOutlined />} onClick={loadResult}>重试</Button>} /></Card>;
@@ -596,12 +706,14 @@ export default function BacktestResultSummary() {
   };
   const tradeRows = tradePage?.items || [];
   const positionRows = positionSnapshot?.items || [];
+  const positionTotalPages = Math.max(1, Math.ceil(positionRows.length / TRADE_PAGE_SIZE));
+  const visiblePositionRows = positionRows.slice((positionPageNumber - 1) * TRADE_PAGE_SIZE, positionPageNumber * TRADE_PAGE_SIZE);
   const detailTabs = [
     {
       key: 'trades',
       label: '交易明细',
       children: (
-        <Space className="result-tab-content" direction="vertical" style={{ width: '100%' }}>
+        <div className="result-tab-content">
           <Space className="result-trade-filters" wrap>
             <Input aria-label="交易标的" placeholder="按标的筛选" value={tradeSymbol} onChange={(event) => setTradeSymbol(event.target.value)} style={{ width: 128 }} />
             <Select aria-label="交易方向" allowClear placeholder="全部方向" value={tradeSide} onChange={setTradeSide} options={[{ value: 'buy', label: '买入' }, { value: 'sell', label: '卖出' }]} style={{ width: 104 }} />
@@ -610,26 +722,17 @@ export default function BacktestResultSummary() {
             {tradeDate && <Button onClick={() => setTradeDate('')}>查看全部</Button>}
           </Space>
           {tradePage?.error && <Alert type="error" message={tradePage.error} />}
-          <Table
-            className="result-ledger result-trades"
-            size="small"
-            rowKey="tradeId"
-            loading={tradeLoading}
-            dataSource={tradeRows}
-            scroll={{ x: 'max-content' }}
-            locale={{ emptyText: tradeDate ? `${tradeDate} 暂无成交` : '暂无交易明细' }}
-            pagination={{
-              current: tradePageNumber,
-              pageSize: TRADE_PAGE_SIZE,
-              total: (tradePageNumber - 1) * TRADE_PAGE_SIZE + tradeRows.length + (tradePage?.hasNext ? TRADE_PAGE_SIZE : 0),
-              showSizeChanger: false,
-              hideOnSinglePage: true,
-              showTotal: () => tradePage?.hasNext
-                ? `第 ${tradePageNumber} 页，本页 ${tradeRows.length} 条`
-                : `共 ${(tradePageNumber - 1) * TRADE_PAGE_SIZE + tradeRows.length} 条`,
-              onChange: (page) => { void loadTrades(page); }
-            }}
-            columns={[
+          <div className="result-ledger-scroll">
+            <Table
+              className="result-ledger result-trades"
+              size="small"
+              rowKey="tradeId"
+              loading={tradeLoading}
+              dataSource={tradeRows}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: tradeDate ? `${tradeDate} 暂无成交` : '暂无交易明细' }}
+              pagination={false}
+              columns={[
               {
                 title: '成交时间',
                 dataIndex: 'executedAt',
@@ -655,16 +758,31 @@ export default function BacktestResultSummary() {
                   </span>
                 )
               }
-            ]}
-          />
-        </Space>
+              ]}
+            />
+          </div>
+          {tradePage && (tradePageNumber > 1 || tradePage.hasNext) && (
+            <ResultPagination
+              currentPage={tradePageNumber}
+              totalPages={tradePage.hasNext ? null : tradePageNumber}
+              totalSummary={tradePage.hasNext
+                ? `本页 ${tradeRows.length} 条`
+                : `共 ${(tradePageNumber - 1) * TRADE_PAGE_SIZE + tradeRows.length} 条`}
+              loading={tradeLoading}
+              onFirst={() => { void loadTrades(1); }}
+              onPrevious={() => { void loadTrades(tradePageNumber - 1); }}
+              onNext={() => { void loadTrades(tradePageNumber + 1); }}
+              onLast={() => { void loadLastTradePage(); }}
+            />
+          )}
+        </div>
       )
     },
     {
       key: 'positions',
       label: '持仓快照',
       children: (
-        <Space className="result-tab-content" direction="vertical" style={{ width: '100%' }}>
+        <div className="result-tab-content">
           <Space>
             <label htmlFor="position-date">日期</label>
             <DatePicker
@@ -679,21 +797,17 @@ export default function BacktestResultSummary() {
             <Button onClick={() => loadPositions()} loading={positionLoading}>查询</Button>
           </Space>
           {positionSnapshot?.capabilityMessage && <Alert type="info" message={positionSnapshot.capabilityMessage} />}
-          <Table
-            className="result-ledger"
-            size="small"
-            rowKey="symbol"
-            loading={positionLoading}
-            dataSource={positionRows}
-            scroll={{ x: 'max-content' }}
-            locale={{ emptyText: '暂无持仓' }}
-            pagination={{
-              pageSize: TRADE_PAGE_SIZE,
-              showSizeChanger: false,
-              hideOnSinglePage: true,
-              showTotal: (total) => `共 ${total} 条`
-            }}
-            columns={[
+          <div className="result-ledger-scroll">
+            <Table
+              className="result-ledger"
+              size="small"
+              rowKey="symbol"
+              loading={positionLoading}
+              dataSource={visiblePositionRows}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: '暂无持仓' }}
+              pagination={false}
+              columns={[
               { title: '标的', dataIndex: 'symbol' },
               ...(positionRows.some((row) => row.name) ? [{ title: '名称', dataIndex: 'name' }] : []),
               { title: '数量', dataIndex: 'quantity', align: 'right' as const, className: 'result-num', render: (value: number | null) => quantityOrDash(value) },
@@ -707,9 +821,20 @@ export default function BacktestResultSummary() {
                 render: (value: number | null) => <span className={signedTone(value) ? `result-num ${signedTone(value)}` : 'result-num'}>{numberOrDash(value)}</span>
               },
               { title: '权重', dataIndex: 'weight', align: 'right' as const, className: 'result-num', render: (value: number | null) => percentOrDash(value) }
-            ]}
+              ]}
+            />
+          </div>
+          <ResultPagination
+            currentPage={positionPageNumber}
+            totalPages={positionTotalPages}
+            totalSummary={`共 ${positionRows.length} 条`}
+            loading={positionLoading}
+            onFirst={() => setPositionPageNumber(1)}
+            onPrevious={() => setPositionPageNumber((page) => Math.max(1, page - 1))}
+            onNext={() => setPositionPageNumber((page) => Math.min(positionTotalPages, page + 1))}
+            onLast={() => setPositionPageNumber(positionTotalPages)}
           />
-        </Space>
+        </div>
       )
     }
   ];
@@ -787,13 +912,15 @@ export default function BacktestResultSummary() {
       )}
       <div className={`result-analysis-layout${hasResultCharts ? '' : ' no-charts'}`} data-testid="result-analysis-layout">
         {hasResultCharts && (
-          <div className="result-chart-stack" data-testid="result-chart-stack">
+          <div className={`result-chart-stack${returnCandles.length > 0 && (equityCurve.length > 0 || benchmarkCurve.length > 0) ? ' result-chart-stack--paired' : ''}`} data-testid="result-chart-stack">
             {returnCandles.length > 0 && (
               <section className="result-stage" aria-label="累计收益走势">
-                <div data-testid="return-candle-chart">
+                <div data-testid="return-candle-chart" data-chart-group={resultChartGroup}>
                   <ResponsiveECharts
                     option={returnCandleOption}
-                    style={{ height: 320 }}
+                    syncGroup={resultChartGroup}
+                    onChartReady={connectResultCharts}
+                    style={{ height: '100%', minHeight: 320 }}
                     onEvents={{
                       click: (params: { name?: unknown; value?: unknown }) => {
                         const date = candleClickDate(params);
@@ -808,8 +935,13 @@ export default function BacktestResultSummary() {
               </section>
             )}
             {(equityCurve.length > 0 || benchmarkCurve.length > 0) && (
-              <section className="result-stage" aria-label="净值曲线">
-                <ResponsiveECharts option={chartOption} style={{ height: 320 }} />
+              <section className="result-stage" aria-label="净值曲线" data-chart-group={resultChartGroup}>
+                <ResponsiveECharts
+                  option={chartOption}
+                  syncGroup={resultChartGroup}
+                  onChartReady={connectResultCharts}
+                  style={{ height: '100%', minHeight: 320 }}
+                />
               </section>
             )}
           </div>

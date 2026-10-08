@@ -13,6 +13,12 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
+/**
+ * {@link BacktestTradeRepository} 的 JDBC 实现，操作 {@code backtest_trades} 表。
+ * 查询按 run_id + owner_id 联表做归属校验，按 (executed_at, trade_id) 倒序游标分页；
+ * date 过滤按东八区（UTC+8）自然日换算为半开区间 {@code [date 00:00+08, 次日 00:00+08)}。
+ * {@code replaceForRun} 先删后批插，幂等重写某 run 的全部成交明细。
+ */
 @Repository
 public class JdbcBacktestTradeRepository implements BacktestTradeRepository {
     private final JdbcOperations jdbc;

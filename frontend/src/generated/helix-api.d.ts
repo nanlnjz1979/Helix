@@ -4,6 +4,11 @@
  */
 
 
+/** OneOf type helpers */
+type Without<T, U> = { [P in Exclude<keyof T, keyof U>]?: never };
+type XOR<T, U> = (T | U) extends object ? (Without<T, U> & U) | (Without<U, T> & T) : T | U;
+type OneOf<T extends any[]> = T extends [infer Only] ? Only : T extends [infer A, infer B, ...infer Rest] ? OneOf<[XOR<A, B>, ...Rest]> : never;
+
 export interface paths {
   "/health/live": {
     /** Process liveness check */
@@ -178,6 +183,7 @@ export interface paths {
   };
   "/api/v1/strategies/{strategyId}": {
     get: operations["getStrategy"];
+    delete: operations["deleteStrategy"];
     patch: operations["updateStrategy"];
   };
   "/api/v1/templates": {
@@ -291,6 +297,33 @@ export interface paths {
   };
   "/api/v1/datasets": {
     get: operations["listDatasets"];
+  };
+  "/api/v1/factors": {
+    get: operations["listFactors"];
+    post: operations["createFactor"];
+  };
+  "/api/v1/factors/{factorId}": {
+    get: operations["getFactor"];
+  };
+  "/api/v1/factors/{factorId}/versions": {
+    get: operations["listFactorVersions"];
+    post: operations["createFactorVersion"];
+  };
+  "/api/v1/factor-research/runs": {
+    get: operations["listFactorResearchRuns"];
+    post: operations["createFactorResearchRun"];
+  };
+  "/api/v1/factor-research/portfolio-runs": {
+    post: operations["createFactorPortfolioRun"];
+  };
+  "/api/v1/factor-research/runs/{runId}": {
+    get: operations["getFactorResearchRun"];
+  };
+  "/api/v1/factor-research/runs/{runId}/result": {
+    get: operations["getFactorResearchResult"];
+  };
+  "/api/v1/factor-research/runs/{runId}/cancel": {
+    post: operations["cancelFactorResearchRun"];
   };
   "/api/v1/datasets/{datasetId}/versions/{version}/quality": {
     get: operations["getDatasetQuality"];
@@ -420,6 +453,117 @@ export type webhooks = Record<string, never>;
 
 export interface components {
   schemas: {
+    /** @description Normalized allow-listed factor AST; arbitrary Python and SQL are not accepted. */
+    FactorExpression: {
+      [key: string]: unknown;
+    };
+    FactorDefinitionRequest: {
+      name: string;
+      description?: string;
+      /**
+       * @default other
+       * @enum {string}
+       */
+      category?: "trend" | "reversal" | "volatility" | "liquidity" | "size" | "other";
+      expression: components["schemas"]["FactorExpression"];
+      /** @enum {unknown} */
+      direction: "ascending" | "descending";
+    };
+    FactorVersion: {
+      factorId: string;
+      versionId: string;
+      versionNo: number;
+      name?: string;
+      description?: string;
+      /** @enum {string} */
+      category?: "trend" | "reversal" | "volatility" | "liquidity" | "size" | "other";
+      isBuiltin?: boolean;
+      expression: components["schemas"]["FactorExpression"];
+      dependencies: string[];
+      /** @enum {unknown} */
+      direction: "ascending" | "descending";
+      allowedUsage?: string[];
+      contentHash: string;
+    };
+    FactorResearchRunRequest: {
+      factorVersionId: string;
+      datasetId: string;
+      datasetVersion: string;
+      universe: OneOf<[{
+        /** @enum {string} */
+        type: "symbols";
+        symbols: string[];
+      }, {
+        /** @enum {string} */
+        type: "index";
+        /** @description 指数成分快照池代码；Worker 按每个信号日选择不晚于该日的最新快照。 */
+        indexCode: string;
+      }]>;
+      /** Format: date */
+      startDate: string;
+      /** Format: date */
+      endDate: string;
+      forwardPeriod: number;
+      /** @enum {unknown} */
+      adjustmentMode: "none" | "qfq" | "hfq";
+      preprocessing?: {
+        [key: string]: unknown;
+      };
+    };
+    FactorPortfolioRunRequest: {
+      factorVersionId: string;
+      datasetId: string;
+      datasetVersion: string;
+      /** Format: date */
+      startDate: string;
+      /** Format: date */
+      endDate: string;
+      /** @enum {unknown} */
+      adjustmentMode: "none" | "qfq" | "hfq";
+      /**
+       * @default monthly
+       * @enum {string}
+       */
+      rebalanceFrequency?: "daily" | "weekly" | "monthly";
+      /** @default 30 */
+      holdingCount?: number;
+      /**
+       * @default equal
+       * @enum {string}
+       */
+      weighting?: "equal";
+      /**
+       * @default 000300
+       * @enum {string}
+       */
+      benchmark?: "000300";
+    };
+    FactorResearchRun: {
+      runId: string;
+      /** @enum {string} */
+      analysisType?: "factor_evaluation" | "portfolio_backtest";
+      factorVersionId: string;
+      factorHash: string;
+      /** @enum {unknown} */
+      status: "created" | "queued" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
+      progress: number;
+      stage: string;
+      requestSnapshot?: {
+        [key: string]: unknown;
+      };
+      warnings?: Record<string, never>[];
+      summary?: {
+        [key: string]: unknown;
+      };
+      result?: {
+        [key: string]: unknown;
+      } | null;
+      errorCode?: string | null;
+      /** Format: date-time */
+      createdAt?: string;
+      /** Format: date-time */
+      updatedAt?: string;
+    };
     HealthResponse: {
       /** @enum {string} */
       status: "UP";
@@ -861,7 +1005,7 @@ export interface components {
     CreateBacktestRequest: {
       strategyVersionId: string;
       parameters: Record<string, never>;
-      /** @description 可省略。省略时由策略中的 STOCK_POOL 或 select_stocks() 决定股票范围。 */
+      /** @description 可选，仅兼容旧客户端；未提供时由 Worker 根据策略或数据集确定股票范围。 */
       symbols?: string[];
       dataset: {
         id: string;
@@ -943,8 +1087,10 @@ export interface components {
       errorCode?: string | null;
       parentRunId?: string | null;
       retryNo?: number;
-      /** @description Frozen request snapshot name, or the current catalog name when the snapshot has none. */
+      /** @description Frozen request snapshot name, current catalog name when active and no snapshot name exists, or a deleted-strategy label. */
       strategyName?: string | null;
+      /** @description Whether the current strategy catalog entry has been soft-deleted; historical run data remains readable. */
+      strategyDeleted?: boolean;
       /** @description Current catalog display name for the run dataset. Historical snapshots keep their own displayName. */
       datasetDisplayName?: string | null;
       /** @description Succeeded result total return. Absent until a result summary exists. */
@@ -999,7 +1145,7 @@ export interface components {
       /** @enum {string} */
       schemaVersion: "1.0";
       /** @enum {string} */
-      status: "succeeded" | "failed";
+      status: "succeeded" | "failed" | "timed_out";
       /** Format: date-time */
       generatedAt: string;
       summary: {
@@ -1551,6 +1697,9 @@ export interface components {
     Notification: {
       id: string;
       type: string;
+      details: {
+        [key: string]: unknown;
+      };
       /** Format: date-time */
       createdAt: string;
       read: boolean;
@@ -3089,6 +3238,22 @@ export interface operations {
       404: components["responses"]["NotFoundError"];
     };
   };
+  deleteStrategy: {
+    parameters: {
+      path: {
+        strategyId: components["parameters"]["StrategyId"];
+      };
+    };
+    responses: {
+      /** @description Strategy soft-deleted */
+      204: {
+        content: never;
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
   updateStrategy: {
     parameters: {
       path: {
@@ -3703,6 +3868,200 @@ export interface operations {
           "application/json": components["schemas"]["DatasetList"];
         };
       };
+    };
+  };
+  listFactors: {
+    responses: {
+      /** @description Visible built-in and owned factors */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FactorVersion"][];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  createFactor: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FactorDefinitionRequest"];
+      };
+    };
+    responses: {
+      /** @description Created factor and immutable version */
+      201: {
+        content: {
+          "application/json": components["schemas"]["FactorVersion"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  getFactor: {
+    parameters: {
+      path: {
+        factorId: string;
+      };
+    };
+    responses: {
+      /** @description Latest visible factor version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FactorVersion"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  listFactorVersions: {
+    parameters: {
+      path: {
+        factorId: string;
+      };
+    };
+    responses: {
+      /** @description Immutable factor versions */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FactorVersion"][];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  createFactorVersion: {
+    parameters: {
+      path: {
+        factorId: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FactorDefinitionRequest"];
+      };
+    };
+    responses: {
+      /** @description New immutable version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FactorVersion"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  listFactorResearchRuns: {
+    responses: {
+      /** @description Owned factor research runs */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FactorResearchRun"][];
+        };
+      };
+    };
+  };
+  createFactorResearchRun: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FactorResearchRunRequest"];
+      };
+    };
+    responses: {
+      /** @description Accepted or durably failed factor evaluation */
+      202: {
+        content: {
+          "application/json": components["schemas"]["FactorResearchRun"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  createFactorPortfolioRun: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FactorPortfolioRunRequest"];
+      };
+    };
+    responses: {
+      /** @description Accepted portfolio backtest */
+      202: {
+        content: {
+          "application/json": components["schemas"]["FactorResearchRun"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  getFactorResearchRun: {
+    parameters: {
+      path: {
+        runId: string;
+      };
+    };
+    responses: {
+      /** @description Owned factor run */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FactorResearchRun"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  getFactorResearchResult: {
+    parameters: {
+      path: {
+        runId: string;
+      };
+    };
+    responses: {
+      /** @description Durable factor result */
+      200: {
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+      /** @description Run has not completed */
+      409: {
+        content: never;
+      };
+    };
+  };
+  cancelFactorResearchRun: {
+    parameters: {
+      path: {
+        runId: string;
+      };
+    };
+    responses: {
+      /** @description Cancellation accepted */
+      202: {
+        content: {
+          "application/json": components["schemas"]["FactorResearchRun"];
+        };
+      };
+      404: components["responses"]["NotFoundError"];
     };
   };
   getDatasetQuality: {

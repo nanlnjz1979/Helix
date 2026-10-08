@@ -12,6 +12,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
 
+/**
+ * 回测产物下载接口。
+ *
+ * <p>{@code GET /api/v1/backtests/{runId}/artifacts/{name}}：校验产物名合法性与归属后，
+ * 从对象存储返回字节。已过期或已撤销的产物返回 410，状态非 AVAILABLE 或不存在则按 404
+ * 处理（不泄露存在性）。</p>
+ */
 @RestController
 @RequestMapping("/api/v1/backtests")
 public class BacktestArtifactController {
@@ -29,6 +36,13 @@ public class BacktestArtifactController {
         this.devUserHeaderEnabled = devUserHeaderEnabled;
     }
 
+    /**
+     * 下载指定回测的产物。
+     *
+     * @param name 产物名，须通过 {@link BacktestArtifactValidator#requireSafeName} 白名单校验
+     * @param headerOwner 仅在开发模式（{@code helix.dev.user-header-enabled}）下作为身份兜底
+     * @return 200 返回产物字节与内容类型；产物已过期/撤销返回 410；不存在或无权访问返回 404
+     */
     @GetMapping("/{runId}/artifacts/{name}")
     public ResponseEntity<byte[]> download(@PathVariable String runId, @PathVariable String name,
                                            @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {

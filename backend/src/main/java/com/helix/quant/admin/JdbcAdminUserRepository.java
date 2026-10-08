@@ -13,6 +13,13 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * 后台用户管理的 JDBC 持久化实现。
+ *
+ * <p>涉及表：{@code users}、{@code user_member_categories}/{@code member_categories}（角色=最新分配的人员类别 code）、
+ * {@code user_mfa}、{@code sessions}、{@code devices}、{@code audit_logs}。
+ * 用户列表采用游标分页（基于 created_at + id），避免大偏移量扫描。
+ */
 @Repository
 public class JdbcAdminUserRepository implements AdminUserRepository {
     private final JdbcOperations jdbc;
@@ -21,6 +28,10 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * 游标分页查询用户。多取一条（pageSize+1）用于判断是否还有下一页；
+     * 角色取该用户最近一次分配的人员类别 code；active_session_count 仅统计未撤销且未过期的会话。
+     */
     @Override
     public AdminUserPage findPage(AdminUserQuery query) {
         Cursor cursor = query.cursor() == null ? null : Cursor.decode(query.cursor());
@@ -42,6 +53,7 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
         return new AdminUserPage(items, new PageInfo(next, hasNext, query.pageSize(), items.size()));
     }
 
+    /** 查询用户详情：汇总行 + 最近 20 台未撤销设备 + 最近 10 条用户审计。 */
     @Override
     public Optional<AdminUserDetail> findDetail(String userId) {
         List<AdminUserSummary> rows = jdbc.query("SELECT u.id, u.email, u.status, u.created_at, "
@@ -65,6 +77,7 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
                 devices, audits));
     }
 
+    /** 统计处于 active 状态的管理员数量（角色 code 为 ADMIN），用于"最后一个管理员"保护。 */
     @Override
     public int countActiveAdmins() {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM users u "
@@ -74,17 +87,24 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
         return count == null ? 0 : count;
     }
 
+    /** 更新用户状态；返回受影响行数（0 表示用户不存在）。 */
     @Override
     public int updateStatus(String userId, String status) {
         return jdbc.update("UPDATE users SET status = ? WHERE id = ?", status, userId);
     }
 
+    /** 撤销用户所有未撤销且未过期的会话，记录撤销原因；返回受影响行数。 */
     @Override
     public int revokeActiveSessions(String userId, String reason) {
         return jdbc.update("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = ? "
                 + "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP", reason, userId);
     }
 
+    /**
+     * 重置 MFA：删除恢复码与 MFA 绑定，并撤销该用户活跃会话（强制重新认证）。
+     * 注意：会话撤销原因固定写入 {@code admin_mfa_reset}，入参 {@code reason} 未参与 SQL。
+     * 返回被撤销的会话数。
+     */
     @Override
     public int resetMfa(String userId, String reason) {
         jdbc.update("DELETE FROM mfa_recovery_codes WHERE user_id = ?", userId);
@@ -94,6 +114,10 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
                 "admin_mfa_reset", userId);
     }
 
+    /**
+     * 追加过滤条件：q（email/id 模糊，大小写不敏感）、status、role（按人员类别 code 存在性）、
+     * mfa（enabled 或非 enabled）与游标（created_at+id 的降序键）。
+     */
     private static void appendFilters(StringBuilder sql, List<Object> args, AdminUserQuery query, Cursor cursor) {
         if (query.q() != null) {
             sql.append(" AND (LOWER(u.email) LIKE ? OR LOWER(u.id) LIKE ?)");
@@ -145,6 +169,10 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
                 rs.getObject("occurred_at", OffsetDateTime.class), rs.getString("reason"));
     }
 
+    /**
+     * 游标：编码为 {@code base64url(created_at|id)}，对应列表的降序排序键。
+     * 解码失败（非法 base64、缺少分隔符或时间不可解析）统一抛校验异常。
+     */
     private record Cursor(OffsetDateTime createdAt, String id) {
         static String encode(AdminUserSummary user) {
             String value = user.createdAt() + "|" + user.id();

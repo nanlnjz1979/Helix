@@ -1,24 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Card,
-  Button,
-  Typography,
-  Tag,
-  Empty,
-  message,
-  Spin,
-  Row,
-  Col,
-  Statistic,
-  Table,
-  Space,
-  Modal,
-  Form,
-  Input,
-  Select,
-  Transfer,
-  Popconfirm
-} from 'antd';
+import { Card, Button, Typography, Tag, Empty, message, Spin, Row, Col, Statistic, Space, Modal, Form, Input, Select, Transfer, Popconfirm } from 'antd';
+import Table from '../components/SkeletonTable';
 import {
   EditOutlined,
   DeleteOutlined,

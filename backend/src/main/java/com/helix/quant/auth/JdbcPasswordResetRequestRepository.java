@@ -7,6 +7,10 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * PasswordResetRequestRepository 的 JDBC 实现（表 password_reset_requests）。
+ * consume 以条件 UPDATE（未用且未过期）保证令牌一次性；findRecentActive 用于按来源限流。
+ */
 @Repository
 public class JdbcPasswordResetRequestRepository implements PasswordResetRequestRepository {
     private static final RowMapper<PasswordResetRequestRecord> MAPPER = (rs, row) ->

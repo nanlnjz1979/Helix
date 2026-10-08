@@ -7,6 +7,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.UUID;
 
+/**
+ * 认证与账号相关异常的全局处理，把领域异常映射为对应 HTTP 状态与标准错误体。
+ * 出于安全考虑，认证失败、MFA 失败等对外使用固定文案，不回显异常细节以防信息泄露；
+ * 每个响应都带随机 requestId 便于日志关联。
+ */
 @RestControllerAdvice
 public class AuthExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

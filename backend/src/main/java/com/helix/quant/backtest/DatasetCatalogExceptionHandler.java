@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 数据集目录相关异常的 HTTP 映射：认证失败 → 401，数据集不存在 → 404。
+ * 响应体统一为 {@link ErrorResponse}，traceId 为随机 UUID。
+ */
 @RestControllerAdvice
 public class DatasetCatalogExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

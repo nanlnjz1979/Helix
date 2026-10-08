@@ -6,6 +6,10 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * UserRepository 的 JDBC 实现（表 users）。
+ * 邮箱查询按大小写不敏感匹配（LOWER(email)=LOWER(?)），避免同一邮箱以不同大小写重复注册。
+ */
 @Repository
 public class JdbcUserRepository implements UserRepository {
     private final JdbcOperations jdbc;

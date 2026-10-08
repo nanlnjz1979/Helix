@@ -8,8 +8,14 @@ import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
-import java.util.UUID;
+import com.helix.quant.system.Ids;
 
+/**
+ * 回测报告服务。
+ *
+ * <p>仅对「成功」且结果已持久化的回测生成 HTML 报告；同一 run 重复生成时按 reportId
+ * 覆盖更新（幂等）。报告内容与其 sha256 一并落库。</p>
+ */
 @Service
 public class BacktestReportService {
     private final BacktestReportRepository reports;
@@ -23,6 +29,12 @@ public class BacktestReportService {
         this.results = results;
     }
 
+    /**
+     * 生成（或覆盖刷新）回测报告。
+     *
+     * @throws BacktestNotFoundException 回测不存在或不属于该主体
+     * @throws BacktestValidationException 结果未持久化，或回测/结果非成功态
+     */
     @Transactional
     public BacktestReport generate(String runId, String ownerId) {
         BacktestRunSnapshot run = runs.findByIdForOwner(runId, ownerId)
@@ -41,11 +53,12 @@ public class BacktestReportService {
                     BacktestReportStatus.READY, html, sha256(html), null, generatedAt);
             return reports.update(report);
         }
-        BacktestReport report = new BacktestReport("rp_" + UUID.randomUUID(), runId, ownerId, "html",
+        BacktestReport report = new BacktestReport(Ids.generate("rp_"), runId, ownerId, "html",
                 BacktestReportStatus.READY, html, sha256(html), null, generatedAt);
         return reports.insert(report);
     }
 
+    /** 查询归属校验后的报告；不存在返回空。 */
     @Transactional(readOnly = true)
     public Optional<BacktestReport> getForOwner(String runId, String ownerId) {
         runs.findByIdForOwner(runId, ownerId).orElseThrow(() -> new BacktestNotFoundException(runId));

@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/** 对比中的单侧：runId + 结果摘要 + 参数 + 环境。构造时对 Map 做保序、不可变拷贝，null 视为空。 */
 public record BacktestComparisonSide(
         String runId,
         Map<String, Object> summary,

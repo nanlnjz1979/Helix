@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+/**
+ * 人员类别策略发布模块的异常映射：未认证 → 401；不可发布（{@link CategoryPolicyPublishException}）
+ * 与入参非法（IllegalArgumentException）→ 422。响应统一为 {@link ErrorResponse}。
+ */
 @RestControllerAdvice
 public class CategoryPolicyExceptionHandler {
     @ExceptionHandler(AuthenticationFailureException.class)

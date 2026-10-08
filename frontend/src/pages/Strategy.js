@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Empty, Space, Table, Tag } from 'antd';
+import { Alert, Button, Card, Empty, Space, Tag } from 'antd';
+import Table from '../components/SkeletonTable';
 import { CopyOutlined, EditOutlined, FileAddOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { typedStrategyClient } from '../services/typedHelixApi';
