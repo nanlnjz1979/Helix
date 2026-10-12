@@ -4,15 +4,22 @@ import '@testing-library/jest-dom';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import HelixWorkspaceLayout from './HelixWorkspaceLayout';
-import { typedEntitlementClient, typedNotificationClient } from '../../services/typedHelixApi';
+import { typedAuthClient, typedEntitlementClient, typedNotificationClient } from '../../services/typedHelixApi';
 
 beforeEach(() => {
+  jest.spyOn(typedAuthClient, 'me').mockResolvedValue({
+    id: 'usr_1',
+    email: 'alice@example.com',
+    status: 'active',
+    role: 'user',
+    permissions: [],
+    memberCategory: 'researcher_standard',
+    username: '研究员A',
+    fullName: '张三',
+    phone: '13800000000'
+  });
   jest.spyOn(typedEntitlementClient, 'getMine').mockResolvedValue({
     category: { code: 'researcher_standard', name: '量化研究员标准版' }
-  });
-  jest.spyOn(typedEntitlementClient, 'getPointsAccount').mockResolvedValue({
-    availableBalance: 252,
-    heldBalance: 6
   });
   jest.spyOn(typedNotificationClient, 'list').mockResolvedValue({
     items: [],
@@ -40,7 +47,9 @@ test('renders the Figma workspace navigation and account summary', async () => {
   expect(screen.getByText('研究工作台')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '账户与支持' }));
   expect(screen.getByText('积分与权益')).toBeInTheDocument();
-  expect(await screen.findByText('252')).toBeInTheDocument();
+  // 侧栏积分卡已移除；账户信息改由顶栏用户按钮承载类别名
+  expect(await screen.findByText('量化研究员标准版')).toBeInTheDocument();
+  expect(document.querySelector('.credit-summary')).toBeNull();
   expect(screen.getByText('页面内容')).toBeInTheDocument();
 });
 
@@ -116,7 +125,7 @@ test('clears the session when the user clicks logout', async () => {
   localStorage.setItem('refreshToken', 'refresh-token');
   localStorage.setItem('user', JSON.stringify({ id: 'usr_1' }));
   render(<MemoryRouter initialEntries={['/dashboard']}><HelixWorkspaceLayout><div>页面内容</div></HelixWorkspaceLayout></MemoryRouter>);
-  await screen.findByText('252');
+  await screen.findByText('量化研究员标准版');
   await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }));
   const logoutButtons = screen.getAllByRole('button', { name: '退出登录' });
   await userEvent.click(logoutButtons[logoutButtons.length - 1]);
@@ -139,7 +148,7 @@ test('loads real notifications and marks an unread item read from the popover', 
   jest.spyOn(typedNotificationClient, 'markRead').mockResolvedValue(undefined);
 
   render(<MemoryRouter initialEntries={['/dashboard']}><HelixWorkspaceLayout><div>页面内容</div></HelixWorkspaceLayout></MemoryRouter>);
-  await screen.findByText('252');
+  await screen.findByText('量化研究员标准版');
   const notificationButton = await screen.findByRole('button', { name: /通知/ });
   expect(screen.getByText('1')).toBeInTheDocument();
   await userEvent.click(notificationButton);
@@ -268,7 +277,7 @@ test('explains failed advances and batch catch-up stop reasons without exposing 
 
 test('closes the notification popover when navigation changes the workspace route', async () => {
   render(<MemoryRouter initialEntries={['/dashboard']}><HelixWorkspaceLayout><RouteChangeButton /></HelixWorkspaceLayout></MemoryRouter>);
-  await screen.findByText('252');
+  await screen.findByText('量化研究员标准版');
   await userEvent.click(screen.getByRole('button', { name: '通知' }));
   expect(await screen.findByRole('dialog', { name: '通知中心' })).toBeInTheDocument();
 
@@ -289,4 +298,23 @@ test('shows empty and unavailable notification states', async () => {
   render(<MemoryRouter initialEntries={['/dashboard']}><HelixWorkspaceLayout><div>页面内容</div></HelixWorkspaceLayout></MemoryRouter>);
   await userEvent.click(await screen.findAllByRole('button', { name: /通知/ }).then((buttons) => buttons.at(-1)));
   expect(await screen.findByText('暂无通知')).toBeInTheDocument();
+});
+
+test('shows the signed-in identity in the top bar instead of a hardcoded placeholder', async () => {
+  render(<MemoryRouter initialEntries={['/dashboard']}><HelixWorkspaceLayout><div>页面内容</div></HelixWorkspaceLayout></MemoryRouter>);
+
+  // 姓名优先于用户名；类别名来自权益接口
+  const userButton = within(await screen.findByRole('button', { name: /张三/ }));
+  expect(userButton.getByText('张三')).toBeInTheDocument();
+  expect(userButton.getByText('量化研究员标准版')).toBeInTheDocument();
+  expect(screen.queryByText('研究员A')).not.toBeInTheDocument();
+  // 旧的写死文案「标准版」不应再出现
+  expect(screen.queryByText('标准版')).not.toBeInTheDocument();
+});
+
+test('says the identity could not be loaded instead of hanging on a loading label', async () => {
+  typedAuthClient.me.mockRejectedValue(new Error('offline'));
+  render(<MemoryRouter initialEntries={['/dashboard']}><HelixWorkspaceLayout><div>页面内容</div></HelixWorkspaceLayout></MemoryRouter>);
+
+  expect(await screen.findByText('未获取到账号')).toBeInTheDocument();
 });

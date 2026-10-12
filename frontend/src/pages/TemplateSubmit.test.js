@@ -7,7 +7,6 @@ import { typedMyTemplateClient, typedStrategyClient } from '../services/typedHel
 
 jest.mock('../services/typedHelixApi', () => ({
   typedMyTemplateClient: {
-    listTypes: jest.fn(),
     create: jest.fn()
   },
   typedStrategyClient: {
@@ -18,7 +17,6 @@ jest.mock('../services/typedHelixApi', () => ({
 describe('TemplateSubmit', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    typedMyTemplateClient.listTypes.mockResolvedValue([{ id: 'type_trend', code: 'trend', name: '趋势跟踪' }]);
     typedMyTemplateClient.create.mockResolvedValue({ templateId: 'tpl_1', templateVersionId: 'tv_1' });
   });
 
@@ -55,7 +53,6 @@ describe('TemplateSubmit', () => {
     await waitFor(() => expect(screen.getByDisplayValue('均线策略')).toBeInTheDocument());
     expect(screen.getByDisplayValue('根据均线交叉交易')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入可公开发布的策略代码')).toHaveValue('class MovingAverageStrategy:\n    pass');
-    expect(screen.getByText('趋势跟踪')).toBeInTheDocument();
   });
 
   test('shows a visible error when the source strategy cannot be loaded', async () => {

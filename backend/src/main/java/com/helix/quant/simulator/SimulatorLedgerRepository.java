@@ -34,6 +34,9 @@ public interface SimulatorLedgerRepository {
     /** 查询严格早于指定日期的最近一条净值总市值，用于计算当日收益率。 */
     Optional<BigDecimal> findPreviousEquityTotalValue(String sessionId, LocalDate beforeDate);
 
+    /** 查询最近一条净值总市值（不限日期），用于资金账户聚合与停止结算。 */
+    Optional<BigDecimal> findLatestEquityTotalValue(String sessionId);
+
     /** 查询完整净值曲线（按交易日升序）。 */
     List<Map<String, Object>> listEquityCurve(String sessionId);
 

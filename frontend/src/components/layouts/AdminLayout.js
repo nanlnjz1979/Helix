@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Layout, Menu, Button, Avatar, Dropdown, ConfigProvider, theme as antdTheme } from 'antd';
-import { useNavigate } from 'react-router-dom';
-import { DashboardOutlined, UserOutlined, CodeOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined, BarChartOutlined, TagOutlined, FileTextOutlined, DatabaseOutlined, AlertOutlined, SafetyCertificateOutlined, AuditOutlined, DollarOutlined, FileSearchOutlined } from '@ant-design/icons';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { DashboardOutlined, UserOutlined, CodeOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined, BarChartOutlined, MonitorOutlined, TagOutlined, FileTextOutlined, DatabaseOutlined, CloudServerOutlined, AlertOutlined, SafetyCertificateOutlined, AuditOutlined, DollarOutlined, FileSearchOutlined, HistoryOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import useThemePreference from '../../theme/useThemePreference';
 import './adminLayout.css';
 
@@ -13,6 +13,59 @@ const POINT_MANAGEMENT_PERMISSIONS = [
   'ADMIN_TEMPLATE_POLICY_MANAGE'
 ];
 
+// 侧栏按职能域分五个二级分类，替代原先 17 项平铺。
+// 每项仍保留原有的 requiredPermission(s) 语义：权限不满足的项被过滤，
+// 某项被过滤后若整个分组为空，则该分组标题一并隐藏（见下方 menuItems 组装）。
+// route 单独列出，既用于点击跳转，也用于按当前地址反查选中项与默认展开的分组。
+const ADMIN_NAV_GROUPS = [
+  {
+    key: 'monitoring',
+    label: '运营监控',
+    items: [
+      { key: 'overview', route: '/admin/overview', requiredPermission: 'ADMIN_OVERVIEW_READ', icon: <DashboardOutlined />, label: '运营总览' },
+      { key: 'alerts', route: '/admin/alerts', requiredPermission: 'ADMIN_ALERTS_READ', icon: <AlertOutlined />, label: '运营告警' },
+      { key: 'analytics', route: '/admin/analytics', requiredPermission: 'ADMIN_OVERVIEW_READ', icon: <BarChartOutlined />, label: '数据分析' },
+      { key: 'system', route: '/admin/system', requiredPermission: 'ADMIN_OVERVIEW_READ', icon: <MonitorOutlined />, label: '系统监控' }
+    ]
+  },
+  {
+    key: 'users',
+    label: '用户与权益',
+    items: [
+      { key: 'users', route: '/admin/users', requiredPermission: 'ADMIN_USER_READ', icon: <UserOutlined />, label: '用户管理' },
+      { key: 'entitlement-quality', route: '/admin/entitlement-quality', requiredPermission: 'ADMIN_ENTITLEMENT_QUALITY_READ', icon: <SafetyCertificateOutlined />, label: '授权质量' },
+      { key: 'points', route: '/admin/points', requiredPermissions: POINT_MANAGEMENT_PERMISSIONS, icon: <DollarOutlined />, label: '积分管理' }
+    ]
+  },
+  {
+    key: 'content',
+    label: '策略与模板',
+    items: [
+      { key: 'strategies', route: '/admin/strategies', requiredPermission: 'ADMIN_STRATEGY_READ', icon: <CodeOutlined />, label: '策略管理' },
+      { key: 'categories', route: '/admin/categories', requiredPermission: 'ADMIN_STRATEGY_CATEGORY_MANAGE', icon: <TagOutlined />, label: '策略分类' },
+      { key: 'templates', route: '/admin/templates', icon: <FileTextOutlined />, label: '模板管理' },
+      { key: 'template-reviews', route: '/admin/templates/reviews', requiredPermission: 'ADMIN_TEMPLATE_REVIEW', icon: <FileSearchOutlined />, label: '模板审核' }
+    ]
+  },
+  {
+    key: 'data',
+    label: '数据管理',
+    items: [
+      { key: 'datasets', route: '/admin/datasets', requiredPermission: 'ADMIN_DATA_READ', icon: <DatabaseOutlined />, label: '数据集管理' }
+    ]
+  },
+  {
+    key: 'system-ops',
+    label: '系统运维',
+    items: [
+      { key: 'config', route: '/admin/config', icon: <SettingOutlined />, label: '参数配置' },
+      { key: 'backup', route: '/admin/backup', requiredPermission: 'ADMIN_BACKUP_READ', icon: <CloudServerOutlined />, label: '备份恢复' },
+      { key: 'lifecycle', route: '/admin/lifecycle', requiredPermission: 'ADMIN_LIFECYCLE_READ', icon: <HistoryOutlined />, label: '产物生命周期' },
+      { key: 'audit-logs', route: '/admin/audit-logs', requiredPermission: 'ADMIN_AUDIT_READ', icon: <AuditOutlined />, label: '审计日志' }
+    ]
+  }
+];
+
 function readCurrentUser() {
   try {
     return JSON.parse(localStorage.getItem('user') || '{}');
@@ -21,14 +74,34 @@ function readCurrentUser() {
   }
 }
 
+// 用最长前缀匹配当前地址，避免 /admin/templates/reviews 被 /admin/templates 抢走选中态
+function matchActiveItem(pathname) {
+  return ADMIN_NAV_GROUPS
+    .flatMap((group) => group.items.map((item) => ({ ...item, groupKey: group.key })))
+    .filter((item) => pathname === item.route || pathname.startsWith(`${item.route}/`))
+    .sort((a, b) => b.route.length - a.route.length)[0] || null;
+}
+
 const AdminLayout = ({ children }) => {
   const [collapsed, setCollapsed] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { theme: themePreference } = useThemePreference();
   const dark = themePreference === 'dark';
 
   const user = readCurrentUser();
   const permissions = new Set(Array.isArray(user.permissions) ? user.permissions : []);
+
+  // 当前页命中的菜单项与所属分组：决定高亮项，并让所在分组默认展开
+  const activeItem = matchActiveItem(location.pathname);
+  const selectedKeys = activeItem ? [activeItem.key] : [];
+  const activeGroupKey = activeItem ? activeItem.groupKey : null;
+  const [openKeys, setOpenKeys] = useState(() => (activeGroupKey ? [activeGroupKey] : []));
+  // 通过页面内链接跨分组跳转时，把目标分组也展开（只增不减，不覆盖用户手动收起的其它分组）
+  useEffect(() => {
+    if (!activeGroupKey) return;
+    setOpenKeys((keys) => (keys.includes(activeGroupKey) ? keys : [...keys, activeGroupKey]));
+  }, [activeGroupKey]);
 
   const handleLogout = () => {
     localStorage.removeItem('token');
@@ -51,28 +124,20 @@ const AdminLayout = ({ children }) => {
     }
   ];
 
-  const menuItems = [
-    { key: 'overview', requiredPermission: 'ADMIN_OVERVIEW_READ', icon: <DashboardOutlined />, label: '运营总览', onClick: () => navigate('/admin/overview') },
-    { key: 'alerts', requiredPermission: 'ADMIN_ALERTS_READ', icon: <AlertOutlined />, label: '运营告警', onClick: () => navigate('/admin/alerts') },
-    { key: 'entitlement-quality', requiredPermission: 'ADMIN_ENTITLEMENT_QUALITY_READ', icon: <SafetyCertificateOutlined />, label: '授权质量', onClick: () => navigate('/admin/entitlement-quality') },
-    { key: 'datasets', requiredPermission: 'ADMIN_DATA_READ', icon: <DatabaseOutlined />, label: '数据集管理', onClick: () => navigate('/admin/datasets') },
-    { key: 'audit-logs', requiredPermission: 'ADMIN_AUDIT_READ', icon: <AuditOutlined />, label: '审计日志', onClick: () => navigate('/admin/audit-logs') },
-    { key: 'points', requiredPermissions: POINT_MANAGEMENT_PERMISSIONS, icon: <DollarOutlined />, label: '积分管理', onClick: () => navigate('/admin/points') },
-    { key: 'dashboard', requiredPermission: 'ADMIN_OVERVIEW_READ', icon: <DashboardOutlined />, label: '管理仪表盘', onClick: () => navigate('/admin') },
-    { key: 'analytics', icon: <BarChartOutlined />, label: '数据分析', onClick: () => navigate('/admin/analytics') },
-    { key: 'system', icon: <BarChartOutlined />, label: '系统监控', onClick: () => navigate('/admin/system') },
-    { key: 'users', requiredPermission: 'ADMIN_USER_READ', icon: <UserOutlined />, label: '用户管理', onClick: () => navigate('/admin/users') },
-    { key: 'strategies', icon: <CodeOutlined />, label: '策略管理', onClick: () => navigate('/admin/strategies') },
-    { key: 'categories', requiredPermission: 'ADMIN_CATEGORY_POLICY_PUBLISH', icon: <TagOutlined />, label: '策略类型管理', onClick: () => navigate('/admin/categories') },
-    { key: 'templates', icon: <FileTextOutlined />, label: '模板管理', onClick: () => navigate('/admin/templates') },
-    { key: 'template-reviews', requiredPermission: 'ADMIN_TEMPLATE_REVIEW', icon: <FileSearchOutlined />, label: '模板审核', onClick: () => navigate('/admin/templates/reviews') },
-    { key: 'template-types', requiredPermission: 'ADMIN_TEMPLATE_TYPE_MANAGE', icon: <TagOutlined />, label: '模板类型', onClick: () => navigate('/admin/template-types') },
-    { key: 'config', icon: <SettingOutlined />, label: '参数配置', onClick: () => navigate('/admin/config') },
-    { key: 'backup', requiredPermission: 'ADMIN_BACKUP_READ', icon: <DatabaseOutlined />, label: '备份恢复', onClick: () => navigate('/admin/backup') },
-    { key: 'lifecycle', requiredPermission: 'ADMIN_LIFECYCLE_READ', icon: <FileSearchOutlined />, label: '产物生命周期', onClick: () => navigate('/admin/lifecycle') }
-  ].filter((item) => (!item.requiredPermission || permissions.has(item.requiredPermission))
-    && (!item.requiredPermissions || item.requiredPermissions.some(permission => permissions.has(permission))))
-    .map(({ requiredPermission, requiredPermissions, ...item }) => item);
+  // 组装菜单：先按权限过滤各项，再丢掉过滤后为空的分组
+  const menuItems = ADMIN_NAV_GROUPS
+    .map((group) => ({
+      key: group.key,
+      label: group.label,
+      children: group.items
+        .filter((item) => (!item.requiredPermission || permissions.has(item.requiredPermission))
+          && (!item.requiredPermissions || item.requiredPermissions.some((permission) => permissions.has(permission))))
+        .map(({ requiredPermission, requiredPermissions, route, ...item }) => ({
+          ...item,
+          onClick: () => navigate(route)
+        }))
+    }))
+    .filter((group) => group.children.length > 0);
 
   return (
     <ConfigProvider theme={{ algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm }}>
@@ -81,7 +146,24 @@ const AdminLayout = ({ children }) => {
         <div className="admin-sider-logo">
           {!collapsed ? '管理后台' : 'Admin'}
         </div>
-        <Menu theme={dark ? 'dark' : 'light'} mode="inline" items={menuItems} />
+        <Menu
+          theme={dark ? 'dark' : 'light'}
+          mode="inline"
+          items={menuItems}
+          selectedKeys={selectedKeys}
+          openKeys={openKeys}
+          onOpenChange={setOpenKeys}
+        />
+        {/* 与管理后台入口对称的反向入口：管理员从工作台进来后，从这里退回工作台 */}
+        <button
+          type="button"
+          className="admin-workspace-return"
+          onClick={() => navigate('/dashboard')}
+          title="返回工作台"
+        >
+          <ArrowLeftOutlined />
+          {!collapsed && <span>返回工作台</span>}
+        </button>
       </Sider>
       <Layout>
         <Header className="admin-header" style={{ padding: 0 }}>

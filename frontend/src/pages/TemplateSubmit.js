@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Form, Input, InputNumber, Select, Space, Spin, Typography, message } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { Alert, Button, Card, Form, Input, InputNumber, Select, Space, Typography, message } from 'antd';
 import { ArrowLeftOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { typedMyTemplateClient, typedStrategyClient } from '../services/typedHelixApi';
 
 const initial = {
-  name: '', description: '', typeId: undefined, tags: [], riskLevel: 'medium', language: 'python',
+  name: '', description: '', tags: [], riskLevel: 'medium', language: 'python',
   sdkType: 'qwesdk', minimumSdkVersion: '2.1.0', code: '', parameterSchema: {}, clonePricePoints: 0
 };
 
@@ -16,17 +16,11 @@ export default function TemplateSubmit() {
   const sourceStrategyId = searchParams.get('strategyId');
   const sourceTemplateName = searchParams.get('name') || '';
   const [form] = Form.useForm();
-  const [types, setTypes] = useState([]);
   const [sourceStrategy, setSourceStrategy] = useState(null);
   const [sourceStrategyError, setSourceStrategyError] = useState(null);
   const [loadingSourceStrategy, setLoadingSourceStrategy] = useState(false);
-  const [loadingTypes, setLoadingTypes] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [policyHint] = useState('发布费由管理员统一配置，提交审核时冻结；审核不通过会全额退回。克隆价格需符合管理员设置的范围。');
-
-  useEffect(() => {
-    typedMyTemplateClient.listTypes().then(setTypes).catch(() => message.error('模板类型加载失败')).finally(() => setLoadingTypes(false));
-  }, []);
 
   useEffect(() => {
     if (!sourceStrategyId) return undefined;
@@ -55,20 +49,14 @@ export default function TemplateSubmit() {
 
   useEffect(() => {
     if (!sourceStrategy) return;
-    const strategyType = String(sourceStrategy.strategyType || '').trim().toLowerCase();
-    const matchedType = types.find((item) => [item.id, item.code, item.name]
-      .filter(Boolean)
-      .some((value) => String(value).trim().toLowerCase() === strategyType));
     form.setFieldsValue({
       name: sourceStrategy.name || '',
       description: sourceStrategy.description || '',
       code: sourceStrategy.code || '',
-      parameterSchema: sourceStrategy.parameters || {},
-      ...(matchedType ? { typeId: matchedType.id } : {})
+      parameterSchema: sourceStrategy.parameters || {}
     });
-  }, [form, sourceStrategy, types]);
+  }, [form, sourceStrategy]);
 
-  const typeOptions = useMemo(() => types.map((item) => ({ value: item.id, label: item.name })), [types]);
   const buildRequest = (values) => ({
     ...initial,
     ...values,
@@ -101,7 +89,6 @@ export default function TemplateSubmit() {
     <Card>
       <Form form={form} layout="vertical" initialValues={initial}>
         <Form.Item label="模板名称" name="name" rules={[{ required: true, message: '请输入模板名称' }]}><Input maxLength={160} /></Form.Item>
-        <Form.Item label="模板类型" name="typeId" rules={[{ required: true, message: '请选择模板类型' }]}>{loadingTypes ? <Spin /> : <Select options={typeOptions} placeholder="请选择管理员维护的类型" />}</Form.Item>
         <Form.Item label="标签" name="tags" extra="多个标签用逗号分隔"><Select mode="tags" tokenSeparators={[',']} maxTagCount={8} /></Form.Item>
         <Space wrap style={{ display: 'flex' }}>
           <Form.Item label="风险等级" name="riskLevel" rules={[{ required: true }]}><Select style={{ width: 160 }} options={[{ value: 'low', label: '低风险' }, { value: 'medium', label: '中风险' }, { value: 'high', label: '高风险' }]} /></Form.Item>

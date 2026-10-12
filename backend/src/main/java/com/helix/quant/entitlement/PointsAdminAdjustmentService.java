@@ -59,6 +59,11 @@ public class PointsAdminAdjustmentService {
         return repository.adjust(actor, key, reason, items);
     }
 
+    /** 最近的调整批次，供后台历史视图使用；limit 钳制在 1–100。 */
+    public List<PointsAdminAdjustmentBatch> listRecent(int limit) {
+        return repository.listRecent(Math.max(1, Math.min(limit, 100)));
+    }
+
     /** 去空白并校验非空，否则抛出带指定提示的异常。 */
     private String required(String value, String message) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(message);

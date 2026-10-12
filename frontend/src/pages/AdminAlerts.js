@@ -6,6 +6,10 @@ import { typedAdminClient } from '../services/typedHelixApi';
 
 const { Title, Text } = Typography;
 
+// 与上方计数卡（严重/警告/提示）用同一套中文，避免同页两套词
+const SEVERITY_LABELS = { critical: '严重', warning: '警告', info: '提示' };
+const SEVERITY_COLORS = { critical: 'red', warning: 'orange', info: 'blue' };
+
 export default function AdminAlerts() {
   const [state, setState] = useState({ loading: true, data: null, error: null });
   const load = useCallback(async () => {
@@ -30,7 +34,7 @@ export default function AdminAlerts() {
 
   const { summary, alerts = [] } = state.data;
   const columns = [
-    { title: '级别', dataIndex: 'severity', key: 'severity', render: value => <Tag color={value === 'critical' ? 'red' : value === 'warning' ? 'orange' : 'blue'}>{value}</Tag> },
+    { title: '级别', dataIndex: 'severity', key: 'severity', render: value => <Tag color={SEVERITY_COLORS[value] || 'default'}>{SEVERITY_LABELS[value] || value}</Tag> },
     { title: '告警', dataIndex: 'title', key: 'title' },
     { title: '说明', dataIndex: 'description', key: 'description' },
     { title: '来源', dataIndex: 'source', key: 'source' },

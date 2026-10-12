@@ -102,7 +102,14 @@ public class AuthService {
             return passwordChanges.createChallenge(user.id());
         }
         if (mfa != null && mfa.isEnabled(user.id())) return mfa.createChallenge(user.id());
-        return issueSession(user);
+        return issueLoginSession(user);
+    }
+
+    /** 登录成功：签发会话并累加登录次数（注册与令牌刷新不走这里，故不计入）。 */
+    private AuthSessionResponse issueLoginSession(UserRecord user) {
+        AuthSessionResponse response = issueSession(user);
+        users.incrementLoginCount(user.id());
+        return response;
     }
 
     @Transactional

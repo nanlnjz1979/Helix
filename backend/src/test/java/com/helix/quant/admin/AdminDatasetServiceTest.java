@@ -1,14 +1,19 @@
 package com.helix.quant.admin;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class AdminDatasetServiceTest {
     @Test
@@ -147,6 +152,44 @@ class AdminDatasetServiceTest {
                 LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"), Map.of()), "admin"))
                 .isInstanceOf(AdminDatasetValidationException.class)
                 .hasMessageContaining("manifest hash");
+    }
+
+    @Test
+    void listRejectsUnsupportedLifecycleFilter() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.list(new AdminDatasetQuery(null, "nope", null, null, null, 1, 50)))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("生命周期状态");
+    }
+
+    @Test
+    void listRejectsPageSizeAboveCap() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.list(new AdminDatasetQuery(null, null, null, null, null, 1, 101)))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("pageSize");
+    }
+
+    @Test
+    void listTrimsKeywordAndAppliesDefaultPageAndPageSize() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        when(repository.findPage(any(AdminDatasetQuery.class)))
+                .thenReturn(new AdminDatasetPage(List.of(), 0, 1, 50));
+
+        service.list(new AdminDatasetQuery("  codex  ", "ready", null, null, null, 0, 0));
+
+        ArgumentCaptor<AdminDatasetQuery> captor = ArgumentCaptor.forClass(AdminDatasetQuery.class);
+        verify(repository).findPage(captor.capture());
+        AdminDatasetQuery sent = captor.getValue();
+        assertThat(sent.q()).isEqualTo("codex");
+        assertThat(sent.lifecycleStatus()).isEqualTo("ready");
+        assertThat(sent.page()).isEqualTo(1);
+        assertThat(sent.pageSize()).isEqualTo(50);
     }
 
     private static Map<String, Object> clickHouseManifest(Map<String, Object> tables) {

@@ -2,6 +2,7 @@ package com.helix.quant.strategy;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -13,6 +14,7 @@ import java.util.Map;
  * @param parameters       当前版本参数表
  * @param codeHash         当前版本源码哈希
  * @param status           策略状态
+ * @param categories       策略当前归属的分类（多对多，可能为空）；用户端只读展示
  */
 public record StrategyDetail(
         String id,
@@ -26,5 +28,10 @@ public record StrategyDetail(
         String codeHash,
         String status,
         @JsonFormat(shape = JsonFormat.Shape.STRING)
-        OffsetDateTime updatedAt) {
+        OffsetDateTime updatedAt,
+        List<StrategyCategoryRef> categories) {
+
+    public StrategyDetail {
+        categories = categories == null ? List.of() : List.copyOf(categories);
+    }
 }

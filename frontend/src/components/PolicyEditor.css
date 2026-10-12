@@ -1,0 +1,10 @@
+/* 策略编辑器：字段两列铺开，窄屏收敛成单列。 */
+.policy-editor .policy-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 16px;
+}
+
+.policy-editor .policy-editor-fields .ant-form-item {
+  margin-bottom: 12px;
+}

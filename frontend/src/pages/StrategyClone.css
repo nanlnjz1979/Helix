@@ -1,0 +1,24 @@
+/* 从模板克隆策略：选中行与提示文字必须跟随主题，否则暗色下浅底浅字读不出来。 */
+.clone-page {
+  /* 浅色：选中行浅蓝底 + 深灰提示字（#5f6d73 在白底约 5.3:1，达 AA） */
+  --clone-selected: #f0f5ff;
+  --clone-muted: #5f6d73;
+}
+
+.workspace-theme-dark .clone-page {
+  /* 暗色：选中行用半透明蓝叠在深底上，提示字提亮 */
+  --clone-selected: rgba(105, 177, 255, 0.16);
+  --clone-muted: #9aacae;
+}
+
+.clone-page .clone-item {
+  border-radius: 2px;
+}
+
+.clone-page .clone-item--selected {
+  background: var(--clone-selected);
+}
+
+.clone-page .clone-hint {
+  color: var(--clone-muted);
+}

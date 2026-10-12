@@ -100,6 +100,30 @@ describe('typed health client', () => {
     expect(request.headers.get('Authorization')).toBe('Bearer access-token');
   });
 
+  test('updates the display profile and changes the password through /api/v1/me', async () => {
+    window.localStorage.setItem('token', 'access-token');
+    global.fetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: 'usr_1', email: 'alice@example.com', status: 'active', role: 'user',
+        permissions: [], memberCategory: 'STRATEGY_USER',
+        username: '研究员A', fullName: '张三', phone: '13800000000'
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(typedAuthClient.updateProfile({ username: '研究员A' }))
+      .resolves.toMatchObject({ username: '研究员A', fullName: '张三' });
+    const profileRequest = global.fetch.mock.calls[0][0];
+    expect(profileRequest.url).toContain('/api/v1/me');
+    expect(profileRequest.method).toBe('PATCH');
+
+    await expect(typedAuthClient.changeOwnPassword({ currentPassword: 'old-secret', newPassword: 'new-secret-2026' }))
+      .resolves.toBeUndefined();
+    const passwordRequest = global.fetch.mock.calls[1][0];
+    expect(passwordRequest.url).toContain('/api/v1/me/password');
+    expect(passwordRequest.method).toBe('POST');
+    expect(passwordRequest.headers.get('Authorization')).toBe('Bearer access-token');
+  });
+
   test('reads security overview and active sessions with the current bearer token', async () => {
     window.localStorage.setItem('token', 'access-token');
     global.fetch
@@ -992,6 +1016,16 @@ describe('typed simulator client', () => {
       .resolves.toMatchObject({ items: [{ sourceStrategyName: '趋势策略', sourceDateRange: session.sourceDateRange }] });
     await expect(typedSimulatorClient.getSession('sims_1'))
       .resolves.toMatchObject({ sourceStrategyName: '趋势策略', sourceDateRange: session.sourceDateRange });
+  });
+
+  test('deletes a session through the generated DELETE contract', async () => {
+    window.localStorage.setItem('token', 'access-token');
+    global.fetch.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await expect(typedSimulatorClient.deleteSession('sims_1')).resolves.toBeUndefined();
+    expect(global.fetch.mock.calls[0][0].url).toContain('/api/v1/simulator/sessions/sims_1');
+    expect(global.fetch.mock.calls[0][0].method).toBe('DELETE');
+    expect(global.fetch.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer access-token');
   });
 
   test('posts an advance with bearer token and does not clear the session on 401', async () => {

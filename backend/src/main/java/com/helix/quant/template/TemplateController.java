@@ -36,14 +36,15 @@ public class TemplateController {
         this(service, (userId, permission) -> { });
     }
 
-    /** 分页列出模板，支持按名称模糊与风险等级过滤。 */
+    /** 分页列出模板，支持按名称模糊、风险等级与状态过滤。 */
     @GetMapping
     public TemplatePage list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String riskLevel,
+            @RequestParam(required = false) String status,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "50") int pageSize) {
-        return service.list(q, riskLevel, cursor, pageSize);
+        return service.list(q, riskLevel, status, cursor, pageSize);
     }
 
     /** 取模板当前可见版本的元信息。 */

@@ -1,25 +1,22 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Switch, Tag, Typography, message } from 'antd';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Button, Card, Descriptions, Input, Modal, Popover, Select, Space, Switch, Tag, Typography, message } from 'antd';
 import Table from '../components/SkeletonTable';
 import {
-  EyeOutlined, LeftOutlined, LockOutlined, ReloadOutlined, RightOutlined, SafetyOutlined, SearchOutlined, StopOutlined, UnlockOutlined
+  LeftOutlined, LockOutlined, ReloadOutlined, RightOutlined, SearchOutlined, UnlockOutlined
 } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
 
 const { Title, Text } = Typography;
 
-const initialQuery = { q: '', status: undefined, role: undefined, mfa: undefined, cursor: undefined, pageSize: 50 };
+const initialQuery = { q: '', status: undefined, role: undefined, mfa: undefined, cursor: undefined, pageSize: 20 };
 
-const MEMBER_CATEGORY_LABELS = {
-  ADMIN: '管理员',
-  STRATEGY_USER: '一般用户',
-  QUANT_RESEARCHER: '量化研究员',
-  USER: '一般用户'
-};
-
-export function memberCategoryLabel(value) {
-  if (!value) return '未分配';
-  return MEMBER_CATEGORY_LABELS[value] || value;
+/**
+ * 人员类别显示名：以服务端下发的 roleName 为准，缺失时才退回 code。
+ * 前端不再维护 code→中文的映射，否则服务端改了类别名这里会不同步。
+ */
+export function memberCategoryLabel(user) {
+  if (!user) return '未分配';
+  return user.roleName || user.role || '未分配';
 }
 
 function errorMessage(error) {
@@ -33,6 +30,16 @@ function errorMessage(error) {
 function formatDate(value) {
   return value ? new Date(value).toLocaleString() : '暂无';
 }
+
+function formatTableDate(value) {
+  if (!value) return '暂无';
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(new Date(value));
+}
+
+// 表头整行居中：antd 的 align 会连表体一起对齐，这里只让标题居中，不影响单元格内容。
+const centerTitle = (label) => <span style={{ display: 'block', textAlign: 'center' }}>{label}</span>;
 
 export default function AdminUsers() {
   const [query, setQuery] = useState(initialQuery);
@@ -48,6 +55,19 @@ export default function AdminUsers() {
   const [action, setAction] = useState(null);
   const [reason, setReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [emailPreview, setEmailPreview] = useState(null);
+  // 双击邮箱弹出的浮层：鼠标从触发处移向浮层时会短暂离开，留个缓冲再收起
+  const emailCloseTimer = useRef(null);
+  const cancelEmailClose = () => {
+    if (emailCloseTimer.current) {
+      clearTimeout(emailCloseTimer.current);
+      emailCloseTimer.current = null;
+    }
+  };
+  const closeEmailPreviewSoon = () => {
+    cancelEmailClose();
+    emailCloseTimer.current = setTimeout(() => setEmailPreview(null), 120);
+  };
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -149,34 +169,72 @@ export default function AdminUsers() {
 
   const columns = [
     {
-      title: '邮箱', dataIndex: 'email', key: 'email', ellipsis: true,
-      render: (value, record) => <Space direction="vertical" size={0}><Text strong>{value}</Text><Text type="secondary">{record.id}</Text></Space>
+      title: centerTitle('邮箱'), dataIndex: 'email', key: 'email', ellipsis: true,
+      // 列表只显示邮箱（超长省略），列宽保持现状；双击弹浮层看完整地址
+      render: (value, record) => (
+        <Popover
+          open={emailPreview === record.id}
+          placement="topLeft"
+          content={
+            <span
+              style={{ display: 'inline-block', maxWidth: 320, wordBreak: 'break-all', userSelect: 'text' }}
+              onMouseEnter={cancelEmailClose}
+              onMouseLeave={closeEmailPreviewSoon}
+            >{value}</span>
+          }
+        >
+          <span
+            style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            onDoubleClick={() => { cancelEmailClose(); setEmailPreview(record.id); }}
+            onMouseLeave={closeEmailPreviewSoon}
+          >
+            <Text strong>{value}</Text>
+          </span>
+        </Popover>
+      )
     },
     {
-      title: '状态', dataIndex: 'status', key: 'status',
+      title: centerTitle('状态'), dataIndex: 'status', key: 'status', width: 64, align: 'center',
       render: value => <Tag color={value === 'active' ? 'green' : 'default'}>{value === 'active' ? '启用' : '禁用'}</Tag>
     },
     {
-      title: '人员类别', dataIndex: 'role', key: 'role',
-      render: value => value === 'ADMIN'
-        ? <Tag color="gold">管理员</Tag>
-        : <Tag>{memberCategoryLabel(value)}</Tag>
+      title: centerTitle('人员类别'), dataIndex: 'role', key: 'role', width: 96, align: 'center',
+      // 管理员仍然用金色标签区分，名称统一取服务端下发的 roleName
+      render: (value, record) => <Tag color={value === 'ADMIN' ? 'gold' : undefined}>{memberCategoryLabel(record)}</Tag>
     },
     {
-      title: 'MFA', dataIndex: 'mfaEnabled', key: 'mfaEnabled',
+      title: centerTitle('可用积分'), dataIndex: 'pointsAvailable', key: 'pointsAvailable', width: 88, align: 'right',
+      // null 表示尚未开通积分账户，和余额为 0 不是一回事
+      render: value => (value == null
+        ? <Text type="secondary">未开通</Text>
+        : Number(value).toLocaleString('zh-CN'))
+    },
+    {
+      title: centerTitle('MFA'), dataIndex: 'mfaEnabled', key: 'mfaEnabled', width: 76, align: 'center',
       render: value => <Tag color={value ? 'green' : 'default'}>{value ? '已启用' : '未启用'}</Tag>
     },
-    { title: '活跃会话', dataIndex: 'activeSessionCount', key: 'activeSessionCount' },
-    { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', render: formatDate },
-    { title: '最后登录', dataIndex: 'lastActiveAt', key: 'lastActiveAt', render: formatDate },
+    { title: centerTitle('活跃会话'), dataIndex: 'activeSessionCount', key: 'activeSessionCount', width: 72, align: 'center' },
     {
-      title: '操作', key: 'actions', width: 360,
+      title: centerTitle('登录次数'), dataIndex: 'loginCount', key: 'loginCount', width: 88, align: 'center',
+      // 累计登录次数：注册与令牌刷新不计入，老用户从 0 开始
+      render: value => Number(value ?? 0).toLocaleString('zh-CN')
+    },
+    {
+      title: centerTitle('创建时间'), dataIndex: 'createdAt', key: 'createdAt', width: 130,
+      render: value => <span className="admin-users-date">{formatTableDate(value)}</span>
+    },
+    {
+      title: centerTitle('最后登录'), dataIndex: 'lastActiveAt', key: 'lastActiveAt', width: 130,
+      render: value => <span className="admin-users-date">{formatTableDate(value)}</span>
+    },
+    {
+      title: centerTitle('操作'), key: 'actions', width: 400,
       render: (_, record) => (
-        <Space wrap>
-          <Button size="small" icon={<EyeOutlined />} onClick={() => showDetail(record)}>查看详情</Button>
-          <Button size="small" icon={<StopOutlined />} onClick={() => openAction('sessions', record)}>撤销会话</Button>
-          <Button size="small" icon={<LockOutlined />} onClick={() => openAction('password', record)}>发起密码重置</Button>
-          <Button size="small" icon={<SafetyOutlined />} onClick={() => openAction('mfa', record)}>重置 MFA</Button>
+        <Space role="group" aria-label="用户操作">
+          <Button size="small" onClick={() => showDetail(record)}>查看详情</Button>
+          <Button size="small" onClick={() => openAction('sessions', record)}>撤销会话</Button>
+          <Button size="small" onClick={() => openAction('password', record)}>发起密码重置</Button>
+          <Button size="small" onClick={() => openAction('mfa', record)}>重置 MFA</Button>
           <Switch
             aria-label={`${record.email} 状态`}
             checked={record.status === 'active'}
@@ -251,6 +309,7 @@ export default function AdminUsers() {
 
       <Table
         rowKey="id"
+        size="small"
         loading={loading}
         columns={columns}
         dataSource={users}
@@ -306,9 +365,10 @@ export default function AdminUsers() {
             <Descriptions.Item label="邮箱">{detail.email}</Descriptions.Item>
             <Descriptions.Item label="用户 ID">{detail.id}</Descriptions.Item>
             <Descriptions.Item label="状态">{detail.status === 'active' ? '启用' : '禁用'}</Descriptions.Item>
-            <Descriptions.Item label="人员类别">{memberCategoryLabel(detail.role)}</Descriptions.Item>
+            <Descriptions.Item label="人员类别">{memberCategoryLabel(detail)}</Descriptions.Item>
             <Descriptions.Item label="MFA">{detail.mfaEnabled ? '已启用' : '未启用'}</Descriptions.Item>
             <Descriptions.Item label="活跃会话">{detail.activeSessionCount}</Descriptions.Item>
+            <Descriptions.Item label="登录次数">{detail.loginCount ?? 0}</Descriptions.Item>
             <Descriptions.Item label="最后登录">{formatDate(detail.lastActiveAt)}</Descriptions.Item>
             <Descriptions.Item label="设备">{detail.devices?.length || 0}</Descriptions.Item>
           </Descriptions>

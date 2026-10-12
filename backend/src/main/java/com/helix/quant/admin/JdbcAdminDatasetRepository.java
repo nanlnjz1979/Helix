@@ -10,7 +10,9 @@ import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -24,6 +26,23 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
     private final JdbcOperations jdbc;
     private final ObjectMapper objectMapper;
 
+    /** 列表/详情统一的投影列；version_count 为该数据集 id 的版本总数（窗口计数，去重前计算）。 */
+    private static final String COLUMNS =
+            "dv.id, dv.version, dv.manifest_hash, dv.adjustment_mode, dv.coverage_start, "
+            + "dv.coverage_end, dv.quality_status, dv.lifecycle_status, dv.source_provider, dv.license_type, "
+            + "dv.market, dv.frequency, dv.time_zone, dv.service_status, dv.generated_at, dv.quality_report_ref, "
+            + "dv.point_in_time_support, dv.registered_at, dv.updated_at, dv.schema_version, dv.manifest_json, "
+            + "dv.component_coverage_json, dv.latest_complete_trading_date, dv.common_backtest_end, dv.point_in_time_json, "
+            + "dv.storage_mode, COUNT(*) OVER (PARTITION BY dv.id) AS version_count";
+    /** 数据源与表名。 */
+    private static final String FROM = " FROM dataset_versions dv";
+    /** 复合排序模板；%1$s 为表别名（未归并为 dv，归并后为 t）。 */
+    private static final String ORDER_BY_TEMPLATE =
+            "CASE %1$s.lifecycle_status WHEN 'ready' THEN 0 WHEN 'registered' THEN 1 WHEN 'blocked' THEN 2 "
+            + "WHEN 'withdrawn' THEN 3 ELSE 4 END, "
+            + "CASE %1$s.quality_status WHEN 'ready' THEN 0 WHEN 'warning' THEN 1 WHEN 'blocked' THEN 2 ELSE 3 END, "
+            + "%1$s.updated_at DESC, %1$s.id, %1$s.version";
+
     /** 便捷构造：使用独立 ObjectMapper，仅用于无共享 mapper 的装配/测试场景。 */
     public JdbcAdminDatasetRepository(JdbcOperations jdbc) {
         this(jdbc, new ObjectMapper());
@@ -35,13 +54,67 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         this.objectMapper = objectMapper;
     }
 
-    /** 列出全部版本（按更新时间倒序），total 为全表计数（不受本页排序影响）。 */
+    /**
+     * 分页列出数据集版本。
+     *
+     * <p>排序为复合优先级：生命周期（ready→registered→blocked→withdrawn）→ 质量（ready→warning→blocked）
+     * → {@code updated_at} 倒序 → id → version，保证同一筛选条件下分页顺序稳定。
+     * {@code groupBy=dataset} 时按数据集 id 归并，每个 id 只保留优先级最高的一行，
+     * {@code total} 为数据集个数（去重后）。
+     */
     @Override
-    public AdminDatasetPage findAll() {
-        List<AdminDatasetSummary> items = jdbc.query(selectSql() + " ORDER BY dv.updated_at DESC, dv.id, dv.version",
-                (rs, row) -> map(rs));
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM dataset_versions", Long.class);
-        return new AdminDatasetPage(items, total == null ? 0 : total);
+    public AdminDatasetPage findPage(AdminDatasetQuery query) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        List<Object> filterArgs = new ArrayList<>();
+        appendFilters(where, filterArgs, query);
+        boolean grouped = "dataset".equals(query.groupBy());
+        String countSql = (grouped ? "SELECT COUNT(DISTINCT dv.id)" : "SELECT COUNT(*)") + FROM + where;
+        Long total = jdbc.queryForObject(countSql, Long.class, filterArgs.toArray());
+        String sql;
+        if (grouped) {
+            // DISTINCT ON (id) 按 id 归并取优先级最高的一行；窗口计数在去重前算，得到该 id 的版本总数。
+            sql = "SELECT * FROM (SELECT DISTINCT ON (dv.id) " + COLUMNS + FROM + where
+                    + " ORDER BY dv.id, " + String.format(ORDER_BY_TEMPLATE, "dv") + ") t ORDER BY "
+                    + String.format(ORDER_BY_TEMPLATE, "t") + " LIMIT ? OFFSET ?";
+        } else {
+            sql = "SELECT " + COLUMNS + FROM + where + " ORDER BY "
+                    + String.format(ORDER_BY_TEMPLATE, "dv") + " LIMIT ? OFFSET ?";
+        }
+        List<AdminDatasetSummary> items = jdbc.query(sql, (rs, row) -> map(rs), pageArgs(filterArgs, query).toArray());
+        return new AdminDatasetPage(items, total == null ? 0 : total, query.page(), query.pageSize());
+    }
+
+    /** 追加筛选条件：q（id 模糊）、datasetId（id 精确）、生命周期、质量、存储类型。 */
+    private void appendFilters(StringBuilder sql, List<Object> args, AdminDatasetQuery query) {
+        if (query.q() != null) {
+            sql.append(" AND LOWER(dv.id) LIKE ?");
+            args.add("%" + query.q().toLowerCase(Locale.ROOT) + "%");
+        }
+        if (query.datasetId() != null) {
+            // 精确匹配：聚合视图下钻某个数据集时用，不能用 contains 语义的 q。
+            sql.append(" AND dv.id = ?");
+            args.add(query.datasetId());
+        }
+        if (query.lifecycleStatus() != null) {
+            sql.append(" AND dv.lifecycle_status = ?");
+            args.add(query.lifecycleStatus());
+        }
+        if (query.qualityStatus() != null) {
+            sql.append(" AND dv.quality_status = ?");
+            args.add(query.qualityStatus());
+        }
+        if (query.storageMode() != null) {
+            sql.append(" AND dv.storage_mode = ?");
+            args.add(query.storageMode());
+        }
+    }
+
+    /** 在筛选参数之后追加 LIMIT/OFFSET，返回完整参数列表。 */
+    private List<Object> pageArgs(List<Object> filterArgs, AdminDatasetQuery query) {
+        List<Object> args = new ArrayList<>(filterArgs);
+        args.add(query.pageSize());
+        args.add((query.page() - 1) * query.pageSize());
+        return args;
     }
 
     /**
@@ -68,16 +141,16 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
                             + "coverage_end, quality_status, lifecycle_status, source_provider, license_type, market, "
                             + "frequency, time_zone, service_status, generated_at, quality_report_ref, "
                             + "point_in_time_support, registered_by, schema_version, manifest_json, component_coverage_json, "
-                            + "latest_complete_trading_date, common_backtest_end, point_in_time_json, storage_mode, registered_at, updated_at) "
+                            + "latest_complete_trading_date, common_backtest_end, point_in_time_json, storage_mode, display_name, registered_at, updated_at) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?, 'registered', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), "
-                            + "CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                            + "CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                     request.id().trim(), request.version().trim(), request.manifestHash().trim(), request.adjustmentMode().trim(),
                     request.coverageStart(), request.coverageEnd(), qualityStatus,
                     textOrDefault(request.sourceProvider(), "stockdata"), request.licenseType(), request.market(),
                     request.frequency(), request.timeZone(), textOrDefault(request.serviceStatus(), "unknown"), generatedAt,
                     request.qualityReportRef(), request.pointInTimeSupport(), actorId, textOrDefault(request.schemaVersion(), "v1"),
                     json(request.manifestJson()), json(request.componentCoverage()), request.latestCompleteTradingDate(),
-                    request.commonBacktestEnd(), json(request.pointInTime()), request.storageMode());
+                    request.commonBacktestEnd(), json(request.pointInTime()), request.storageMode(), request.displayName());
         } catch (DuplicateKeyException exception) {
             throw new AdminDatasetConflictException("数据集版本已经登记，请刷新后重试");
         }
@@ -141,13 +214,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
     }
 
     private String selectSql() {
-        return "SELECT dv.id, dv.version, dv.manifest_hash, dv.adjustment_mode, dv.coverage_start, "
-                + "dv.coverage_end, dv.quality_status, dv.lifecycle_status, dv.source_provider, dv.license_type, "
-                + "dv.market, dv.frequency, dv.time_zone, dv.service_status, dv.generated_at, dv.quality_report_ref, "
-                + "dv.point_in_time_support, dv.registered_at, dv.updated_at, dv.schema_version, dv.manifest_json, "
-                + "dv.component_coverage_json, dv.latest_complete_trading_date, dv.common_backtest_end, dv.point_in_time_json, "
-                + "dv.storage_mode "
-                + "FROM dataset_versions dv";
+        return "SELECT " + COLUMNS + FROM;
     }
 
     private AdminDatasetSummary map(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -163,7 +230,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
                 readJson(rs.getString("manifest_json")), readJson(rs.getString("component_coverage_json")),
                 rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
                 rs.getObject("common_backtest_end", java.time.LocalDate.class), readJson(rs.getString("point_in_time_json")),
-                rs.getString("storage_mode"));
+                rs.getString("storage_mode"), rs.getInt("version_count"));
     }
 
     /** 质量状态归一化：passed/ready→ready，passed_with_warnings/warning→warning，blocked→blocked；其余拒绝。 */

@@ -23,12 +23,20 @@ public class AdminDatasetController {
         this.permissions = permissions;
     }
 
-    /** GET /api/v1/admin/datasets：列出全部数据集版本。 */
+    /** GET /api/v1/admin/datasets：分页查询数据集版本，支持 q / datasetId / lifecycleStatus / qualityStatus / storageMode 筛选。 */
     @GetMapping
-    public AdminDatasetPage list(Authentication authentication) {
+    public AdminDatasetPage list(Authentication authentication,
+                                 @RequestParam(required = false) String q,
+                                 @RequestParam(required = false) String datasetId,
+                                 @RequestParam(required = false) String lifecycleStatus,
+                                 @RequestParam(required = false) String qualityStatus,
+                                 @RequestParam(required = false) String storageMode,
+                                 @RequestParam(required = false) String groupBy,
+                                 @RequestParam(defaultValue = "1") int page,
+                                 @RequestParam(defaultValue = "50") int pageSize) {
         AuthPrincipal principal = principal(authentication);
         permissions.requirePermission(principal.userId(), "ADMIN_DATA_READ");
-        return service.list();
+        return service.list(new AdminDatasetQuery(q, datasetId, lifecycleStatus, qualityStatus, storageMode, groupBy, page, pageSize));
     }
 
     /** POST /api/v1/admin/datasets：登记一个新的数据集版本。 */

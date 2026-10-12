@@ -58,8 +58,23 @@ class PointsAdminAdjustmentServiceTest {
         verifyNoInteractions(repository);
     }
 
+    @Test
+    void clampsHistoryLimitToOneThroughOneHundred() {
+        PointsAdminAdjustmentRepository repository = mock(PointsAdminAdjustmentRepository.class);
+        PointsAdminAdjustmentService service = new PointsAdminAdjustmentService(repository);
+
+        service.listRecent(0);
+        service.listRecent(500);
+        service.listRecent(20);
+
+        verify(repository).listRecent(1);
+        verify(repository).listRecent(100);
+        verify(repository).listRecent(20);
+    }
+
     private static PointsAdminAdjustmentBatch batch(boolean replayed) {
         return new PointsAdminAdjustmentBatch("padj_1", "admin_1", "batch-1", "活动补发", 2,
-                new BigDecimal("100"), new BigDecimal("20"), OffsetDateTime.parse("2026-08-14T12:00:00Z"), replayed);
+                new BigDecimal("100"), new BigDecimal("20"), OffsetDateTime.parse("2026-08-14T12:00:00Z"), replayed,
+                List.of());
     }
 }

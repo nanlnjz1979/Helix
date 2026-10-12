@@ -31,7 +31,6 @@ class TemplateMarketplaceMigrationTest {
             String sql = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 
             assertThat(sql)
-                    .contains("CREATE TABLE IF NOT EXISTS template_types")
                     .contains("CREATE TABLE IF NOT EXISTS template_policy_versions")
                     .contains("CREATE TABLE IF NOT EXISTS template_review_submissions")
                     .contains("CREATE TABLE IF NOT EXISTS template_clone_transactions")
@@ -98,15 +97,11 @@ class TemplateMarketplaceMigrationTest {
                 32,
                 "published",
                 Instant.parse("2026-08-16T00:00:00Z"));
-        TemplateType type = new TemplateType("type-1", "momentum", "Momentum", "Trend strategies", "active", 10);
-
         assertThat(submission.templateVersionId()).isEqualTo("version-1");
         assertThat(submission.publishFeePoints()).isEqualByComparingTo("12.5000");
         assertThat(policy.clonePriceMax()).isEqualByComparingTo("1000");
-        assertThat(type.code()).isEqualTo("momentum");
         assertThat(TemplateSubmission.class.isRecord()).isTrue();
         assertThat(TemplatePolicy.class.isRecord()).isTrue();
-        assertThat(TemplateType.class.isRecord()).isTrue();
     }
 
     @Test

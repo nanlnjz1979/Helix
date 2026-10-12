@@ -12,9 +12,6 @@ public interface TemplateSubmissionRepository {
     /** 取当前生效政策（与 {@link TemplateAdminConfigurationRepository#currentPolicy()} 同源）。 */
     TemplatePolicy currentPolicy();
 
-    /** 判断给定类型 ID 是否为启用中的类型。 */
-    boolean activeTypeExists(String typeId);
-
     /** 创建模板及其 1 号草稿版本。 */
     TemplateSubmissionResponse createDraft(String ownerId, TemplateSubmissionRequest request,
                                             TemplatePolicy policy);

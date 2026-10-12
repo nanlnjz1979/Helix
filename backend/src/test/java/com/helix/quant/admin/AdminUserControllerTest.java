@@ -11,6 +11,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -49,6 +50,9 @@ class AdminUserControllerTest {
                         .principal(authentication("usr_admin")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].email").value("alice@example.com"))
+                .andExpect(jsonPath("$.items[0].roleName").value("管理员"))
+                .andExpect(jsonPath("$.items[0].pointsAvailable").value(120))
+                .andExpect(jsonPath("$.items[0].pointsHeld").value(5))
                 .andExpect(jsonPath("$.page.nextCursor").value("next"));
 
         verify(permissions).requirePermission("usr_admin", "ADMIN_USER_READ");
@@ -119,7 +123,7 @@ class AdminUserControllerTest {
 
     private static AdminUserSummary summary() {
         OffsetDateTime created = OffsetDateTime.parse("2026-08-15T00:00:00Z");
-        return new AdminUserSummary("usr_2", "alice@example.com", "active", "ADMIN", true,
-                1, created, created);
+        return new AdminUserSummary("usr_2", "alice@example.com", "active", "ADMIN", "管理员", true,
+                1, 3, created, created, new BigDecimal("120"), new BigDecimal("5"));
     }
 }

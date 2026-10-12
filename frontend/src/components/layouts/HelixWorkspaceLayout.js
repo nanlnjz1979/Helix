@@ -27,7 +27,7 @@ import {
 } from '@ant-design/icons';
 import './helixWorkspace.css';
 import './workspaceTheme.css';
-import { typedEntitlementClient, typedNotificationClient } from '../../services/typedHelixApi';
+import { typedAuthClient, typedEntitlementClient, typedNotificationClient } from '../../services/typedHelixApi';
 import useThemePreference from '../../theme/useThemePreference';
 import { formatNotificationTime, presentNotification } from './notificationPresentation';
 
@@ -147,6 +147,11 @@ export default function HelixWorkspaceLayout({ children }) {
   const [notifications, setNotifications] = useState(false);
   const [notificationState, setNotificationState] = useState({ loading: true, error: false, actionError: false, items: [] });
   const [accountSummary, setAccountSummary] = useState(null);
+  // 顶栏右上角的展示身份来自 /api/v1/me；取不到时退化为占位符，不阻塞外壳渲染。
+  // 注意与下面的 currentUser（localStorage 缓存的登录态，用于管理后台入口判断）区分：
+  // 那份缓存里没有姓名/类别，且登录接口并不回写它。
+  const [profile, setProfile] = useState(null);
+  const [profileSettled, setProfileSettled] = useState(false);
   const { theme: themePreference } = useThemePreference();
   const dark = themePreference === 'dark';
   const currentUser = readCurrentUser();
@@ -199,13 +204,23 @@ export default function HelixWorkspaceLayout({ children }) {
   }, [location.pathname]);
   useEffect(() => {
     let active = true;
-    Promise.all([typedEntitlementClient.getMine(), typedEntitlementClient.getPointsAccount()])
-      .then(([entitlements, points]) => {
-        if (active) setAccountSummary({ entitlements, points });
+    typedEntitlementClient.getMine()
+      .then((entitlements) => {
+        if (active) setAccountSummary({ entitlements });
       })
       .catch(() => {
         if (active) setAccountSummary({ unavailable: true });
       });
+    return () => { active = false; };
+  }, []);
+  // 单独取用户身份，不与权益放在同一个 Promise.all 里：
+  // 身份失败不该把权益一起打成「不可用」
+  useEffect(() => {
+    let active = true;
+    typedAuthClient.me()
+      .then((user) => { if (active) setProfile(user); })
+      .catch(() => { if (active) setProfile(null); })
+      .finally(() => { if (active) setProfileSettled(true); });
     return () => { active = false; };
   }, []);
   const loadNotifications = useCallback(() => {
@@ -248,6 +263,14 @@ export default function HelixWorkspaceLayout({ children }) {
     }
   };
   const unreadCount = notificationState.items.filter((item) => !item.read).length;
+  // 优先展示姓名，其次用户名，最后退回邮箱；类别名直接取权益里的人员类别名称
+  const userDisplayName = profile
+    ? (profile.fullName || profile.username || profile.email || '')
+    : '';
+  const userInitial = userDisplayName.trim().charAt(0).toUpperCase() || '·';
+  // 取不到身份时明确说「没拿到」而不是一直显示「加载中」
+  const userLabel = userDisplayName || (profileSettled ? '未获取到账号' : '加载中…');
+  const userCategoryName = accountSummary?.entitlements?.category?.name || '';
   const themeToken = dark
     ? { colorPrimary: '#E8EDF2', fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif' }
     : {
@@ -310,9 +333,8 @@ export default function HelixWorkspaceLayout({ children }) {
           </div>
         </nav>
         {currentUser?.role === 'admin' && <button className="workspace-admin-entry" onClick={() => go('admin')} title="管理后台"><span className="nav-icon">⚙</span>{!collapsed && '管理后台'}</button>}
-        {!collapsed && <button className="credit-summary" onClick={() => go('credits')}><span><small>{accountSummary?.entitlements?.category?.name || (accountSummary?.unavailable ? '权益暂不可用' : '权益加载中')}</small><b>积分 →</b></span><strong>{accountSummary?.points?.availableBalance ?? '--'} <i>可用</i></strong><strong>{accountSummary?.points?.heldBalance ?? '--'} <i>冻结</i></strong></button>}
         {mobileNavOpen && <button type="button" className="mobile-nav-logout" onClick={logout}>退出登录</button>}
-        {!mobileNavOpen && <button type="button" className="collapse-toggle" onClick={() => setCollapsed((value) => !value)}>{collapsed ? '→' : '← 收起'}</button>}
+        {!mobileNavOpen && <button type="button" className="collapse-toggle" onClick={() => setCollapsed((value) => !value)}><span className="nav-icon">{collapsed ? '→' : '←'}</span>{!collapsed && '收起'}</button>}
       </aside>
       <div className="helix-workspace-main">
         <header className="workspace-topbar">
@@ -321,7 +343,7 @@ export default function HelixWorkspaceLayout({ children }) {
           <button className="workspace-search" onClick={() => window.alert('搜索功能将在后续切片接入')}>⌕ <span>搜索页面与操作…</span><kbd>⌘K</kbd></button>
           <button className="notification-button" aria-label={unreadCount ? `通知，未读 ${unreadCount}` : '通知'} aria-expanded={notifications} onClick={() => setNotifications((value) => !value)}>♢{unreadCount > 0 && <em aria-label={`${unreadCount} 条未读通知`}>{unreadCount}</em>}</button>
           <button type="button" className="help-button" aria-label="帮助" onClick={() => go('faq')}>?</button>
-          <button className="user-button" onClick={() => go('profile')}><span>研</span><small>研究员A<br /><i>标准版</i></small>⌄</button>
+          <button className="user-button" onClick={() => go('profile')}><span>{userInitial}</span><small>{userLabel}{userCategoryName ? <><br /><i>{userCategoryName}</i></> : null}</small>⌄</button>
           <button className="logout-button" onClick={logout}>退出登录</button>
           {notifications && (
             <div className="notification-popover" role="dialog" aria-label="通知中心">

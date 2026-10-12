@@ -11,6 +11,9 @@ const toFormValues = (policy) => policy && ({
   maxTagLength: policy.maxTagLength
 });
 
+/** 政策状态码到中文；未收录的取值原样显示，避免新增状态被吞掉。 */
+const POLICY_STATUS_LABELS = { draft: '草稿', published: '已发布' };
+
 export default function AdminTemplatePolicy() {
   const [form] = Form.useForm();
   const [policy, setPolicy] = useState(null);
@@ -46,7 +49,7 @@ export default function AdminTemplatePolicy() {
   return <div>
     <Typography.Title level={2}>模板积分政策</Typography.Title>
     {error && <Alert type="error" showIcon message="政策加载失败" description={error.message || '请稍后重试'} action={<Button onClick={load}>重试</Button>} />}
-    <Card title={policy ? `当前版本 v${policy.versionNo}（${policy.status}）` : '模板政策'}>
+    <Card title={policy ? `当前版本 v${policy.versionNo}（${POLICY_STATUS_LABELS[policy.status] || policy.status}）` : '模板政策'}>
       {loading ? <Spin /> : <Form form={form} layout="vertical">
         <Space wrap>
           <Form.Item label="发布费（积分）" name="publishFeePoints" rules={[{ required: true }]}><InputNumber min={0} precision={2} /></Form.Item>

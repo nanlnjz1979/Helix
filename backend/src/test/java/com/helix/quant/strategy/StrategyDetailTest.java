@@ -26,7 +26,7 @@ class StrategyDetailTest {
         when(service.get(eq("usr_1"), eq("st_1"))).thenReturn(new StrategyDetail(
                 "st_1", "均线策略", "趋势策略", "技术指标", "sv_2", 2,
                 "print(2)", Map.of("window", 30), "sha256:def", "draft",
-                OffsetDateTime.parse("2026-08-13T11:00:00Z")));
+                OffsetDateTime.parse("2026-08-13T11:00:00Z"), List.of()));
         mockMvc = MockMvcBuilders.standaloneSetup(new StrategyController(service))
                 .setControllerAdvice(new StrategyExceptionHandler()).build();
     }

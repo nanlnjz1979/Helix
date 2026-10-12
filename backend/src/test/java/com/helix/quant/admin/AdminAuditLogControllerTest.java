@@ -35,11 +35,11 @@ class AdminAuditLogControllerTest {
 
     @Test
     void returnsAuditEntriesForAuthorizedAdmin() throws Exception {
-        when(service.get(null, "", "" )).thenReturn(new AdminAuditLogPage(
+        when(service.get(null, null, "", "", null, null)).thenReturn(new AdminAuditLogPage(
                 OffsetDateTime.parse("2026-08-14T07:00:00Z"),
                 1,
                 List.of(new AdminAuditLogPage.Item(
-                        "audit_1", OffsetDateTime.parse("2026-08-14T06:59:00Z"), "usr_admin",
+                        "audit_1", OffsetDateTime.parse("2026-08-14T06:59:00Z"), "usr_admin", "管理员",
                         "POINTS_ADJUST", "points_account", "acct_1", "补发样例积分", "SUCCESS", "trace_1",
                         "{}", "{\"amount\":10}"))));
 
@@ -53,7 +53,7 @@ class AdminAuditLogControllerTest {
 
     @Test
     void passesFiltersAndLimitToService() throws Exception {
-        when(service.get(25, "LOGIN", "session"))
+        when(service.get(25, null, "LOGIN", "session", null, null))
                 .thenReturn(new AdminAuditLogPage(OffsetDateTime.parse("2026-08-14T07:00:00Z"), 0, List.of()));
 
         mockMvc.perform(get("/api/v1/admin/audit-logs")

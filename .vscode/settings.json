@@ -1,0 +1,12 @@
+{
+  "java.configuration.updateBuildConfiguration": "automatic",
+  "java.debug.settings.console": "integratedTerminal",
+  "java.jdt.ls.java.home": "/Users/nan/Library/Java/JavaVirtualMachines/temurin-21/Contents/Home",
+  "java.configuration.runtimes": [
+    {
+      "name": "JavaSE-21",
+      "path": "/Users/nan/Library/Java/JavaVirtualMachines/temurin-21/Contents/Home",
+      "default": true
+    }
+  ]
+}

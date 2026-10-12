@@ -369,6 +369,12 @@ export default function BacktestResultSummary() {
     chart.group = resultChartGroup;
     echarts.connect(resultChartGroup);
   }, [resultChartGroup]);
+  // 收益 K 线图实例：方向键移动十字星、选中日高亮都要靠它派发 action。
+  const returnChartRef = useRef<EChartsType | null>(null);
+  const handleReturnChartReady = useCallback((chart: EChartsType) => {
+    returnChartRef.current = chart;
+    connectResultCharts(chart);
+  }, [connectResultCharts]);
 
   useEffect(() => () => echarts.disconnect(resultChartGroup), [resultChartGroup]);
 
@@ -578,6 +584,10 @@ export default function BacktestResultSummary() {
       if (activeRunIdRef.current === requestRunId) setPositionLoading(false);
     }
   }, [positionDate, runId]);
+  // 图表事件处理器要稳定：echarts-for-react 一旦发现 onEvents 变了就会 dispose 重建图表，
+  // 重建会把 dataZoom 缩放重置。用 ref 取最新的 loadPositions，处理器就不随它变。
+  const loadPositionsRef = useRef(loadPositions);
+  loadPositionsRef.current = loadPositions;
 
   useEffect(() => {
     if (detailTab === 'trades' && result?.status === 'succeeded') loadTrades();
@@ -619,20 +629,18 @@ export default function BacktestResultSummary() {
         name: '累计收益率',
         type: 'candlestick',
         cursor: 'pointer',
+        // 选中日的深色描边走 emphasis，由 dispatchAction 触发——不再把 tradeDate 编进 option，
+        // 否则每次点选都会重建 option、setOption 把 dataZoom 的缩放重置回全区间。
+        emphasis: { itemStyle: { borderColor: '#1A2332', borderColor0: '#1A2332', borderWidth: 2 } },
         data: chartDates.map((date) => {
           const candle = candleByDate.get(date);
           if (!candle) return '-';
-          const value = [candle.open, candle.close, candle.low, candle.high];
-          if (candle.date !== tradeDate) return value;
-          return {
-            value,
-            itemStyle: { borderColor: '#1A2332', borderColor0: '#1A2332', borderWidth: 2 }
-          };
+          return [candle.open, candle.close, candle.low, candle.high];
         }),
         itemStyle: { color: '#cf1322', color0: '#389e0d', borderColor: '#cf1322', borderColor0: '#389e0d' }
       }]
     };
-  }, [chartDates, returnCandles, tradeDate]);
+  }, [chartDates, returnCandles]);
   const chartOption = useMemo(() => {
     const equityByDate = new Map(equityCurve.map((point) => [point.date, point.normalizedValue] as const));
     const benchmarkByDate = new Map(benchmarkCurve.map((point) => [point.date, point.normalizedValue] as const));
@@ -659,6 +667,59 @@ export default function BacktestResultSummary() {
       ]
     };
   }, [benchmarkCurve, chartDates, equityCurve]);
+
+  // 选中日高亮：用 action 而不是重建 option 数据，缩放就不会被重置。
+  useEffect(() => {
+    const chart = returnChartRef.current;
+    if (!chart) return;
+    chart.dispatchAction({ type: 'downplay', seriesIndex: 0 });
+    const index = chartDates.indexOf(tradeDate);
+    if (index >= 0) chart.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: index });
+  }, [tradeDate, chartDates]);
+
+  // 左右方向键移动十字星（选中的那根 K 线），一次一根。
+  // 十字星挪到当前可见区间之外时，把时间轴跟着挪一根，保证它始终在画面里。
+  const moveReturnCursor = useCallback((direction: -1 | 1) => {
+    const chart = returnChartRef.current;
+    if (!chart || chartDates.length === 0) return;
+    const total = chartDates.length;
+    const current = chartDates.indexOf(tradeDate);
+    const base = current >= 0 ? current : (direction > 0 ? -1 : total);
+    const nextIndex = Math.max(0, Math.min(base + direction, total - 1));
+
+    const zoomOption = chart.getOption() as { dataZoom?: Array<{ start?: number; end?: number }> };
+    const zoom = Array.isArray(zoomOption?.dataZoom) ? zoomOption.dataZoom[0] : undefined;
+    const startPct = Number(zoom?.start ?? 0);
+    const endPct = Number(zoom?.end ?? 100);
+    const spanPct = Math.max(endPct - startPct, 100 / total);
+    const stepPct = 100 / total;
+    const startIdx = Math.round((startPct / 100) * (total - 1));
+    const endIdx = Math.round((endPct / 100) * (total - 1));
+    if (nextIndex < startIdx) {
+      const nextStart = Math.max(0, startPct - stepPct);
+      chart.dispatchAction({ type: 'dataZoom', start: nextStart, end: nextStart + spanPct });
+    } else if (nextIndex > endIdx) {
+      const nextStart = Math.min(100 - spanPct, startPct + stepPct);
+      chart.dispatchAction({ type: 'dataZoom', start: nextStart, end: nextStart + spanPct });
+    }
+
+    chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: nextIndex });
+    const date = chartDates[nextIndex];
+    setTradeDate(date);
+    setPositionDate(date);
+    void loadPositionsRef.current(date);
+  }, [chartDates, tradeDate]);
+
+  // 稳定的 onEvents：处理器身份不变，图表才不会因点选被重建（重建会把缩放重置）。
+  const handleCandleClick = useCallback((params: { name?: unknown; value?: unknown }) => {
+    const date = candleClickDate(params);
+    if (!date) return;
+    setTradeDate(date);
+    setPositionDate(date);
+    void loadPositionsRef.current(date);
+  }, []);
+
+  const returnChartEvents = useMemo(() => ({ click: handleCandleClick }), [handleCandleClick]);
 
   if (loading) return <Card loading title="回测结果" />;
   if (error) return <Card title="回测结果"><Alert type="error" showIcon message="结果加载失败" description={error} action={<Button icon={<ReloadOutlined />} onClick={loadResult}>重试</Button>} /></Card>;
@@ -915,21 +976,24 @@ export default function BacktestResultSummary() {
           <div className={`result-chart-stack${returnCandles.length > 0 && (equityCurve.length > 0 || benchmarkCurve.length > 0) ? ' result-chart-stack--paired' : ''}`} data-testid="result-chart-stack">
             {returnCandles.length > 0 && (
               <section className="result-stage" aria-label="累计收益走势">
-                <div data-testid="return-candle-chart" data-chart-group={resultChartGroup}>
+                <div
+                  data-testid="return-candle-chart"
+                  data-chart-group={resultChartGroup}
+                  role="application"
+                  aria-label="累计收益K线，左右方向键移动十字星选择日期"
+                  tabIndex={0}
+                  onMouseEnter={(event) => event.currentTarget.focus()}
+                  onKeyDown={(event) => {
+                    if (event.key === 'ArrowLeft') { event.preventDefault(); moveReturnCursor(-1); }
+                    else if (event.key === 'ArrowRight') { event.preventDefault(); moveReturnCursor(1); }
+                  }}
+                >
                   <ResponsiveECharts
                     option={returnCandleOption}
                     syncGroup={resultChartGroup}
-                    onChartReady={connectResultCharts}
+                    onChartReady={handleReturnChartReady}
                     style={{ height: '100%', minHeight: 320 }}
-                    onEvents={{
-                      click: (params: { name?: unknown; value?: unknown }) => {
-                        const date = candleClickDate(params);
-                        if (!date) return;
-                        setTradeDate(date);
-                        setPositionDate(date);
-                        void loadPositions(date);
-                      }
-                    }}
+                    onEvents={returnChartEvents}
                   />
                 </div>
               </section>

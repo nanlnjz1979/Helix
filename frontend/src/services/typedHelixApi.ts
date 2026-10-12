@@ -195,6 +195,22 @@ export const typedAuthClient = {
       'Current user request'
     );
   },
+  updateProfile(
+    request: components['schemas']['UpdateProfileRequest']
+  ): Promise<components['schemas']['CurrentUser']> {
+    return readTypedResponse(
+      helixApi.PATCH('/api/v1/me', { body: request }),
+      'Current user profile update request'
+    );
+  },
+  changeOwnPassword(
+    request: components['schemas']['ChangePasswordRequest']
+  ): Promise<void> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/me/password', { body: request }),
+      'Password change request'
+    );
+  },
   revokeSession(sessionId: string): Promise<void> {
     return readTypedResponse(
       helixApi.DELETE('/api/v1/sessions/{sessionId}', { params: { path: { sessionId } } }),
@@ -535,6 +551,24 @@ export const typedSimulatorClient = {
   listAccounts(): Promise<components['schemas']['SimulatorAccountList']> {
     return readTypedResponse(helixApi.GET('/api/v1/simulator/accounts'), 'Simulator account list request');
   },
+  getCapitalAccount(): Promise<components['schemas']['SimulatorCapitalSummary']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/capital-account'),
+      'Simulator capital account request'
+    );
+  },
+  getCapitalLedger(limit = 50): Promise<components['schemas']['SimulatorCapitalLedgerList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/capital-account/ledger', { params: { query: { limit } } }),
+      'Simulator capital ledger request'
+    );
+  },
+  getCapitalEquityCurve(days = 90): Promise<components['schemas']['SimulatorCapitalEquityCurve']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/capital-account/equity-curve', { params: { query: { days } } }),
+      'Simulator capital equity curve request'
+    );
+  },
   createSession(
     request: components['schemas']['CreateSimulatorSessionRequest']
   ): Promise<components['schemas']['SimulatorSession']> {
@@ -567,6 +601,12 @@ export const typedSimulatorClient = {
         params: { path: { sessionId }, query: { liquidate } }
       }),
       'Stop simulator session request'
+    );
+  },
+  deleteSession(sessionId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/simulator/sessions/{sessionId}', { params: { path: { sessionId } } }),
+      'Delete simulator session request'
     );
   },
   createAdvance(
@@ -778,6 +818,26 @@ export const typedStrategyClient = {
       }),
       'Strategy compile request'
     );
+  },
+  // 草稿编译：不带 strategyId、不落库——新建策略时保存前就能编译检查。
+  compileDraft(
+    request: components['schemas']['StrategyCompileRequest'],
+    signal?: AbortSignal
+  ): Promise<components['schemas']['StrategyCompileResult']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/strategies/compile', { body: request, signal }),
+      'Strategy draft compile request'
+    );
+  }
+};
+
+// 面向登录用户的策略分类只读接口（只出 public）。用户不能改分类，打标由管理员在后台完成。
+export const typedStrategyCategoryClient = {
+  list(): Promise<components['schemas']['StrategyCategoryList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/strategy-categories'),
+      'Strategy category list request'
+    );
   }
 };
 
@@ -847,7 +907,7 @@ export const typedFactorResearchClient = {
 
 export const typedTemplateClient = {
   list(
-    query: { q?: string; riskLevel?: string; cursor?: string; pageSize?: number } = {}
+    query: { q?: string; riskLevel?: string; status?: 'published' | 'offline'; cursor?: string; pageSize?: number } = {}
   ): Promise<components['schemas']['PageTemplate']> {
     return readTypedResponse(
       helixApi.GET('/api/v1/templates', { params: { query } }),
@@ -885,9 +945,6 @@ export const typedTemplateClient = {
 };
 
 export const typedMyTemplateClient = {
-  listTypes(): Promise<components['schemas']['TemplateType'][]> {
-    return readTypedResponse(helixApi.GET('/api/v1/template-types'), 'Template type list request');
-  },
   list(): Promise<components['schemas']['TemplateSubmissionResponse'][]> {
     return readTypedResponse(helixApi.GET('/api/v1/my/templates'), 'My template list request');
   },
@@ -907,8 +964,21 @@ export const typedMyTemplateClient = {
 };
 
 export const typedAdminClient = {
-  listDatasets(): Promise<components['schemas']['AdminDatasetPage']> {
-    return readTypedResponse(helixApi.GET('/api/v1/admin/datasets'), 'Admin dataset list request');
+  listDatasets(
+    query: {
+      q?: string;
+      datasetId?: string;
+      lifecycleStatus?: 'registered' | 'ready' | 'blocked' | 'withdrawn';
+      qualityStatus?: 'ready' | 'warning' | 'blocked';
+      storageMode?: 'immutable_table' | 'current_view';
+      page?: number;
+      pageSize?: number;
+    } = {}
+  ): Promise<components['schemas']['AdminDatasetPage']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/datasets', { params: { query } }),
+      'Admin dataset list request'
+    );
   },
   registerDataset(request: components['schemas']['DatasetAdminRequest']): Promise<components['schemas']['AdminDataset']> {
     return readTypedResponse(helixApi.POST('/api/v1/admin/datasets', { body: request }), 'Admin dataset registration request');
@@ -928,8 +998,18 @@ export const typedAdminClient = {
       params: { path: { datasetId, version } }, body: { reason }
     }), 'Admin dataset withdraw request');
   },
-  listTemplateReviews(): Promise<components['schemas']['TemplateReviewRecord'][]> {
-    return readTypedResponse(helixApi.GET('/api/v1/admin/templates/reviews'), 'Admin template review list request');
+  listTemplateReviews(
+    status: 'reviewing' | 'published' | 'rejected' | 'offline' = 'reviewing'
+  ): Promise<components['schemas']['TemplateReviewSummary'][]> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/templates/reviews', { params: { query: { status } } }),
+      'Admin template review list request'
+    );
+  },
+  getTemplateReview(templateId: string, versionId: string): Promise<components['schemas']['TemplateReviewRecord']> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/templates/{templateId}/versions/{versionId}/review', {
+      params: { path: { templateId, versionId } }
+    }), 'Admin template review detail request');
   },
   approveTemplate(templateId: string, versionId: string): Promise<components['schemas']['TemplateReviewRecord']> {
     return readTypedResponse(helixApi.POST('/api/v1/admin/templates/{templateId}/versions/{versionId}/approve', {
@@ -941,6 +1021,11 @@ export const typedAdminClient = {
       params: { path: { templateId, versionId } }, body: { reason }
     }), 'Admin template reject request');
   },
+  offlineTemplate(templateId: string, versionId: string, reason?: string): Promise<components['schemas']['TemplateReviewRecord']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/templates/{templateId}/versions/{versionId}/offline', {
+      params: { path: { templateId, versionId } }, body: reason ? { reason } : {}
+    }), 'Admin template offline request');
+  },
   getTemplatePolicy(): Promise<components['schemas']['TemplatePolicy']> {
     return readTypedResponse(helixApi.GET('/api/v1/admin/template-policy'), 'Admin template policy request');
   },
@@ -951,22 +1036,6 @@ export const typedAdminClient = {
     return readTypedResponse(helixApi.POST('/api/v1/admin/template-policy/versions/{versionNo}/publish', {
       params: { path: { versionNo } }
     }), 'Publish template policy request');
-  },
-  listTemplateTypes(): Promise<components['schemas']['TemplateType'][]> {
-    return readTypedResponse(helixApi.GET('/api/v1/admin/template-types'), 'Admin template type list request');
-  },
-  createTemplateType(request: components['schemas']['TemplateTypeRequest']): Promise<components['schemas']['TemplateType']> {
-    return readTypedResponse(helixApi.POST('/api/v1/admin/template-types', { body: request }), 'Create template type request');
-  },
-  updateTemplateType(typeId: string, request: components['schemas']['TemplateTypeRequest']): Promise<components['schemas']['TemplateType']> {
-    return readTypedResponse(helixApi.PATCH('/api/v1/admin/template-types/{typeId}', {
-      params: { path: { typeId } }, body: request
-    }), 'Update template type request');
-  },
-  disableTemplateType(typeId: string): Promise<components['schemas']['TemplateType']> {
-    return readTypedResponse(helixApi.POST('/api/v1/admin/template-types/{typeId}/disable', {
-      params: { path: { typeId } }
-    }), 'Disable template type request');
   },
   listUsers(
     query: {
@@ -1061,6 +1130,43 @@ export const typedAdminClient = {
       'Admin backup overview request'
     );
   },
+  runBackup(): Promise<components['schemas']['AdminBackupOperationResult']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/backups/run'), 'Admin backup run request');
+  },
+  runBackupStorageCheck(): Promise<components['schemas']['AdminBackupOperationResult']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/backups/storage-check'), 'Admin backup storage check request');
+  },
+  runBackupRecoveryDrill(): Promise<components['schemas']['AdminBackupOperationResult']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/backups/recovery-drill'), 'Admin backup recovery drill request');
+  },
+  getBackupPolicy(): Promise<components['schemas']['AdminPolicySnapshot']> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/backups/policy'), 'Admin backup policy request');
+  },
+  saveBackupPolicy(request: components['schemas']['AdminBackupPolicyRequest']): Promise<components['schemas']['AdminPolicyVersion']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/backups/policy/versions', { body: request }),
+      'Admin backup policy save request'
+    );
+  },
+  applyBackupPolicyVersion(versionId: string, reason?: string): Promise<components['schemas']['AdminPolicyVersion']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/backups/policy/versions/{versionId}/apply', {
+      params: { path: { versionId } }, body: reason ? { reason } : undefined
+    }), 'Admin backup policy version apply request');
+  },
+  getLifecyclePolicy(): Promise<components['schemas']['AdminPolicySnapshot']> {
+    return readTypedResponse(helixApi.GET('/api/v1/admin/lifecycle/policy'), 'Admin lifecycle policy request');
+  },
+  saveLifecyclePolicy(request: components['schemas']['AdminLifecyclePolicyRequest']): Promise<components['schemas']['AdminPolicyVersion']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/lifecycle/policy/versions', { body: request }),
+      'Admin lifecycle policy save request'
+    );
+  },
+  applyLifecyclePolicyVersion(versionId: string, reason?: string): Promise<components['schemas']['AdminPolicyVersion']> {
+    return readTypedResponse(helixApi.POST('/api/v1/admin/lifecycle/policy/versions/{versionId}/apply', {
+      params: { path: { versionId } }, body: reason ? { reason } : undefined
+    }), 'Admin lifecycle policy version apply request');
+  },
   getLifecycleOverview(): Promise<components['schemas']['AdminLifecycleOverview']> {
     return readTypedResponse(
       helixApi.GET('/api/v1/admin/lifecycle/overview'),
@@ -1068,11 +1174,122 @@ export const typedAdminClient = {
     );
   },
   getAuditLogs(
-    query: { action?: string; resourceType?: string; cursor?: string; pageSize?: number } = {}
+    query: { limit?: number; offset?: number; action?: string; resourceType?: string; from?: string; to?: string } = {}
   ): Promise<components['schemas']['AdminAuditLogPage']> {
     return readTypedResponse(
       helixApi.GET('/api/v1/admin/audit-logs', { params: { query } }),
       'Admin audit logs request'
+    );
+  },
+  getSystemMetrics(): Promise<components['schemas']['AdminSystemMetrics']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/system/metrics'),
+      'Admin system metrics request'
+    );
+  },
+  getAdminAnalytics(days: number = 30): Promise<components['schemas']['AdminAnalytics']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/analytics', { params: { query: { days } } }),
+      'Admin analytics request'
+    );
+  },
+  listAdminStrategies(
+    query: {
+      q?: string;
+      status?: 'draft' | 'active' | 'archived';
+      categoryId?: string;
+      includeDescendants?: boolean;
+      page?: number;
+      pageSize?: number;
+    } = {}
+  ): Promise<components['schemas']['AdminStrategyPage']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategies', { params: { query } }),
+      'Admin strategy list request'
+    );
+  },
+  getAdminStrategy(strategyId: string): Promise<components['schemas']['AdminStrategyDetail']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategies/{strategyId}', { params: { path: { strategyId } } }),
+      'Admin strategy detail request'
+    );
+  },
+  listStrategyCategories(): Promise<components['schemas']['StrategyCategoryList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategy-categories'),
+      'Strategy category list request'
+    );
+  },
+  getStrategyCategoryStatistics(): Promise<components['schemas']['StrategyCategoryStatistics']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategy-categories/statistics'),
+      'Strategy category statistics request'
+    );
+  },
+  getStrategyCategory(categoryId: string): Promise<components['schemas']['StrategyCategory']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategy-categories/{categoryId}', { params: { path: { categoryId } } }),
+      'Strategy category detail request'
+    );
+  },
+  createStrategyCategory(
+    request: components['schemas']['StrategyCategoryUpsertRequest']
+  ): Promise<components['schemas']['StrategyCategory']> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/strategy-categories', { body: request }),
+      'Strategy category create request'
+    );
+  },
+  updateStrategyCategory(
+    categoryId: string,
+    request: components['schemas']['StrategyCategoryUpsertRequest']
+  ): Promise<components['schemas']['StrategyCategory']> {
+    return readTypedResponse(
+      helixApi.PUT('/api/v1/admin/strategy-categories/{categoryId}', {
+        params: { path: { categoryId } },
+        body: request
+      }),
+      'Strategy category update request'
+    );
+  },
+  deleteStrategyCategory(categoryId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/admin/strategy-categories/{categoryId}', { params: { path: { categoryId } } }),
+      'Strategy category delete request'
+    );
+  },
+  listCategoryStrategies(categoryId: string): Promise<components['schemas']['StrategyOption'][]> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategy-categories/{categoryId}/strategies', {
+        params: { path: { categoryId } }
+      }),
+      'Category strategy list request'
+    );
+  },
+  assignCategoryStrategies(
+    categoryId: string,
+    strategyIds: string[]
+  ): Promise<components['schemas']['StrategyOption'][]> {
+    return readTypedResponse(
+      helixApi.POST('/api/v1/admin/strategy-categories/{categoryId}/strategies', {
+        params: { path: { categoryId } },
+        body: { strategyIds }
+      }),
+      'Category strategy assign request'
+    );
+  },
+  unassignCategoryStrategy(categoryId: string, strategyId: string): Promise<void> {
+    return readTypedResponse(
+      helixApi.DELETE('/api/v1/admin/strategy-categories/{categoryId}/strategies/{strategyId}', {
+        params: { path: { categoryId, strategyId } }
+      }),
+      'Category strategy unassign request'
+    );
+  },
+  searchStrategies(query: string = '', limit: number = 20): Promise<components['schemas']['StrategyOption'][]> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/strategy-options', { params: { query: { query, limit } } }),
+      'Admin strategy search request'
     );
   },
   publishCategoryPolicy(
@@ -1098,6 +1315,12 @@ export const typedAdminClient = {
         body: request
       }),
       'Admin points adjustment request'
+    );
+  },
+  listPointsAdjustments(limit = 20): Promise<components['schemas']['PointsAdminAdjustmentBatchList']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/admin/points/adjustments', { params: { query: { limit } } }),
+      'Admin points adjustment history request'
     );
   },
   getPointsPricing(): Promise<components['schemas']['AdminPointsPricingSummary'][]> {

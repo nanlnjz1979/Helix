@@ -16,7 +16,10 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -64,6 +67,50 @@ class JdbcSimulatorSessionRepositoryTest {
 
         assertMetadata(listed);
         assertMetadata(loaded);
+    }
+
+    @Test
+    void deletesSessionChildrenBeforeTheSessionRowAndKeepsTheLedger() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(1);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        boolean deleted = new JdbcSimulatorSessionRepository(jdbc, new ObjectMapper())
+                .deleteByIdForOwner("sims_1", "owner-1");
+
+        assertThat(deleted).isTrue();
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc, times(7)).update(sql.capture(), any(Object[].class));
+        var statements = sql.getAllValues();
+        assertThat(statements.get(0)).contains("simulator_catch_up_jobs");
+        assertThat(statements.get(6)).contains("DELETE FROM simulator_sessions", "owner_id");
+        // 划拨/结算流水必须保留，供资金对账
+        assertThat(statements).noneMatch(statement -> statement.contains("simulator_capital_ledger"));
+    }
+
+    @Test
+    void skipsDeletionWhenTheSessionBelongsToAnotherUser() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(0);
+
+        boolean deleted = new JdbcSimulatorSessionRepository(jdbc, new ObjectMapper())
+                .deleteByIdForOwner("sims_1", "owner-2");
+
+        assertThat(deleted).isFalse();
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void detectsInFlightAdvancesAndCatchUpJobs() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(), any())).thenReturn(true);
+
+        boolean inFlight = new JdbcSimulatorSessionRepository(jdbc, new ObjectMapper()).hasInFlightWork("sims_1");
+
+        assertThat(inFlight).isTrue();
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), any(), any());
+        assertThat(sql.getValue()).contains("simulator_day_advances", "simulator_catch_up_jobs", "QUEUED", "RUNNING");
     }
 
     private static void assertMetadata(SimulatorSessionRecord session) {

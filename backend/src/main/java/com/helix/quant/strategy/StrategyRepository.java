@@ -28,4 +28,12 @@ public interface StrategyRepository {
 
     /** 软删除策略（置 {@code deleted_at}），保留历史数据与版本。 */
     void softDelete(String ownerId, String strategyId);
+
+    /**
+     * 覆盖策略的分类归属：先清空再按给定 ID 重建（空列表即清空）。
+     *
+     * <p>只写 {@code strategy_category_assignments}。调用方必须已确认该策略归属 {@code actorId}；
+     * 只会关联到可见（public）分类，分类不存在或不可用时抛 {@link StrategyValidationException}。</p>
+     */
+    void replaceCategories(String strategyId, java.util.List<String> categoryIds, String actorId);
 }

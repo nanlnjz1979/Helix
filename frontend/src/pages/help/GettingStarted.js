@@ -1,11 +1,48 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import strategyShot from '../../assets/help/help-1-strategy.png';
+import backtestShot from '../../assets/help/help-2-backtest.png';
+import runsShot from '../../assets/help/help-3-runs.png';
 
 // 内容依据：
 //   策略/回测字段、提交行为 -> docs/current/Helix量化管理需求文档.md §6.1、§6.3
 //   状态机                 -> docs/current/术语与错误码字典.md §2
 //   积分报价/冻结/结算      -> 同需求文档 §6.7.4
 // 只写有依据的内容，不承诺数据时效、不描述未实现的功能。
+const CHECKLIST = [
+  '我有一个策略，里面写了 Python 代码和参数定义。',
+  '我看过积分余额，够这次回测的预估用量。',
+  '我确认所选数据集覆盖了要回测的区间。',
+  '我知道回测用的是发起那一刻的版本快照，之后再改策略不影响它。'
+];
+
+// 自查清单：纯本地勾选状态，不落盘——它是一次性的「提交前过一遍」，不需要记住。
+function Checklist() {
+  const [done, setDone] = useState(() => CHECKLIST.map(() => false));
+  const remaining = done.filter((value) => !value).length;
+  const toggle = (index) => setDone((current) => current.map((value, i) => (i === index ? !value : value)));
+
+  return (
+    <section className="help-checklist" aria-label="回测前自查清单">
+      <h2>提交前自查</h2>
+      <p>点一下勾掉。四项都确认了再提交，能少踩大部分坑。</p>
+      <ul>
+        {CHECKLIST.map((text, index) => (
+          <li key={text}>
+            <label>
+              <input type="checkbox" checked={done[index]} onChange={() => toggle(index)} />
+              <span>{text}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className="help-checklist-count" aria-live="polite">
+        {remaining === 0 ? '都确认了，可以提交。' : `还有 ${remaining} 项没确认。`}
+      </p>
+    </section>
+  );
+}
+
 export default function GettingStarted() {
   return (
     <article>
@@ -19,7 +56,7 @@ export default function GettingStarted() {
         <li>
           <strong>准备一个策略</strong>
           <p>
-            进入 <Link to="/my-strategies">策略</Link> 新建策略。策略包含名称、描述、类型、
+            进入 <Link to="/my-strategies">策略</Link> 新建策略。策略包含名称、描述、分类、
             <b>Python 代码</b>和参数定义。每次保存都会生成一个不可变的策略版本和代码哈希，
             回测用的是发起那一刻的版本快照，之后改策略不影响已经跑过的回测。
           </p>
@@ -42,6 +79,22 @@ export default function GettingStarted() {
         </li>
       </ol>
 
+      {/* 三张界面截图对应上面三步。刻意选表单/状态页——不带业绩数字，帮助页不编造数字。 */}
+      <div className="help-figures">
+        <figure>
+          <img src={strategyShot} alt="新建策略页：填写名称、描述、分类和 Python 代码" />
+          <figcaption>① 在「策略」里新建策略，写好代码与参数。</figcaption>
+        </figure>
+        <figure>
+          <img src={backtestShot} alt="创建回测页：选择策略、数据集、回测区间和初始资金" />
+          <figcaption>② 在「回测」里选好数据集与区间后提交。</figcaption>
+        </figure>
+        <figure>
+          <img src={runsShot} alt="回测列表页：跟踪任务状态" />
+          <figcaption>③ 在回测列表里跟踪状态，完成后看结果。</figcaption>
+        </figure>
+      </div>
+
       <h2>开始前先确认两件事</h2>
       <p>
         <b>积分够不够。</b>回测按资源用量计费。积分不足时任务会在提交阶段被拒绝，
@@ -51,6 +104,8 @@ export default function GettingStarted() {
         <b>数据集有没有覆盖你的区间。</b>可选数据集在 <Link to="/data">数据中心</Link> 里列，
         包含覆盖范围和质量状态。所选数据集未覆盖回测区间时，任务同样会被拒绝。
       </p>
+
+      <Checklist />
 
       <h2>常用入口</h2>
       <ul>

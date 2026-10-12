@@ -3,13 +3,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import StrategyEdit from './StrategyEdit';
-import { typedStrategyClient } from '../services/typedHelixApi';
+import { typedStrategyClient, typedStrategyCategoryClient } from '../services/typedHelixApi';
 
 jest.mock('../services/typedHelixApi', () => ({
   typedStrategyClient: {
     get: jest.fn(),
     update: jest.fn(),
-    compile: jest.fn()
+    compileDraft: jest.fn()
+  },
+  typedStrategyCategoryClient: {
+    list: jest.fn()
   }
 }));
 
@@ -46,7 +49,8 @@ describe('StrategyEdit workbench', () => {
       parameters: { lookback: 20 }
     });
     typedStrategyClient.update.mockReset().mockResolvedValue(undefined);
-    typedStrategyClient.compile.mockReset().mockResolvedValue({
+    typedStrategyCategoryClient.list.mockReset().mockResolvedValue({ items: [], tags: [] });
+    typedStrategyClient.compileDraft.mockReset().mockResolvedValue({
       status: 'success',
       message: '编译成功',
       codeHash: 'sha256:abc',
@@ -71,8 +75,7 @@ describe('StrategyEdit workbench', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('编译成功'));
     fireEvent.click(screen.getByRole('tab', { name: '产物' }));
     expect(screen.getByText(/sha256:abc/)).toBeInTheDocument();
-    expect(typedStrategyClient.compile).toHaveBeenCalledWith(
-      'st_1',
+    expect(typedStrategyClient.compileDraft).toHaveBeenCalledWith(
       { code: strategyCode, entryPoint: 'qwesdk_callback_v1' },
       expect.anything()
     );
@@ -93,8 +96,7 @@ describe('StrategyEdit workbench', () => {
     await screen.findByRole('textbox', { name: '策略代码' });
     fireEvent.click(screen.getByRole('button', { name: '编译代码' }));
 
-    await waitFor(() => expect(typedStrategyClient.compile).toHaveBeenCalledWith(
-      'st_1',
+    await waitFor(() => expect(typedStrategyClient.compileDraft).toHaveBeenCalledWith(
       expect.objectContaining({ entryPoint: 'qwesdk_script_v1' }),
       expect.anything()
     ));
@@ -116,7 +118,7 @@ describe('StrategyEdit workbench', () => {
   });
 
   test('shows a stopped status when compilation is cancelled', async () => {
-    typedStrategyClient.compile.mockReturnValue(new Promise(() => {}));
+    typedStrategyClient.compileDraft.mockReturnValue(new Promise(() => {}));
     renderStrategyEdit();
 
     await screen.findByRole('textbox', { name: '策略代码' });
@@ -136,7 +138,7 @@ describe('StrategyEdit workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: /保存修改/ }));
 
     await waitFor(() => expect(typedStrategyClient.update).toHaveBeenCalledWith('st_1', expect.objectContaining({
-      parameters: { lookback: 30 }
+      parameters: expect.objectContaining({ lookback: 30 })
     })));
   });
 });

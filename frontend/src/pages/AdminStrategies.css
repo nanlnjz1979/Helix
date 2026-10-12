@@ -1,0 +1,35 @@
+/* 策略管理页：等宽数字、2px 直角，涨跌色走变量以适配明暗主题。 */
+.admin-strategies-page {
+  --st-up: #237804;
+  --st-down: #cf1322;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-theme-dark .admin-strategies-page {
+  --st-up: #ff7875;
+  --st-down: #73d13d;
+}
+
+.admin-strategies-page .st-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.admin-strategies-page .ant-card,
+.admin-strategies-page .ant-btn,
+.admin-strategies-page .ant-table,
+.admin-strategies-page .ant-table-container {
+  border-radius: 2px;
+}
+
+/* 只读代码块：限高可滚，避免长代码撑爆抽屉。 */
+.admin-strategies-page .st-code {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+}

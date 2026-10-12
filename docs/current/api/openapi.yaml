@@ -217,6 +217,28 @@ paths:
       responses:
         '200': {description: Current user, content: {application/json: {schema: {$ref: '#/components/schemas/CurrentUser'}}}}
         '401': {$ref: '#/components/responses/AuthenticationError'}
+    patch:
+      tags: [Authentication]
+      operationId: updateCurrentUserProfile
+      description: Updates the caller's display profile (username, full name, phone). Email is the login identifier and cannot be changed here. Blank values clear the field.
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateProfileRequest'}}}}
+      responses:
+        '200': {description: Updated identity, content: {application/json: {schema: {$ref: '#/components/schemas/CurrentUser'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '409': {description: Username already taken, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+        '422': {description: Invalid profile field, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/me/password:
+    post:
+      tags: [Authentication]
+      operationId: changeCurrentUserPassword
+      description: Self-service password change. Requires the current password to confirm the caller; the new password follows the same strength rule as registration. Existing sessions are not revoked.
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePasswordRequest'}}}}
+      responses:
+        '204': {description: Password changed}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '422': {description: Current password mismatch or weak new password, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
   /api/v1/me/security:
     get:
       tags: [Authentication]
@@ -478,6 +500,39 @@ paths:
         '200': {description: Simulator accounts, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorAccountList'}}}}
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/simulator/capital-account:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorCapitalAccount
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Capital account summary, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCapitalSummary'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/simulator/capital-account/ledger:
+    get:
+      tags: [Simulator]
+      operationId: listSimulatorCapitalLedger
+      summary: Current user's capital ledger (allocate / settle), newest first
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Capital ledger entries, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCapitalLedgerList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/simulator/capital-account/equity-curve:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorCapitalEquityCurve
+      summary: Account-level total-assets equity curve (cash from ledger + active session valuations)
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 7, maximum: 365, default: 90}}
+      responses:
+        '200': {description: Capital equity curve, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCapitalEquityCurve'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
   /api/v1/simulator/sessions:
     get:
       tags: [Simulator]
@@ -505,6 +560,18 @@ paths:
       parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
       responses:
         '200': {description: Session detail, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorSession'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    delete:
+      tags: [Simulator]
+      operationId: deleteSimulatorSession
+      description: Deletes a session and its history. A session that is not yet stopped is stopped and settled first, returning its capital to the fund pool; ledger entries are kept for reconciliation.
+      security: [{bearerAuth: []}]
+      parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
+      responses:
+        '204': {description: Deleted}
+        '400': {$ref: '#/components/responses/ValidationError'}
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '403': {$ref: '#/components/responses/ForbiddenError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
@@ -695,6 +762,17 @@ paths:
         '400': {$ref: '#/components/responses/ValidationError'}
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/strategies/compile:
+    post:
+      tags: [Strategies]
+      operationId: compileDraftStrategy
+      summary: Compile unsaved draft source (no strategy id; nothing is persisted)
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCompileRequest'}}}}
+      responses:
+        '200': {description: Compile diagnostics for draft source, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCompileResult'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
   /api/v1/strategies/{strategyId}:
     get:
       tags: [Strategies]
@@ -726,19 +804,22 @@ paths:
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '403': {$ref: '#/components/responses/ForbiddenError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/strategy-categories:
+    get:
+      tags: [Strategies]
+      operationId: listUserStrategyCategories
+      summary: Categories visible to the signed-in user (public only; read-only)
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Visible strategy categories, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCategoryList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
   /api/v1/templates:
     get:
       tags: [Templates]
       operationId: listTemplates
-      parameters: [{name: q, in: query, schema: {type: string}}, {name: riskLevel, in: query, schema: {type: string}}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
+      parameters: [{name: q, in: query, schema: {type: string}}, {name: riskLevel, in: query, schema: {type: string}}, {name: status, in: query, schema: {enum: [published, offline]}}, {'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
       responses:
         '200': {description: Public template page, content: {application/json: {schema: {$ref: '#/components/schemas/PageTemplate'}}}}
-  /api/v1/template-types:
-    get:
-      tags: [Templates]
-      operationId: listTemplateTypes
-      responses:
-        '200': {description: Active template types, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateType'}}}}}
   /api/v1/templates/{templateId}:
     get:
       tags: [Templates]
@@ -817,10 +898,32 @@ paths:
     get:
       tags: [AdminTemplates]
       operationId: listAdminTemplateReviews
+      summary: Review queue by version status (summaries, without source code)
+      description: >
+        Returns row summaries only. The full record (source code, parameter schema, SDK report) is
+        fetched per version via the review detail path — carrying every pending version's source code
+        in one list response gets heavy when the queue backs up.
       security: [{bearerAuth: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [reviewing, published, rejected, offline], default: reviewing}
+          description: 'reviewing is the pending queue (oldest first); other statuses are history (most recently decided first).'
       responses:
-        '200': {description: Pending template reviews, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}}
+        '200': {description: Review queue summaries, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateReviewSummary'}}}}}
         '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/templates/{templateId}/versions/{versionId}/review:
+    get:
+      tags: [AdminTemplates]
+      operationId: getAdminTemplateReview
+      summary: Full review record for one version (includes source code)
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      responses:
+        '200': {description: Full review record, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/admin/templates/{templateId}/versions/{versionId}/approve:
     post:
       tags: [AdminTemplates]
@@ -839,6 +942,17 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReviewDecisionRequest'}}}}
       responses:
         '200': {description: Rejected template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}
+  /api/v1/admin/templates/{templateId}/versions/{versionId}/offline:
+    post:
+      tags: [AdminTemplates]
+      operationId: offlineAdminTemplate
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateOfflineRequest'}}}}
+      responses:
+        '200': {description: Offlined template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateReviewRecord'}}}}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
   /api/v1/admin/template-policy:
     get:
       tags: [AdminTemplates]
@@ -861,37 +975,6 @@ paths:
       parameters: [{name: versionNo, in: path, required: true, schema: {type: integer, minimum: 1}}]
       responses:
         '200': {description: Published template policy, content: {application/json: {schema: {$ref: '#/components/schemas/TemplatePolicy'}}}}
-  /api/v1/admin/template-types:
-    get:
-      tags: [AdminTemplates]
-      operationId: listAdminTemplateTypes
-      security: [{bearerAuth: []}]
-      responses:
-        '200': {description: Template types, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateType'}}}}}
-    post:
-      tags: [AdminTemplates]
-      operationId: createAdminTemplateType
-      security: [{bearerAuth: []}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateTypeRequest'}}}}
-      responses:
-        '201': {description: Template type, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateType'}}}}
-  /api/v1/admin/template-types/{typeId}:
-    patch:
-      tags: [AdminTemplates]
-      operationId: updateAdminTemplateType
-      security: [{bearerAuth: []}]
-      parameters: [{name: typeId, in: path, required: true, schema: {type: string}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateTypeRequest'}}}}
-      responses:
-        '200': {description: Updated template type, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateType'}}}}
-  /api/v1/admin/template-types/{typeId}/disable:
-    post:
-      tags: [AdminTemplates]
-      operationId: disableAdminTemplateType
-      security: [{bearerAuth: []}]
-      parameters: [{name: typeId, in: path, required: true, schema: {type: string}}]
-      responses:
-        '200': {description: Disabled template type, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateType'}}}}
   /api/v1/backtests:
     get:
       tags: [Backtests]
@@ -1166,10 +1249,20 @@ paths:
       tags: [AdminMarketData]
       operationId: listAdminDatasets
       security: [{bearerAuth: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 128}}
+        - {name: datasetId, in: query, schema: {type: string, maxLength: 128}}
+        - {name: lifecycleStatus, in: query, schema: {type: string, enum: [registered, ready, blocked, withdrawn]}}
+        - {name: qualityStatus, in: query, schema: {type: string, enum: [ready, warning, blocked]}}
+        - {name: storageMode, in: query, schema: {type: string, enum: [immutable_table, current_view]}}
+        - {name: groupBy, in: query, schema: {type: string, enum: [dataset]}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:
         '200': {description: Dataset catalog, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDatasetPage'}}}}
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '403': {$ref: '#/components/responses/ForbiddenError'}
+        '400': {$ref: '#/components/responses/ValidationError'}
     post:
       tags: [AdminMarketData]
       operationId: registerAdminDataset
@@ -1487,6 +1580,191 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/backups/run:
+    post:
+      tags: [Admin]
+      operationId: runAdminBackup
+      summary: Trigger a PostgreSQL backup immediately
+      description: >-
+        Runs pg_dump to the configured backup directory and records a snapshot.
+        Executes synchronously and may take tens of seconds. Rejected with 409
+        while another backup operation is already running. Restoring a backup is
+        a manual, offline procedure and is deliberately not exposed here.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Backup operation result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminBackupOperationResult'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/admin/backups/storage-check:
+    post:
+      tags: [Admin]
+      operationId: runAdminBackupStorageCheck
+      summary: Trigger a backup storage check immediately
+      description: Checks free space on the backup volume and records the result.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Storage check result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminBackupOperationResult'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/admin/backups/recovery-drill:
+    post:
+      tags: [Admin]
+      operationId: runAdminBackupRecoveryDrill
+      summary: Trigger a recovery drill immediately
+      description: >-
+        Restores the latest successful backup into the temporary database
+        helix_restore_verify and times it. Never touches the production database.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Recovery drill result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminBackupOperationResult'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/admin/backups/policy:
+    get:
+      tags: [Admin]
+      operationId: getAdminBackupPolicy
+      summary: Read the backup policy and its version history
+      description: >-
+        Returns the currently effective RPO/RTO/retention/owner values together
+        with every stored version. Readable by anyone who can read the backup
+        page; editing requires ADMIN_BACKUP_POLICY_MANAGE.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Current backup policy plus version history
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPolicySnapshot'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/backups/policy/versions:
+    post:
+      tags: [Admin]
+      operationId: saveAdminBackupPolicy
+      summary: Save new backup policy values as a new version
+      description: >-
+        Validates the values, makes them effective immediately and appends a new
+        version. Retention drives real backup-file deletion, so this is not a
+        display-only setting.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminBackupPolicyRequest'}
+      responses:
+        '200':
+          description: Newly created policy version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPolicyVersion'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/backups/policy/versions/{versionId}/apply:
+    post:
+      tags: [Admin]
+      operationId: applyAdminBackupPolicyVersion
+      summary: Re-apply a historical backup policy version
+      description: >-
+        Applies the selected version's values again and records it as a NEW
+        version — history stays append-only, so you can see who rolled back to
+        which version and when.
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/PolicyVersionId'}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminActionReasonRequest'}
+      responses:
+        '200':
+          description: Newly created policy version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPolicyVersion'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/admin/lifecycle/policy:
+    get:
+      tags: [Admin]
+      operationId: getAdminLifecyclePolicy
+      summary: Read the artifact lifecycle policy and its version history
+      description: >-
+        Returns the currently effective retention values and owner together with
+        every stored version. Editing requires ADMIN_LIFECYCLE_POLICY_MANAGE.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Current lifecycle policy plus version history
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPolicySnapshot'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/lifecycle/policy/versions:
+    post:
+      tags: [Admin]
+      operationId: saveAdminLifecyclePolicy
+      summary: Save new artifact lifecycle policy values as a new version
+      description: >-
+        Validates the values, makes them effective immediately and appends a new
+        version. These retention windows drive real artifact cleanup.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminLifecyclePolicyRequest'}
+      responses:
+        '200':
+          description: Newly created policy version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPolicyVersion'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/lifecycle/policy/versions/{versionId}/apply:
+    post:
+      tags: [Admin]
+      operationId: applyAdminLifecyclePolicyVersion
+      summary: Re-apply a historical artifact lifecycle policy version
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/PolicyVersionId'}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminActionReasonRequest'}
+      responses:
+        '200':
+          description: Newly created policy version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPolicyVersion'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/admin/lifecycle/overview:
     get:
       tags: [Admin]
@@ -1509,16 +1787,18 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
-  /api/v1/admin/points/grants:
-    post:
-      tags: [Entitlements]
-      operationId: adminGrantPoints
-      security: [{bearerAuth: []}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminPointsGrantRequest'}}}}
-      responses:
-        '202': {description: Grant accepted, content: {application/json: {schema: {type: object}}}}
-        '403': {$ref: '#/components/responses/ForbiddenError'}
   /api/v1/admin/points/adjustments:
+    get:
+      tags: [Admin]
+      operationId: listAdminPointsAdjustments
+      summary: Recent points adjustment batches, newest first
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Recent batches, content: {application/json: {schema: {$ref: '#/components/schemas/PointsAdminAdjustmentBatchList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
     post:
       tags: [Admin]
       operationId: adminAdjustPoints
@@ -1624,8 +1904,11 @@ paths:
       security: [{bearerAuth: []}]
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}, description: 'Rows to skip, newest-first ordering.'}
         - {name: action, in: query, schema: {type: string}}
         - {name: resourceType, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}, description: 'Inclusive lower bound on occurredAt (ISO-8601).'}
+        - {name: to, in: query, schema: {type: string, format: date-time}, description: 'Inclusive upper bound on occurredAt (ISO-8601).'}
       responses:
         '200': {description: Audit log page, content: {application/json: {schema: {$ref: '#/components/schemas/AdminAuditLogPage'}}}}
         '401': {$ref: '#/components/responses/AuthenticationError'}
@@ -1635,6 +1918,233 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/system/metrics:
+    get:
+      tags: [Admin]
+      operationId: getAdminSystemMetrics
+      summary: Read-only JVM, OS and disk snapshot
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: System metrics snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/AdminSystemMetrics'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/analytics:
+    get:
+      tags: [Admin]
+      operationId: getAdminAnalytics
+      summary: Time-series and distribution aggregates over a rolling window
+      description: >
+        Time-dimension aggregation and structural distribution only. Current-value snapshots live in
+        /api/v1/admin/overview, per-row detail in audit-logs / points / users, per-run outputs in the
+        backtest/factor endpoints, and machine metrics in /api/v1/admin/system/metrics.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: days
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 365, default: 30}
+          description: 'Rolling window length in UTC calendar days; values are clamped to 1..365.'
+      responses:
+        '200': {description: Windowed trend and distribution aggregates, content: {application/json: {schema: {$ref: '#/components/schemas/AdminAnalytics'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '500':
+          description: Analytics dependencies unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/admin/strategies:
+    get:
+      tags: [Admin]
+      operationId: adminListStrategies
+      summary: Paginated cross-user strategy list for administrators
+      description: >
+        Read-only, platform-wide strategy list. Unlike /api/v1/strategies it is not owner-scoped.
+        The categoryId filter matches direct assignments by default; set includeDescendants=true to
+        also match descendant categories.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 160}}
+        - {name: status, in: query, schema: {type: string, enum: [draft, active, archived]}}
+        - {name: categoryId, in: query, schema: {type: string, maxLength: 80}}
+        - {name: includeDescendants, in: query, schema: {type: boolean, default: false}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200': {description: Strategy page, content: {application/json: {schema: {$ref: '#/components/schemas/AdminStrategyPage'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/strategies/{strategyId}:
+    get:
+      tags: [Admin]
+      operationId: adminGetStrategy
+      summary: Read-only strategy detail, current version only
+      description: >
+        Returns the current effective version's code and parameters only, never the full version history.
+        Soft-deleted or missing strategies both return 404.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: strategyId, in: path, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '200': {description: Strategy detail, content: {application/json: {schema: {$ref: '#/components/schemas/AdminStrategyDetail'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/admin/strategy-categories:
+    get:
+      tags: [Admin]
+      operationId: adminListStrategyCategories
+      summary: Flat strategy category list plus the tag universe
+      description: >
+        Strategy taxonomy maintained by administrators. Distinct from member categories
+        (/api/v1/admin/categories/{categoryId}/policy-publications), which are the entitlement/pricing axis.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Categories and tags, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCategoryList'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+    post:
+      tags: [Admin]
+      operationId: adminCreateStrategyCategory
+      summary: Create a strategy category
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StrategyCategoryUpsertRequest'}
+      responses:
+        '201': {description: Created category, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCategory'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/strategy-categories/statistics:
+    get:
+      tags: [Admin]
+      operationId: adminStrategyCategoryStatistics
+      summary: Strategy category aggregates and distribution
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Category statistics, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCategoryStatistics'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+  /api/v1/admin/strategy-categories/{categoryId}:
+    get:
+      tags: [Admin]
+      operationId: adminGetStrategyCategory
+      summary: Read a single strategy category
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '200': {description: Category, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCategory'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    put:
+      tags: [Admin]
+      operationId: adminUpdateStrategyCategory
+      summary: Replace a strategy category (no partial patch)
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StrategyCategoryUpsertRequest'}
+      responses:
+        '200': {description: Updated category, content: {application/json: {schema: {$ref: '#/components/schemas/StrategyCategory'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteStrategyCategory
+      summary: Delete a strategy category
+      description: 'Refused with 409 while the category still has children. Associated strategies are never deleted.'
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '409': {$ref: '#/components/responses/ConflictError'}
+  /api/v1/admin/strategy-categories/{categoryId}/strategies:
+    get:
+      tags: [Admin]
+      operationId: adminListCategoryStrategies
+      summary: Strategies directly assigned to a category
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '200':
+          description: Assigned strategies
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/StrategyOption'}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+    post:
+      tags: [Admin]
+      operationId: adminAssignCategoryStrategies
+      summary: Assign strategies to a category (idempotent)
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StrategyCategoryAssignRequest'}
+      responses:
+        '200':
+          description: Updated assignment list
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/StrategyOption'}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/strategy-categories/{categoryId}/strategies/{strategyId}:
+    delete:
+      tags: [Admin]
+      operationId: adminUnassignCategoryStrategy
+      summary: Remove a strategy from a category
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: categoryId, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: strategyId, in: path, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '204': {description: Unassigned}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/admin/strategy-options:
+    get:
+      tags: [Admin]
+      operationId: adminSearchStrategyOptions
+      summary: Cross-owner strategy search for the category picker
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: query, in: query, schema: {type: string}, description: 'Case-insensitive name substring; empty returns the most recently updated.'}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+      responses:
+        '200':
+          description: Strategy options
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/StrategyOption'}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
   /api/v1/admin/categories/{categoryId}/policy-publications:
     post:
       tags: [Admin]
@@ -1668,6 +2178,7 @@ components:
     TemplateId: {name: templateId, in: path, required: true, schema: {type: string}}
     TemplateVersionId: {name: versionId, in: path, required: true, schema: {type: string}}
     RunId: {name: runId, in: path, required: true, schema: {type: string}}
+    PolicyVersionId: {name: versionId, in: path, required: true, schema: {type: string}}
   schemas:
     FactorExpression:
       type: object
@@ -1956,7 +2467,7 @@ components:
           items: {type: string}
     CurrentUser:
       type: object
-      required: [id, email, status, role, permissions, memberCategory]
+      required: [id, email, status, role, permissions, memberCategory, username, fullName, phone]
       properties:
         id:
           type: string
@@ -1975,6 +2486,41 @@ components:
           items: {type: string}
         memberCategory:
           type: [string, 'null']
+        username:
+          type: [string, 'null']
+          description: Display name chosen by the user; unique when set. Not used for login.
+        fullName:
+          type: [string, 'null']
+        phone:
+          type: [string, 'null']
+          description: Mainland China mobile number.
+    UpdateProfileRequest:
+      type: object
+      description: Display profile fields. All optional; blank clears the field. Email is not editable here.
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 60
+          description: Letters (including CJK), digits, underscore and hyphen only.
+        fullName:
+          type: string
+          maxLength: 60
+        phone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          description: Confirms the caller's identity; never logged.
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Same strength rule as registration.
     PageInfo:
       type: object
       required: [nextCursor, hasNext]
@@ -1989,16 +2535,26 @@ components:
         page: {$ref: '#/components/schemas/PageInfo'}
     AdminUserSummary:
       type: object
-      required: [id, email, status, role, mfaEnabled, activeSessionCount, createdAt, lastActiveAt]
+      required: [id, email, status, role, roleName, mfaEnabled, activeSessionCount, loginCount, createdAt, lastActiveAt, pointsAvailable, pointsHeld]
       properties:
         id: {type: string}
         email: {type: string, format: email}
         status: {type: string, enum: [active, disabled]}
         role: {type: [string, 'null']}
+        roleName:
+          type: [string, 'null']
+          description: Human-readable name of the same member category; use this instead of mapping the code on the client.
         mfaEnabled: {type: boolean}
         activeSessionCount: {type: integer, minimum: 0}
+        loginCount: {type: integer, minimum: 0, description: Successful login count. Registration and token refresh are not counted.}
         createdAt: {type: string, format: date-time}
         lastActiveAt: {type: [string, 'null'], format: date-time}
+        pointsAvailable:
+          type: [number, 'null']
+          description: Available points. Null when the user has no points account yet, which is different from a zero balance.
+        pointsHeld:
+          type: [number, 'null']
+          description: Points held by in-flight backtests. Null under the same condition as pointsAvailable.
     AdminUserDetail:
       allOf:
         - {$ref: '#/components/schemas/AdminUserSummary'}
@@ -2059,18 +2615,26 @@ components:
       properties:
         name: {type: string, minLength: 1, maxLength: 128}
         description: {type: string, maxLength: 2000}
-        strategyType: {type: string, maxLength: 80}
+        strategyType: {type: string, maxLength: 80, deprecated: true, description: 'Deprecated: ignored on write (the flat column is frozen). Use categoryIds instead.'}
         code: {type: string, minLength: 1}
         parameters: {type: object}
+        categoryIds:
+          type: array
+          items: {type: string}
+          description: 'Strategy category ids chosen by the owner. Omit or send [] for none.'
     UpdateStrategyRequest:
       type: object
       required: [name, code]
       properties:
         name: {type: string, minLength: 1, maxLength: 160}
         description: {type: string, maxLength: 2000}
-        strategyType: {type: string, maxLength: 80}
+        strategyType: {type: string, maxLength: 80, deprecated: true, description: 'Deprecated: ignored on write (the flat column is frozen). Use categoryIds instead.'}
         code: {type: string, minLength: 1}
         parameters: {type: object}
+        categoryIds:
+          type: array
+          items: {type: string}
+          description: 'Replaces the current category assignments. Omit to leave unchanged; [] clears them.'
     Strategy:
       type: object
       required: [id, name, status, currentVersionId, updatedAt]
@@ -2078,7 +2642,7 @@ components:
         id: {type: string}
         name: {type: string}
         description: {type: string}
-        strategyType: {type: [string, 'null']}
+        strategyType: {type: [string, 'null'], deprecated: true, description: 'Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.'}
         status: {enum: [draft, active, archived]}
         currentVersionId: {type: string}
         updatedAt: {type: string, format: date-time}
@@ -2087,13 +2651,14 @@ components:
         lastAnnualizedReturn: {type: [number, 'null']}
         lastSuccessfulRunId: {type: [string, 'null'], description: 最近一次已成功且已持久化结果的回测任务 ID}
         lastBacktestAt: {type: [string, 'null'], format: date-time}
+        categories: {type: array, items: {$ref: '#/components/schemas/StrategyCategoryRef'}}
     StrategyCreated:
       type: object
       required: [id, name, status, currentVersionId, versionNo, codeHash, createdAt]
       properties:
         id: {type: string}
         name: {type: string}
-        strategyType: {type: [string, 'null']}
+        strategyType: {type: [string, 'null'], deprecated: true, description: 'Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.'}
         status: {enum: [draft, active, archived]}
         currentVersionId: {type: string}
         versionNo: {type: integer, minimum: 1}
@@ -2105,7 +2670,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        strategyType: {type: [string, 'null']}
+        strategyType: {type: [string, 'null'], deprecated: true, description: 'Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.'}
         status: {enum: [draft, active, archived]}
         currentVersionId: {type: string}
         versionNo: {type: integer, minimum: 1}
@@ -2168,7 +2733,7 @@ components:
         page: {$ref: '#/components/schemas/PageInfo'}
     Template:
       type: object
-      required: [id, name, version, status, riskLevel]
+      required: [id, name, version, status, riskLevel, templateVersionId]
       properties:
         id: {type: string}
         name: {type: string}
@@ -2180,16 +2745,17 @@ components:
         minimumSdkVersion: {type: string, example: 2.1.0}
         codeHash: {type: string}
         parameterSchema: {type: object}
+        templateVersionId: {type: string, description: 当前可见版本的主键，管理端据此定位要下线的版本。}
+        createdAt: {type: string, format: date-time, description: 模板创建时间（取自 templates，与版本无关，列表按它倒序）。}
         clonePricePoints: {type: string}
         authorId: {type: string}
         tags: {type: array, items: {type: string}}
     TemplateSubmissionRequest:
       type: object
-      required: [name, typeId, tags, riskLevel, language, sdkType, minimumSdkVersion, code, parameterSchema, clonePricePoints]
+      required: [name, tags, riskLevel, language, sdkType, minimumSdkVersion, code, parameterSchema, clonePricePoints]
       properties:
         name: {type: string, minLength: 1, maxLength: 160}
         description: {type: string, maxLength: 2000}
-        typeId: {type: string}
         tags: {type: array, items: {type: string}}
         riskLevel: {type: string}
         language: {type: string}
@@ -2219,14 +2785,13 @@ components:
         templateId: {type: string}
         templateVersionId: {type: string}
         authorId: {type: string}
+        authorName: {type: string, nullable: true, description: 'Username if set, otherwise email; null when the author row is gone.'}
         name: {type: string}
         versionNo: {type: integer}
         status: {type: string}
         publishFeePoints: {type: string}
         rejectionReason: {type: string, nullable: true}
         description: {type: string, nullable: true}
-        typeId: {type: string, nullable: true}
-        typeName: {type: string, nullable: true}
         tags: {type: array, items: {type: string}}
         riskNotice: {type: string, nullable: true}
         applicableMarkets: {type: array, items: {type: string}}
@@ -2242,6 +2807,28 @@ components:
         code: {type: string}
         qwesdkReportSummary: {type: object}
         createdAt: {type: string, format: date-time}
+        reviewedAt: {type: string, format: date-time, nullable: true, description: 'Set when approved, rejected or offlined; null while still pending.'}
+        reviewedByName: {type: string, nullable: true}
+    TemplateReviewSummary:
+      type: object
+      description: 'Review queue row: enough to triage, without source code or schemas.'
+      required: [templateId, templateVersionId, authorId, name, versionNo, status, publishFeePoints]
+      properties:
+        templateId: {type: string}
+        templateVersionId: {type: string}
+        authorId: {type: string}
+        authorName: {type: string, nullable: true}
+        name: {type: string}
+        versionNo: {type: integer}
+        status: {type: string}
+        publishFeePoints: {type: string}
+        rejectionReason: {type: string, nullable: true}
+        tags: {type: array, items: {type: string}}
+        riskLevel: {type: string}
+        language: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        reviewedAt: {type: string, format: date-time, nullable: true}
+        reviewedByName: {type: string, nullable: true}
     TemplatePolicy:
       type: object
       required: [versionNo, publishFeePoints, clonePriceMin, clonePriceMax, maxTagCount, maxTagLength, status]
@@ -2263,24 +2850,6 @@ components:
         clonePriceMax: {type: string}
         maxTagCount: {type: integer, minimum: 1}
         maxTagLength: {type: integer, minimum: 1}
-    TemplateType:
-      type: object
-      required: [id, code, name, status, sortOrder]
-      properties:
-        id: {type: string}
-        code: {type: string}
-        name: {type: string}
-        description: {type: string, nullable: true}
-        status: {type: string}
-        sortOrder: {type: integer}
-    TemplateTypeRequest:
-      type: object
-      required: [code, name, sortOrder]
-      properties:
-        code: {type: string}
-        name: {type: string}
-        description: {type: string}
-        sortOrder: {type: integer}
     ReviewDecisionRequest:
       type: object
       required: [reason]
@@ -2288,10 +2857,24 @@ components:
         reason: {type: string, minLength: 1, maxLength: 1000}
     PageTemplate:
       type: object
-      required: [items, page]
+      required: [items, page, summary]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Template'}}
         page: {$ref: '#/components/schemas/PageInfo'}
+        summary: {$ref: '#/components/schemas/TemplateCatalogSummary'}
+    TemplateCatalogSummary:
+      type: object
+      required: [total, published, offline]
+      description: 应用同一组列表过滤条件后的目录汇总计数，与分页无关；前端不应再用当前页自行累加。
+      properties:
+        total: {type: integer, format: int64}
+        published: {type: integer, format: int64}
+        offline: {type: integer, format: int64}
+    TemplateOfflineRequest:
+      type: object
+      description: 下架已发布版本的请求体；原因可选。
+      properties:
+        reason: {type: string, maxLength: 1000}
     CreateBacktestRequest:
       type: object
       required: [strategyVersionId, parameters, dataset, dateRange, initialCapital, benchmark]
@@ -2589,6 +3172,77 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/SimulatorAccountSummary'}
+    SimulatorCapitalSummary:
+      type: object
+      description: >
+        Current user's virtual capital account. totalAssets = cashBalance + activeValue;
+        totalPnl = totalAssets - initialCapital = realizedPnl + unrealizedPnl.
+      required: [initialCapital, cashBalance, allocated, activeValue, realizedPnl, unrealizedPnl,
+                 totalAssets, totalPnl, totalReturnRate, sessions]
+      properties:
+        initialCapital: {type: number, description: Per-user initial fund (10,000,000).}
+        cashBalance: {type: number, description: Unallocated balance.}
+        allocated: {type: number, description: Sum of initial capital of non-stopped sessions.}
+        activeValue: {type: number, description: Sum of latest total value of non-stopped sessions.}
+        realizedPnl: {type: number, description: Realized P&L from stopped sessions.}
+        unrealizedPnl: {type: number, description: activeValue - allocated.}
+        totalAssets: {type: number}
+        totalPnl: {type: number}
+        totalReturnRate: {type: number, description: totalPnl / initialCapital.}
+        sessions:
+          type: array
+          items: {$ref: '#/components/schemas/SimulatorCapitalPosition'}
+    SimulatorCapitalPosition:
+      type: object
+      required: [sessionId, status, allocated, currentValue, pnl, valuationComplete]
+      properties:
+        sessionId: {type: string}
+        status: {type: string}
+        allocated: {type: number}
+        currentValue: {type: number, description: Latest total value (settled value when STOPPED).}
+        pnl: {type: number, description: currentValue - allocated.}
+        valuationComplete: {type: boolean, description: False when prices are missing and value is approximate.}
+    SimulatorCapitalLedgerList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SimulatorCapitalLedgerEntry'}
+    SimulatorCapitalEquityCurve:
+      type: object
+      description: >
+        Account-level total-assets series synthesized on read.
+        totalAssets = cashBalance + activeValue; final point matches capital-account summary.
+      required: [days, initialCapital, points]
+      properties:
+        days: {type: integer, description: Requested lookback window after clamping.}
+        initialCapital: {type: number}
+        points:
+          type: array
+          items: {$ref: '#/components/schemas/SimulatorCapitalEquityPoint'}
+    SimulatorCapitalEquityPoint:
+      type: object
+      required: [date, totalAssets, cashBalance, activeValue]
+      properties:
+        date: {type: string, format: date}
+        totalAssets: {type: number}
+        cashBalance: {type: number}
+        activeValue: {type: number}
+    SimulatorCapitalLedgerEntry:
+      type: object
+      description: >
+        One capital movement for reconciliation: ALLOCATE deducts startup capital from the
+        balance when a session is created; SETTLE returns the current market value when it stops.
+      required: [id, sessionId, entryType, amount, cashBalanceAfter, createdAt]
+      properties:
+        id: {type: string}
+        sessionId: {type: string}
+        entryType: {type: string, enum: [ALLOCATE, SETTLE]}
+        amount: {type: number, description: Allocated-out amount (ALLOCATE) or returned market value (SETTLE).}
+        cashBalanceAfter: {type: number, description: Unallocated balance after this entry.}
+        note: {type: string}
+        createdAt: {type: string, format: date-time}
     SimulatorAccountSummary:
       type: object
       required: [id, status, initialCapital, portfolioStateVersion]
@@ -2649,6 +3303,12 @@ components:
             Explicit values must be trading days within [coverageStart, latestCompleteTradingDate].
             The default may be after the current latestCompleteTradingDate; advances wait until data is ready.
         agreementVersion: {type: string}
+        initialCapital:
+          type: number
+          description: >
+            Optional. Start-up capital allocated from the current user's capital account
+            (the virtual fund pool). Defaults to the source backtest snapshot's initial capital
+            when omitted. Must be positive and must not exceed the available balance.
     CreateSimulatorAdvanceRequest:
       type: object
       properties:
@@ -2837,6 +3497,7 @@ components:
         coverageEnd: {type: string, format: date}
         qualityStatus: {type: string}
         lifecycleStatus: {enum: [registered, ready, blocked, withdrawn]}
+        versionCount: {type: integer}
         sourceProvider: {type: string}
         licenseType: {type: string, nullable: true}
         market: {type: string, nullable: true}
@@ -2856,16 +3517,19 @@ components:
         updatedAt: {type: string, format: date-time, nullable: true}
     AdminDatasetPage:
       type: object
-      required: [items, total]
+      required: [items, total, page, pageSize]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/AdminDataset'}}
         total: {type: integer, format: int64}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1}
     DatasetAdminRequest:
       type: object
       required: [id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, storageMode]
       properties:
         id: {type: string, minLength: 1}
         version: {type: string, minLength: 1}
+        displayName: {type: string, maxLength: 120}
         manifestHash: {type: string, minLength: 1}
         adjustmentMode: {type: string, minLength: 1}
         storageMode: {enum: [immutable_table, current_view]}
@@ -2980,14 +3644,6 @@ components:
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Notification'}}
         page: {$ref: '#/components/schemas/PageInfo'}
-    AdminPointsGrantRequest:
-      type: object
-      required: [reason, amount]
-      properties:
-        reason: {type: string, minLength: 1, maxLength: 1000}
-        amount: {type: string}
-        userIds: {type: array, items: {type: string}}
-        categoryCode: {type: [string, 'null']}
     AdminOverview:
       type: object
       required: [generatedAt, runs, outbox, settlement, quality, services]
@@ -3028,11 +3684,16 @@ components:
         warningResultsLast24h: {type: integer, minimum: 0}
     AdminOverviewService:
       type: object
-      required: [name, status, reason]
+      required: [name, status, reason, instrumented]
       properties:
         name: {type: string, enum: [helix-api, execution-gateway, qwe-worker]}
         status: {type: string, enum: [UP, DOWN, DISABLED, UNKNOWN]}
         reason: {type: [string, 'null']}
+        instrumented:
+          type: boolean
+          description: >
+            Whether a heartbeat is actually wired for this service. A service that is not instrumented is
+            permanently UNKNOWN and is therefore shown as status only, never raised as an alert.
         queuedTasks: {type: [integer, 'null'], minimum: 0}
         runningTasks: {type: [integer, 'null'], minimum: 0}
         failedTasksLast24h: {type: [integer, 'null'], minimum: 0}
@@ -3071,6 +3732,55 @@ components:
         rpoMinutes: {type: integer, minimum: 1}
         rtoMinutes: {type: integer, minimum: 1}
         retentionDays: {type: integer, minimum: 1}
+    AdminBackupOperationResult:
+      type: object
+      required: [action, status, backupId, message, at]
+      description: 一次手动备份操作的同步结果。
+      properties:
+        action: {type: string, enum: [BACKUP, STORAGE_CHECK, RECOVERY_DRILL]}
+        status: {type: string, enum: [SUCCEEDED, FAILED]}
+        backupId: {type: [string, 'null'], description: 备份动作产生的快照 ID，其余动作恒为 null。}
+        message: {type: string, description: 面向运维的结果说明；失败时含退出码与 stderr 摘要。}
+        at: {type: string, format: date-time}
+    AdminPolicyVersion:
+      type: object
+      required: [id, policyKey, versionNo, payload, createdAt]
+      description: 一条策略版本快照；版本历史是追加式的，回滚也会产生新版本。
+      properties:
+        id: {type: string}
+        policyKey: {type: string, enum: [backup, lifecycle]}
+        versionNo: {type: integer, minimum: 1}
+        payload: {type: object, description: 该版本的完整策略值（camelCase）。}
+        createdBy: {type: [string, 'null'], description: 操作者用户 ID；迁移播种的历史版本为 null。}
+        reason: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+    AdminPolicySnapshot:
+      type: object
+      required: [current, history]
+      properties:
+        current: {type: object, description: 当前生效值（camelCase）。}
+        history: {type: array, items: {$ref: '#/components/schemas/AdminPolicyVersion'}}
+    AdminBackupPolicyRequest:
+      type: object
+      required: [rpoMinutes, rtoMinutes, retentionDays, ownerTeam]
+      properties:
+        rpoMinutes: {type: integer, minimum: 1, maximum: 100000}
+        rtoMinutes: {type: integer, minimum: 1, maximum: 100000}
+        retentionDays: {type: integer, minimum: 1, maximum: 100000, description: 驱动备份文件的实际清理，不只是展示值。}
+        ownerTeam: {type: string, minLength: 1, maxLength: 120}
+        ownerContact: {type: [string, 'null'], maxLength: 240}
+        reason: {type: [string, 'null'], maxLength: 500, description: 修改原因，仅用于审计展示。}
+    AdminLifecyclePolicyRequest:
+      type: object
+      required: [resultRetentionDays, logRetentionDays, reportRetentionDays, tempRetentionHours, ownerTeam]
+      properties:
+        resultRetentionDays: {type: integer, minimum: 1, maximum: 100000}
+        logRetentionDays: {type: integer, minimum: 1, maximum: 100000}
+        reportRetentionDays: {type: integer, minimum: 1, maximum: 100000}
+        tempRetentionHours: {type: integer, minimum: 1, maximum: 100000}
+        ownerTeam: {type: string, minLength: 1, maxLength: 120}
+        ownerContact: {type: [string, 'null'], maxLength: 240}
+        reason: {type: [string, 'null'], maxLength: 500}
     AdminBackupSnapshot:
       type: object
       required: [id, completedAt, status, sizeBytes, checksumStatus, storage]
@@ -3198,6 +3908,7 @@ components:
         id: {type: string}
         occurredAt: {type: string, format: date-time}
         actorId: {type: [string, 'null']}
+        actorName: {type: [string, 'null'], description: 'Readable actor name (username, falling back to email); null when the account no longer exists.'}
         action: {type: string}
         resourceType: {type: string}
         resourceId: {type: [string, 'null']}
@@ -3206,6 +3917,334 @@ components:
         traceId: {type: [string, 'null']}
         beforeSummary: {type: string}
         afterSummary: {type: string}
+    AdminSystemMetrics:
+      type: object
+      description: 'JVM, OS, disk, connection pool and HTTP snapshot. Gateway/outbox/service health live in /api/v1/admin/overview.'
+      required: [generatedAt, jvm, os, disks, database, http]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        jvm: {$ref: '#/components/schemas/AdminSystemJvm'}
+        os: {$ref: '#/components/schemas/AdminSystemOs'}
+        disks:
+          type: array
+          items: {$ref: '#/components/schemas/AdminSystemDisk'}
+        database:
+          type: object
+          nullable: true
+          description: 'Connection pool gauges; null when no pool is instrumented. Individual gauges may be null when that state has not been recorded.'
+          required: [poolName, timeouts]
+          properties:
+            poolName: {type: string}
+            activeConnections: {type: [number, 'null']}
+            idleConnections: {type: [number, 'null']}
+            pendingThreads: {type: [number, 'null']}
+            maxConnections: {type: [number, 'null']}
+            minConnections: {type: [number, 'null']}
+            timeouts: {type: integer, description: 'Cumulative acquisition timeouts since start.'}
+        http:
+          type: object
+          description: 'Aggregated HTTP server metrics since process start.'
+          required: [totalRequests, clientErrors, serverErrors, averageMs, maxMs, slowest]
+          properties:
+            totalRequests: {type: integer}
+            clientErrors: {type: integer, description: 'Cumulative 4xx.'}
+            serverErrors: {type: integer, description: 'Cumulative 5xx.'}
+            averageMs: {type: number}
+            maxMs: {type: number}
+            slowest:
+              type: array
+              description: >
+                Slowest endpoints by max latency (at most 5), one row per method+uri (status codes merged).
+                There is deliberately no cross-endpoint p95 — combining per-endpoint percentiles into a
+                single number is misleading.
+              items:
+                type: object
+                required: [method, uri, count, averageMs, maxMs]
+                properties:
+                  method: {type: string}
+                  uri: {type: string, description: 'Micrometer uri template, e.g. /api/v1/backtests/{runId}.'}
+                  count: {type: integer}
+                  averageMs: {type: number}
+                  maxMs: {type: number}
+    AdminSystemJvm:
+      type: object
+      required: [javaVersion, jvmName, uptimeSeconds, heapUsedBytes, heapCommittedBytes, heapMaxBytes, nonHeapUsedBytes, threadCount, peakThreadCount, garbageCollectors]
+      properties:
+        javaVersion: {type: string}
+        jvmName: {type: string}
+        uptimeSeconds: {type: integer}
+        heapUsedBytes: {type: integer}
+        heapCommittedBytes: {type: integer}
+        heapMaxBytes: {type: integer, description: '-1 when the heap has no upper bound.'}
+        nonHeapUsedBytes: {type: integer}
+        threadCount: {type: integer}
+        peakThreadCount: {type: integer}
+        garbageCollectors:
+          type: array
+          items: {$ref: '#/components/schemas/AdminSystemGarbageCollector'}
+    AdminSystemGarbageCollector:
+      type: object
+      required: [name, collectionCount, collectionTimeMs]
+      properties:
+        name: {type: string}
+        collectionCount: {type: integer}
+        collectionTimeMs: {type: integer}
+    AdminSystemOs:
+      type: object
+      required: [name, version, arch, availableProcessors, loadAverage, physicalTotalBytes, physicalFreeBytes, processCpuLoad, systemCpuLoad]
+      properties:
+        name: {type: string}
+        version: {type: string}
+        arch: {type: string}
+        availableProcessors: {type: integer}
+        loadAverage: {type: number, description: '-1 when the platform cannot report it.'}
+        physicalTotalBytes: {type: integer}
+        physicalFreeBytes: {type: integer}
+        processCpuLoad: {type: number, description: '0..1, or -1 when unavailable.'}
+        systemCpuLoad: {type: number, description: '0..1, or -1 when unavailable.'}
+    AdminSystemDisk:
+      type: object
+      required: [path, totalBytes, usableBytes]
+      properties:
+        path: {type: string}
+        totalBytes: {type: integer}
+        usableBytes: {type: integer}
+    AdminAnalytics:
+      type: object
+      description: 'Time-dimension aggregation and structural distribution over a rolling UTC-day window.'
+      required: [generatedAt, range, runs, users, duration, usage, failures]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        range: {$ref: '#/components/schemas/AdminAnalyticsRange'}
+        runs: {$ref: '#/components/schemas/AdminAnalyticsRuns'}
+        users: {$ref: '#/components/schemas/AdminAnalyticsUsers'}
+        duration: {$ref: '#/components/schemas/AdminAnalyticsDuration'}
+        usage:
+          type: array
+          description: 'Per-feature submission counts in the window, ordered by count desc.'
+          items: {$ref: '#/components/schemas/AdminAnalyticsFeatureUsage'}
+        failures:
+          type: array
+          description: 'Error-code distribution for failed/timed-out runs in the window, ordered by count desc.'
+          items: {$ref: '#/components/schemas/AdminAnalyticsFailureReason'}
+    AdminAnalyticsRange:
+      type: object
+      required: [from, to, days]
+      properties:
+        from: {type: string, format: date, description: 'Inclusive start day (UTC).'}
+        to: {type: string, format: date, description: 'Inclusive end day (UTC).'}
+        days: {type: integer, description: 'Window length after clamping to 1..365.'}
+    AdminAnalyticsRuns:
+      type: object
+      required: [daily, total, succeeded, failed, timedOut, successRate]
+      properties:
+        daily:
+          type: array
+          description: 'One entry per UTC day in the window; days without data are filled with zeros.'
+          items: {$ref: '#/components/schemas/AdminAnalyticsRunDay'}
+        total: {type: integer, description: 'Runs submitted in the window, including in-flight.'}
+        succeeded: {type: integer}
+        failed: {type: integer}
+        timedOut: {type: integer}
+        successRate:
+          type: number
+          description: 'succeeded / (succeeded + failed + timedOut); 0 when nothing finished. In-flight runs are excluded from the denominator.'
+    AdminAnalyticsRunDay:
+      type: object
+      required: [date, total, succeeded, failed, timedOut]
+      properties:
+        date: {type: string, format: date}
+        total: {type: integer}
+        succeeded: {type: integer}
+        failed: {type: integer}
+        timedOut: {type: integer}
+    AdminAnalyticsUsers:
+      type: object
+      required: [daily, total, newInRange]
+      properties:
+        daily:
+          type: array
+          description: 'One entry per UTC day in the window; days without data are filled with zeros.'
+          items: {$ref: '#/components/schemas/AdminAnalyticsUserDay'}
+        total: {type: integer, description: 'Cumulative user count (context for the trend, not a management entry point).'}
+        newInRange: {type: integer}
+    AdminAnalyticsUserDay:
+      type: object
+      required: [date, newUsers, activeUsers]
+      properties:
+        date: {type: string, format: date}
+        newUsers: {type: integer}
+        activeUsers: {type: integer, description: 'Distinct owners that submitted a backtest that day.'}
+    AdminAnalyticsDuration:
+      type: object
+      required: [daily]
+      properties:
+        daily:
+          type: array
+          description: 'One entry per UTC day in the window; fields are null on days with no samples.'
+          items: {$ref: '#/components/schemas/AdminAnalyticsDurationDay'}
+    AdminAnalyticsDurationDay:
+      type: object
+      required: [date]
+      properties:
+        date: {type: string, format: date}
+        averageMs: {type: [number, 'null'], description: 'Average execution duration.'}
+        p95Ms: {type: [number, 'null'], description: '95th percentile execution duration.'}
+        averageQueueMs: {type: [number, 'null'], description: 'Average queue wait, from submit to start.'}
+    AdminAnalyticsFeatureUsage:
+      type: object
+      required: [feature, count]
+      properties:
+        feature: {type: string, description: 'One of backtest, factor_research, simulator.'}
+        count: {type: integer}
+    AdminAnalyticsFailureReason:
+      type: object
+      required: [reason, count]
+      properties:
+        reason: {type: string, description: 'Backtest error_code; UNKNOWN when the code is missing.'}
+        count: {type: integer}
+    StrategyCategory:
+      type: object
+      description: 'A node in the administrator-maintained strategy taxonomy. Hierarchy depth is unbounded.'
+      required: [id, name, visibility, sortOrder, tags, strategyCount, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: [string, 'null']}
+        parentId: {type: [string, 'null'], description: 'null for a root category.'}
+        parentName: {type: [string, 'null'], description: 'Denormalized parent name; null for a root category.'}
+        visibility: {type: string, enum: [public, private], description: 'Only public categories are exposed to end users via /api/v1/strategy-categories.'}
+        sortOrder: {type: integer}
+        tags: {type: array, items: {type: string}}
+        strategyCount:
+          type: integer
+          description: 'Strategies directly assigned to this category, excluding soft-deleted ones and excluding descendants.'
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    StrategyCategoryList:
+      type: object
+      required: [items, tags]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/StrategyCategory'}}
+        tags: {type: array, items: {type: string}, description: 'Distinct tags across all categories, alphabetical.'}
+    AdminStrategyCategoryRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string}
+        name: {type: string}
+    StrategyCategoryRef:
+      type: object
+      description: 'Minimal category reference (id + name) shown on user-facing strategy views. Read-only for users.'
+      required: [id, name]
+      properties:
+        id: {type: string}
+        name: {type: string}
+    AdminStrategySummary:
+      type: object
+      required: [id, name, ownerId, status, categories]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        ownerId: {type: string}
+        ownerName: {type: [string, 'null']}
+        status: {enum: [draft, active, archived]}
+        createdAt: {type: [string, 'null'], format: date-time}
+        updatedAt: {type: [string, 'null'], format: date-time}
+        currentVersionId: {type: [string, 'null']}
+        categories: {type: array, items: {$ref: '#/components/schemas/AdminStrategyCategoryRef'}}
+        lastTotalReturn: {type: [number, 'null']}
+        lastMaxDrawdown: {type: [number, 'null']}
+        lastAnnualizedReturn: {type: [number, 'null']}
+        lastBacktestAt: {type: [string, 'null'], format: date-time}
+    AdminStrategyPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AdminStrategySummary'}}
+        total: {type: integer, format: int64}
+        page: {type: integer, minimum: 1}
+        pageSize: {type: integer, minimum: 1}
+    AdminStrategyDetailVersion:
+      type: object
+      required: [id, versionNo, code, parameters]
+      properties:
+        id: {type: string}
+        versionNo: {type: integer}
+        code: {type: string}
+        parameters: {type: object, additionalProperties: true}
+        codeHash: {type: [string, 'null']}
+        createdAt: {type: [string, 'null'], format: date-time}
+    AdminStrategyDetail:
+      type: object
+      required: [id, name, ownerId, status, categories]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: [string, 'null']}
+        ownerId: {type: string}
+        ownerName: {type: [string, 'null']}
+        status: {enum: [draft, active, archived]}
+        strategyType: {type: [string, 'null'], deprecated: true, description: 'Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.'}
+        createdAt: {type: [string, 'null'], format: date-time}
+        updatedAt: {type: [string, 'null'], format: date-time}
+        categories: {type: array, items: {$ref: '#/components/schemas/AdminStrategyCategoryRef'}}
+        currentVersion:
+          anyOf:
+            - {$ref: '#/components/schemas/AdminStrategyDetailVersion'}
+            - {type: 'null'}
+    StrategyCategoryStatistics:
+      type: object
+      required: [totalCategories, totalStrategies, averageStrategiesPerCategory, categoryDistribution]
+      properties:
+        totalCategories: {type: integer}
+        totalStrategies: {type: integer, description: 'Distinct non-deleted strategies assigned to at least one category.'}
+        averageStrategiesPerCategory:
+          type: number
+          description: 'Assignment rows divided by category count — a strategy in two categories counts twice here, once in totalStrategies.'
+        categoryDistribution:
+          type: array
+          description: 'Per-category direct strategy counts, descending; categories with no strategies are omitted.'
+          items:
+            type: object
+            required: [categoryId, name, strategyCount]
+            properties:
+              categoryId: {type: string}
+              name: {type: string}
+              strategyCount: {type: integer}
+    StrategyCategoryUpsertRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        description: {type: [string, 'null'], maxLength: 2000}
+        parentId: {type: [string, 'null'], description: 'null creates a root category.'}
+        visibility: {type: string, enum: [public, private], default: public}
+        sortOrder: {type: integer, default: 0}
+        tags:
+          type: array
+          maxItems: 20
+          items: {type: string, maxLength: 60}
+    StrategyCategoryAssignRequest:
+      type: object
+      additionalProperties: false
+      required: [strategyIds]
+      properties:
+        strategyIds:
+          type: array
+          minItems: 1
+          items: {type: string, minLength: 1}
+    StrategyOption:
+      type: object
+      description: 'Minimal strategy projection for the category picker; no code or version content.'
+      required: [id, name, status]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        ownerName: {type: [string, 'null']}
+        status: {type: string}
+        strategyType: {type: [string, 'null'], deprecated: true, description: 'Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.'}
     CategoryPolicyPublishRequest:
       type: object
       additionalProperties: false
@@ -3247,7 +4286,7 @@ components:
         delta: {type: string, pattern: '^-?(0|[1-9][0-9]*)(\\.[0-9]{1,4})?$'}
     PointsAdminAdjustmentBatch:
       type: object
-      required: [id, actorId, idempotencyKey, reason, itemCount, grantTotal, deductTotal, createdAt, replayed]
+      required: [id, actorId, idempotencyKey, reason, itemCount, grantTotal, deductTotal, createdAt, replayed, items]
       properties:
         id: {type: string}
         actorId: {type: string}
@@ -3258,6 +4297,24 @@ components:
         deductTotal: {type: string}
         createdAt: {type: string, format: date-time}
         replayed: {type: boolean}
+        items:
+          type: array
+          description: Per-user outcome, reconstructed from the points ledger by idempotency key so replays return the same list.
+          items: {$ref: '#/components/schemas/PointsAdminAdjustmentBatchItem'}
+    PointsAdminAdjustmentBatchItem:
+      type: object
+      required: [userId, delta, balanceAfter]
+      properties:
+        userId: {type: string}
+        delta: {type: string}
+        balanceAfter:
+          type: [string, 'null']
+          description: Available balance after the adjustment.
+    PointsAdminAdjustmentBatchList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PointsAdminAdjustmentBatch'}}
     AdminPointsPricingRule:
       type: object
       required: [basePoints, perDateDayPoints, perMillionCapitalPoints, minimumPoints, quoteTtlSeconds]
@@ -3281,13 +4338,17 @@ components:
         replayed: {type: boolean}
     AdminPointsPricingSummary:
       type: object
-      required: [categoryId, categoryCode, categoryName, current, drafts]
+      required: [categoryId, categoryCode, categoryName, current, drafts, history]
       properties:
         categoryId: {type: string}
         categoryCode: {type: string}
         categoryName: {type: string}
         current: {$ref: '#/components/schemas/AdminPointsPricingVersion', nullable: true}
         drafts: {type: array, items: {$ref: '#/components/schemas/AdminPointsPricingVersion'}}
+        history:
+          type: array
+          description: Version history newest first, including previously published versions.
+          items: {$ref: '#/components/schemas/AdminPointsPricingVersion'}
     AdminPointsPricingRequest:
       type: object
       additionalProperties: false
@@ -3406,6 +4467,11 @@ components:
           schema: {$ref: '#/components/schemas/ErrorResponse'}
     ConflictError:
       description: State or idempotency conflict
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    InternalError:
+      description: Operation failed or the service is not configured for it
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorResponse'}

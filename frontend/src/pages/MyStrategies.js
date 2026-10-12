@@ -296,6 +296,14 @@ const MyStrategies = () => {
                         </span>
                       </div>
 
+                      <div className="ms-card-categories">
+                        {Array.isArray(strategy.categories) && strategy.categories.length > 0
+                          ? strategy.categories.map((category) => (
+                            <span className="ms-card-cat" key={category.id}>{category.name}</span>
+                          ))
+                          : <span className="ms-card-cat empty">未分类</span>}
+                      </div>
+
                       <p className="ms-card-desc">{strategy.description || '暂无策略描述'}</p>
 
                       <div aria-label="回测指标" className="ms-metrics">

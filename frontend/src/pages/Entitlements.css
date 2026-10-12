@@ -1,1 +1,487 @@
-.entitlements-page .section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}.entitlements-page .section-heading span{color:#8c8c8c;font-size:12px}.entitlements-page .ledger-table-wrap{overflow-x:auto}.entitlements-page .ledger-table{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}.entitlements-page .ledger-table th,.entitlements-page .ledger-table td{padding:10px 8px;border-bottom:1px solid #f5f5f5;text-align:left;white-space:nowrap}.entitlements-page .ledger-table th{color:#8c8c8c;font-weight:500}.entitlements-page .ledger-type{display:inline-block;padding:3px 7px;border-radius:4px;background:#f5f5f5;color:#595959}.entitlements-page .ledger-type-hold{background:#fff7e6;color:#ad6800}.entitlements-page .ledger-type-grant,.entitlements-page .ledger-type-release,.entitlements-page .ledger-type-refund{background:#f6ffed;color:#389e0d}
+.entitlements-page {
+  --ent-ink: #1A2332;
+  --ent-muted: #5C6B7A;
+  --ent-line: #D5DCE6;
+  --ent-surface: #fff;
+  --ent-subtle: #F3F7FA;
+  --ent-track: #EEF2F6;
+  --ent-up: #237804;
+  --ent-down: #cf1322;
+  --ent-run: #1677ff;
+  --ent-wait: #d48806;
+  color: var(--ent-ink);
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.workspace-theme-dark .entitlements-page {
+  --ent-ink: #EDF5F3;
+  --ent-muted: #9AACAE;
+  --ent-line: #26353A;
+  --ent-surface: #111A1E;
+  --ent-subtle: #162126;
+  --ent-track: #1F2C31;
+  --ent-up: #73d13d;
+  --ent-down: #ff7875;
+  --ent-run: #69b1ff;
+  --ent-wait: #ffc53d;
+}
+
+/* ── 页头 ─────────────────────────────────────────── */
+.ent-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--ent-line);
+}
+
+.ent-header h2 {
+  margin: 0;
+  color: var(--ent-ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ent-header p {
+  margin: 6px 0 0;
+  color: var(--ent-muted);
+  font-size: 13px;
+}
+
+.ent-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.ent-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--ent-line);
+  border-radius: 2px;
+  color: var(--ent-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ent-header-note {
+  color: var(--ent-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 面板栅格 ─────────────────────────────────────── */
+.ent-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.ent-panel {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--ent-line);
+  border-radius: 2px;
+  background: var(--ent-surface);
+}
+
+.ent-span {
+  grid-column: 1 / -1;
+}
+
+.entitlements-page > .ent-panel {
+  margin-top: 20px;
+}
+
+.ent-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ent-panel-head h3 {
+  margin: 0;
+  color: var(--ent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ent-panel-hint {
+  color: var(--ent-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 积分账户 ─────────────────────────────────────── */
+.ent-points-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ent-points-value {
+  color: var(--ent-ink);
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-points-unit {
+  color: var(--ent-muted);
+  font-size: 12px;
+}
+
+.ent-points-caption {
+  margin: 3px 0 0;
+  color: var(--ent-muted);
+  font-size: 12px;
+}
+
+.ent-points-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 18px 0 0;
+  padding-top: 15px;
+  border-top: 1px solid var(--ent-line);
+}
+
+.ent-points-metrics > div {
+  padding: 0 16px;
+  border-left: 1px solid var(--ent-line);
+}
+
+.ent-points-metrics > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.ent-points-metrics dt {
+  margin: 0;
+  color: var(--ent-muted);
+  font-size: 11px;
+}
+
+.ent-points-metrics dd {
+  margin: 5px 0 0;
+  color: var(--ent-ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-points-metrics small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ent-muted);
+  font-size: 11px;
+}
+
+/* ── 资源额度 ─────────────────────────────────────── */
+.ent-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ent-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ent-limit-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ent-limit-label {
+  color: var(--ent-muted);
+  font-size: 13px;
+}
+
+.ent-limit-value {
+  color: var(--ent-ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-limit-value em {
+  color: var(--ent-muted);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.ent-quota-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ent-track);
+  overflow: hidden;
+}
+
+.ent-quota-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ent-run);
+  transition: width 0.3s ease;
+}
+
+.ent-limit.is-high .ent-quota-bar > span {
+  background: var(--ent-wait);
+}
+
+.ent-limit.is-full .ent-quota-bar > span {
+  background: var(--ent-down);
+}
+
+/* ── 功能权限 ─────────────────────────────────────── */
+.ent-perms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 40px;
+}
+
+.ent-perm-group {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.ent-perm-domain {
+  padding-top: 5px;
+  color: var(--ent-muted);
+  font-size: 12px;
+}
+
+.ent-perm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ent-perm-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--ent-line);
+  border-radius: 2px;
+  color: var(--ent-ink);
+  font-size: 12px;
+  cursor: default;
+}
+
+.ent-perm-chip:hover {
+  border-color: var(--ent-ink);
+}
+
+/* ── 临时例外 ─────────────────────────────────────── */
+.ent-overrides {
+  display: flex;
+  flex-direction: column;
+}
+
+.ent-override {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--ent-line);
+}
+
+.ent-override:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.ent-override-scope {
+  color: var(--ent-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ent-override-chip {
+  padding: 3px 9px;
+  border-radius: 2px;
+  font-size: 12px;
+}
+
+.ent-override-chip.is-add {
+  background: rgba(35, 120, 4, 0.1);
+  color: var(--ent-up);
+}
+
+.ent-override-chip.is-remove {
+  background: rgba(207, 19, 34, 0.1);
+  color: var(--ent-down);
+}
+
+.ent-override-note {
+  color: var(--ent-muted);
+  font-size: 12px;
+}
+
+.ent-override-period {
+  margin-left: auto;
+  color: var(--ent-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 积分流水 ─────────────────────────────────────── */
+.ent-delta {
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-delta.is-up {
+  color: var(--ent-up);
+}
+
+.ent-delta.is-down {
+  color: var(--ent-down);
+}
+
+.ent-ledger-type {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.ent-ledger-type.tone-credit { color: #237804; background: rgba(35, 120, 4, 0.1); }
+.ent-ledger-type.tone-hold { color: #874d00; background: rgba(212, 136, 6, 0.12); }
+.ent-ledger-type.tone-settle { color: #0958d9; background: rgba(22, 119, 255, 0.1); }
+.ent-ledger-type.tone-admin { color: #531dab; background: rgba(114, 46, 209, 0.1); }
+.ent-ledger-type.tone-neutral { color: #595959; background: rgba(0, 0, 0, 0.05); }
+
+.workspace-theme-dark .ent-ledger-type.tone-credit { color: #73d13d; background: rgba(115, 209, 61, 0.16); }
+.workspace-theme-dark .ent-ledger-type.tone-hold { color: #ffc53d; background: rgba(255, 197, 61, 0.16); }
+.workspace-theme-dark .ent-ledger-type.tone-settle { color: #69b1ff; background: rgba(105, 177, 255, 0.16); }
+.workspace-theme-dark .ent-ledger-type.tone-admin { color: #b37feb; background: rgba(179, 127, 235, 0.16); }
+.workspace-theme-dark .ent-ledger-type.tone-neutral { color: #9AACAE; background: rgba(255, 255, 255, 0.08); }
+
+.ent-ledger .ant-table {
+  background: transparent;
+}
+
+.ent-ledger .ant-table-thead > tr > th {
+  font-weight: 600;
+}
+
+.ent-ledger-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ent-ledger-count {
+  color: var(--ent-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-ledger-pager {
+  display: flex;
+  gap: 8px;
+}
+
+.ent-more {
+  padding: 4px 14px;
+  border: 1px solid var(--ent-line);
+  border-radius: 2px;
+  background: var(--ent-surface);
+  color: var(--ent-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ent-more:hover:not(:disabled) {
+  border-color: var(--ent-ink);
+}
+
+.ent-more:disabled {
+  color: var(--ent-muted);
+  cursor: default;
+}
+
+/* ── 空态 / 错误 ──────────────────────────────────── */
+.ent-empty {
+  padding: 16px 0;
+  color: var(--ent-muted);
+  font-size: 13px;
+}
+
+.ent-error {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--ent-muted);
+  font-size: 13px;
+}
+
+.ent-error button {
+  padding: 4px 12px;
+  border: 1px solid var(--ent-line);
+  border-radius: 2px;
+  background: var(--ent-surface);
+  color: var(--ent-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ent-error button:hover {
+  border-color: var(--ent-ink);
+}
+
+/* ── 响应式 ───────────────────────────────────────── */
+@media (max-width: 900px) {
+  .ent-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ent-perms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .ent-header {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .ent-points-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px 0;
+  }
+
+  .ent-points-metrics > div {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .ent-perm-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .ent-override-period {
+    margin-left: 0;
+  }
+}

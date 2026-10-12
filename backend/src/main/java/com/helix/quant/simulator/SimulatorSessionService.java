@@ -36,17 +36,24 @@ public class SimulatorSessionService {
     private final SimulatorSessionRepository sessions;
     private final BacktestRunRepository backtests;
     private final BacktestCatalogRepository catalog;
+    private final SimulatorCapitalService capital;
 
     public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests) {
-        this(sessions, backtests, null);
+        this(sessions, backtests, null, null);
+    }
+
+    public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests,
+                                   BacktestCatalogRepository catalog) {
+        this(sessions, backtests, catalog, null);
     }
 
     @Autowired
     public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests,
-                                   BacktestCatalogRepository catalog) {
+                                   BacktestCatalogRepository catalog, SimulatorCapitalService capital) {
         this.sessions = sessions;
         this.backtests = backtests;
         this.catalog = catalog;
+        this.capital = capital;
     }
 
     /**
@@ -81,9 +88,12 @@ public class SimulatorSessionService {
             throw new SimulatorValidationException("回测快照缺少数据集");
         }
         List<String> symbols = stringList(snapshot.get("symbols"));
-        BigDecimal initialCapital = decimal(snapshot.get("initialCapital"));
+        // 启动资金优先取请求里的手动金额（从资金账户划拨）；未提供时回退到回测快照的初始资金。
+        BigDecimal initialCapital = request.initialCapital() != null
+                ? request.initialCapital()
+                : decimal(snapshot.get("initialCapital"));
         if (initialCapital == null || initialCapital.signum() <= 0) {
-            throw new SimulatorValidationException("回测快照缺少有效初始资金");
+            throw new SimulatorValidationException("启动资金必须大于 0");
         }
 
         DatasetBounds bounds = resolveDatasetBounds(dataset);
@@ -150,7 +160,12 @@ public class SimulatorSessionService {
                 sourceStrategyName,
                 sourceDateRangeStart,
                 sourceDateRangeEnd);
-        return SimulatorSessionResponse.from(sessions.insert(created));
+        sessions.insert(created);
+        // 从资金账户划拨启动资金；余额不足会抛校验异常并回滚整个创建事务
+        if (capital != null) {
+            capital.allocate(ownerId, created.id(), initialCapital);
+        }
+        return SimulatorSessionResponse.from(created);
     }
 
     /** 从 live catalog 解析数据集 coverage 与最新完整交易日，并校验后者位于 coverage 内。 */
@@ -286,7 +301,32 @@ public class SimulatorSessionService {
         if (!sessions.updateStatus(sessionId, ownerId, "STOPPED")) {
             throw new SimulatorStateConflictException(sessionId);
         }
+        // 结算：按当前总市值归还资金账户（尚未推进过时回退到启动资金），并记入流水
+        if (capital != null) {
+            capital.settleFromLatest(ownerId, sessionId, session.initialCapital());
+        }
         return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
+    }
+
+    /**
+     * 删除会话及其历史数据。
+     *
+     * <p>未停止的会话先按当前市值停止并结算，把资金回收进资金池，再移除会话本体——「删除」不会
+     * 悄悄吞掉仍在占用的资金。已经真实发生过的划拨/结算流水保留用于对账。有进行中的推进或追赶
+     * 任务时拒绝，避免回调写回已删除的会话。</p>
+     */
+    @Transactional
+    public void delete(String ownerId, String sessionId) {
+        SimulatorSessionRecord session = requireOwned(ownerId, sessionId);
+        if (sessions.hasInFlightWork(sessionId)) {
+            throw new SimulatorValidationException("会话有正在进行的推进或追赶任务，请等待其结束后再删除");
+        }
+        if (!"STOPPED".equals(session.status())) {
+            stop(ownerId, sessionId, false);
+        }
+        if (!sessions.deleteByIdForOwner(sessionId, ownerId)) {
+            throw new SimulatorNotFoundException(sessionId);
+        }
     }
 
     /** 校验会话归属当前用户，否则抛 {@link SimulatorNotFoundException}。 */

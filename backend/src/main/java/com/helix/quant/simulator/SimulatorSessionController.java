@@ -6,6 +6,7 @@ import com.helix.quant.entitlement.PermissionChecker;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -93,6 +94,15 @@ public class SimulatorSessionController {
         AuthPrincipal principal = requirePrincipal(authentication);
         permissions.requirePermission(principal.userId(), "SIMULATOR_WRITE");
         return sessions.stop(principal.userId(), sessionId, liquidate);
+    }
+
+    /** 删除会话及其历史；未停止的会话会先停止并结算，把资金回收进资金池。返回 204。 */
+    @DeleteMapping("/{sessionId}")
+    public ResponseEntity<Void> delete(Authentication authentication, @PathVariable String sessionId) {
+        AuthPrincipal principal = requirePrincipal(authentication);
+        permissions.requirePermission(principal.userId(), "SIMULATOR_WRITE");
+        sessions.delete(principal.userId(), sessionId);
+        return ResponseEntity.noContent().build();
     }
 
     /** 提交单日推进；请求体可省略，tradeDate 为空时由服务端推导下一交易日。返回 202。 */

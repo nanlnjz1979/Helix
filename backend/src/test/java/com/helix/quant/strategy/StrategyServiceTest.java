@@ -52,6 +52,54 @@ class StrategyServiceTest {
     }
 
     @Test
+    void assignsSelectedCategoriesWhenCreating() {
+        StrategyRepository repository = mock(StrategyRepository.class);
+        StrategyService service = new StrategyService(repository);
+        CreateStrategyRequest request = new CreateStrategyRequest(
+                "均线策略", "", "技术指标", runnableCode(), Map.of(),
+                java.util.List.of(" sc_trend ", "sc_ml", "sc_ml"));
+        when(repository.create(eq("usr_1"), eq(request), anyString()))
+                .thenReturn(new StrategyCreated("st_1", "均线策略", "技术指标", "draft", "sv_1", 1,
+                        "sha256:fixture", OffsetDateTime.now()));
+
+        service.create("usr_1", request);
+
+        // 归一化：去空白 + 去重后写入归属
+        verify(repository).replaceCategories("st_1", java.util.List.of("sc_trend", "sc_ml"), "usr_1");
+    }
+
+    @Test
+    void doesNotTouchCategoriesWhenCreateOmitsThem() {
+        StrategyRepository repository = mock(StrategyRepository.class);
+        StrategyService service = new StrategyService(repository);
+        CreateStrategyRequest request = new CreateStrategyRequest(
+                "均线策略", "", "技术指标", runnableCode(), Map.of());
+        when(repository.create(eq("usr_1"), eq(request), anyString()))
+                .thenReturn(new StrategyCreated("st_1", "均线策略", "技术指标", "draft", "sv_1", 1,
+                        "sha256:fixture", OffsetDateTime.now()));
+
+        service.create("usr_1", request);
+
+        verify(repository, org.mockito.Mockito.never())
+                .replaceCategories(anyString(), org.mockito.ArgumentMatchers.anyList(), anyString());
+    }
+
+    @Test
+    void replacesCategoriesOnUpdateWhenProvided() {
+        StrategyRepository repository = mock(StrategyRepository.class);
+        StrategyService service = new StrategyService(repository);
+        UpdateStrategyRequest request = new UpdateStrategyRequest(
+                "均线策略", "", "技术指标", runnableCode(), Map.of(), java.util.List.of("sc_trend"));
+        when(repository.update(eq("usr_1"), eq("st_1"), eq(request), anyString()))
+                .thenReturn(new StrategyUpdated("st_1", "均线策略", "技术指标", "draft", "sv_2", 2,
+                        "sha256:fixture", OffsetDateTime.now()));
+
+        service.update("usr_1", "st_1", request);
+
+        verify(repository).replaceCategories("st_1", java.util.List.of("sc_trend"), "usr_1");
+    }
+
+    @Test
     void acceptsQweSdkScriptStrategyWithMainRuntimeEntrypoint() {
         StrategyRepository repository = mock(StrategyRepository.class);
         StrategyService service = new StrategyService(repository);

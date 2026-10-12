@@ -312,3 +312,29 @@
     transition: none !important;
   }
 }
+
+/* ── 夜间模式 ─────────────────────────────────────── */
+.workspace-theme-dark .bt-create {
+  --bt-ink: #EDF5F3;
+  --bt-scale: #9AACAE;
+  --bt-rule: #26353A;
+  --bt-paper: #111A1E;
+  --bt-desk: #0B1114;
+  --bt-up: #ff7875;
+  --bt-down: #73d13d;
+}
+
+/* 主按钮底色取自 --bt-ink，夜间反相后必须同时改文字色，否则白底白字 */
+.workspace-theme-dark .bt-create-buttons .ant-btn-primary {
+  background: #E8EDF2 !important;
+  border-color: #E8EDF2 !important;
+  color: #111A1E !important;
+}
+
+.workspace-theme-dark .bt-create-buttons .ant-btn-primary:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: #FFFFFF !important;
+  color: #111A1E !important;
+}
+
+.workspace-theme-dark .bt-create-actions { background: #162126; }

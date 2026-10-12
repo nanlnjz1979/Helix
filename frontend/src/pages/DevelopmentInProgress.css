@@ -52,3 +52,18 @@
   background: #4096ff;
   border-color: #4096ff;
 }
+
+/* ── 夜间模式 ─────────────────────────────────────── */
+.workspace-theme-dark .development-panel {
+  border-color: #26353A;
+  background: #111A1E;
+  box-shadow: none;
+}
+
+.workspace-theme-dark .development-panel h1 { color: #EDF5F3; }
+.workspace-theme-dark .development-panel p { color: #9AACAE; }
+
+.workspace-theme-dark .development-status {
+  background: #2A2416;
+  color: #E8C46A;
+}

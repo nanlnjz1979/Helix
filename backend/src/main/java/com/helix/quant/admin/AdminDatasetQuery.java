@@ -1,0 +1,30 @@
+package com.helix.quant.admin;
+
+/**
+ * 数据集列表查询条件。
+ *
+ * @param q               模糊匹配数据集 id（大小写不敏感、包含匹配）
+ * @param datasetId       精确匹配数据集 id（用于「按数据集聚合」视图下钻到某个数据集的历史版本）
+ * @param lifecycleStatus 精确匹配生命周期状态（registered/ready/blocked/withdrawn）
+ * @param qualityStatus   精确匹配质量状态（ready/warning/blocked）
+ * @param storageMode     精确匹配存储类型（immutable_table/current_view）
+ * @param groupBy         归并方式；{@code dataset} 表示按数据集 id 归并，null 表示不归并
+ * @param page            页码，1-based
+ * @param pageSize        每页条数
+ */
+public record AdminDatasetQuery(
+        String q,
+        String datasetId,
+        String lifecycleStatus,
+        String qualityStatus,
+        String storageMode,
+        String groupBy,
+        int page,
+        int pageSize) {
+
+    /** 兼容构造：不按具体数据集下钻（{@code datasetId} 为 null）。 */
+    public AdminDatasetQuery(String q, String lifecycleStatus, String qualityStatus, String storageMode,
+                             String groupBy, int page, int pageSize) {
+        this(q, null, lifecycleStatus, qualityStatus, storageMode, groupBy, page, pageSize);
+    }
+}

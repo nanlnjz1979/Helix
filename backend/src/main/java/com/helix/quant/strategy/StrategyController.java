@@ -110,8 +110,7 @@ public class StrategyController {
     /**
      * 编译指定策略的源码。
      *
-     * <p>先确认该策略归属当前用户（{@code service.get}），再校验入口契约：
-     * 仅接受 {@code qwesdk_callback_v1} 与 {@code qwesdk_script_v1} 两种，缺省为前者。</p>
+     * <p>先确认该策略归属当前用户（{@code service.get}），再交给 {@link #compileWithContract} 校验入口契约。</p>
      */
     @PostMapping("/{strategyId}/compile")
     public StrategyCompileResult compile(Authentication authentication,
@@ -120,13 +119,36 @@ public class StrategyController {
         AuthPrincipal principal = requirePrincipal(authentication);
         permissions.requirePermission(principal.userId(), "STRATEGY_READ");
         service.get(principal.userId(), strategyId);
+        return compileWithContract(request);
+    }
+
+    /**
+     * 编译**尚未保存**的草稿代码（新建策略时用）。
+     *
+     * <p>与 {@link #compile} 的区别：没有 strategyId，因此不做归属校验、也不落库——纯粹是「边写边检查」。
+     * 入口契约白名单与 {@link #compile} 完全一致。</p>
+     */
+    @PostMapping("/compile")
+    public StrategyCompileResult compileDraft(Authentication authentication,
+                                              @RequestBody StrategyCompileRequest request) {
+        AuthPrincipal principal = requirePrincipal(authentication);
+        permissions.requirePermission(principal.userId(), "STRATEGY_READ");
+        return compileWithContract(request);
+    }
+
+    /**
+     * 编译的共用校验：代码非空 + 入口契约白名单。
+     *
+     * <p>入口缺省为 {@code qwesdk_callback_v1}；只接受 {@code qwesdk_callback_v1} 与
+     * {@code qwesdk_script_v1} 两种版本化契约。</p>
+     */
+    private StrategyCompileResult compileWithContract(StrategyCompileRequest request) {
         if (request == null || request.code() == null || request.code().isBlank()) {
             throw new StrategyValidationException("策略代码不能为空");
         }
         String entryPoint = request.entryPoint() == null || request.entryPoint().isBlank()
                 ? "qwesdk_callback_v1"
                 : request.entryPoint();
-        // 入口白名单：只允许受支持的版本化入口契约。
         if (!entryPoint.equals("qwesdk_callback_v1") && !entryPoint.equals("qwesdk_script_v1")) {
             throw new StrategyValidationException("不支持的入口类型");
         }

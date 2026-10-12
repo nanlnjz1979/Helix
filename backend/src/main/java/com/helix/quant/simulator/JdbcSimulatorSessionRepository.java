@@ -97,6 +97,13 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
     }
 
     @Override
+    public List<String> listOwnerIds(int limit) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT owner_id FROM simulator_sessions ORDER BY owner_id LIMIT ?",
+                String.class, limit);
+    }
+
+    @Override
     public SimulatorSessionRecord insert(SimulatorSessionRecord session) {
         jdbc.update("""
                 INSERT INTO simulator_sessions
@@ -152,6 +159,38 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 WHERE id = ? AND owner_id = ?
                 """, toStatus, sessionId, ownerId);
         return updated == 1;
+    }
+
+    // 删除前置校验：仍有推进或追赶任务在跑时不允许删，避免回调写回已删会话
+    @Override
+    public boolean hasInFlightWork(String sessionId) {
+        Boolean inFlight = jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM simulator_day_advances
+                              WHERE session_id = ? AND status IN ('QUEUED', 'RUNNING'))
+                    OR EXISTS(SELECT 1 FROM simulator_catch_up_jobs
+                              WHERE session_id = ? AND status IN ('QUEUED', 'RUNNING'))
+                """, Boolean.class, sessionId, sessionId);
+        return Boolean.TRUE.equals(inFlight);
+    }
+
+    // 子表先删再删会话本体；资金流水刻意保留，划拨/结算已经真实发生过
+    @Override
+    public boolean deleteByIdForOwner(String sessionId, String ownerId) {
+        // 先确认归属，否则越权调用会连带删掉别人的从属数据
+        Integer owned = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM simulator_sessions WHERE id = ? AND owner_id = ?",
+                Integer.class, sessionId, ownerId);
+        if (owned == null || owned == 0) {
+            return false;
+        }
+        jdbc.update("DELETE FROM simulator_catch_up_jobs WHERE session_id = ?", sessionId);
+        jdbc.update("DELETE FROM simulator_risk_events WHERE session_id = ?", sessionId);
+        jdbc.update("DELETE FROM simulator_trades WHERE session_id = ?", sessionId);
+        jdbc.update("DELETE FROM simulator_position_snapshots WHERE session_id = ?", sessionId);
+        jdbc.update("DELETE FROM simulator_equity_curve WHERE session_id = ?", sessionId);
+        jdbc.update("DELETE FROM simulator_day_advances WHERE session_id = ?", sessionId);
+        jdbc.update("DELETE FROM simulator_sessions WHERE id = ? AND owner_id = ?", sessionId, ownerId);
+        return true;
     }
 
     private SimulatorSessionRecord mapOne(ResultSet rs, int rowNum) throws SQLException {

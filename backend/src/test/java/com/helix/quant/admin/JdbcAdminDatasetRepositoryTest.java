@@ -8,11 +8,13 @@ import org.springframework.jdbc.core.RowMapper;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
@@ -59,6 +61,75 @@ class JdbcAdminDatasetRepositoryTest {
                 .contains("INSERT INTO dataset_authorizations")
                 .contains("'PUBLIC'")
                 .contains("'BACKTEST'");
+    }
+
+    @Test
+    void findPageAppliesFiltersCompositeOrderAndOffset() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+
+        AdminDatasetPage page = new JdbcAdminDatasetRepository(jdbc)
+                .findPage(new AdminDatasetQuery("codex", "ready", "warning", "immutable_table", null, 2, 50));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+
+        assertThat(sql.getValue())
+                .contains("LOWER(dv.id) LIKE ?")
+                .contains("dv.lifecycle_status = ?")
+                .contains("dv.quality_status = ?")
+                .contains("dv.storage_mode = ?")
+                .contains("CASE dv.lifecycle_status")
+                .contains("LIMIT ? OFFSET ?");
+        // 筛选参数按顺序拼接后，再追加 LIMIT(pageSize) 与 OFFSET((page-1)*pageSize)。
+        assertThat(arguments.getValue()).containsExactly("%codex%", "ready", "warning", "immutable_table", 50, 50);
+        assertThat(page.page()).isEqualTo(2);
+        assertThat(page.pageSize()).isEqualTo(50);
+    }
+
+    @Test
+    void registerPassesDisplayNameToInsert() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        AtomicInteger queryCount = new AtomicInteger();
+        // 第一次查询（已存在校验）返回空；登记后的 findOne 回读返回摘要。
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenAnswer(invocation -> queryCount.getAndIncrement() == 0 ? List.of() : List.of(summary()));
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        new JdbcAdminDatasetRepository(jdbc).register(new DatasetAdminRequest(
+                "dataset", "v1", "sha256:abc", "none",
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-02"), "ready",
+                "stockdata", "internal", "CN_A_SHARE", "1d", "Asia/Shanghai",
+                "available", null, null, true, "v1", Map.of(), Map.of(),
+                LocalDate.parse("2026-01-02"), LocalDate.parse("2026-01-02"), Map.of(), "immutable_table", "A股日线"), "admin");
+
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, org.mockito.Mockito.times(2)).update(anyString(), arguments.capture());
+        assertThat(arguments.getAllValues().get(0)).contains("A股日线");
+    }
+
+    @Test
+    void findPageGroupedByDatasetUsesDistinctOnAndCountsDatasets() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+
+        new JdbcAdminDatasetRepository(jdbc)
+                .findPage(new AdminDatasetQuery(null, null, null, null, "dataset", 1, 50));
+
+        ArgumentCaptor<String> countSql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(countSql.capture(), eq(Long.class), any(Object[].class));
+        assertThat(countSql.getValue()).contains("COUNT(DISTINCT dv.id)");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), any(Object[].class));
+        assertThat(sql.getValue())
+                .contains("DISTINCT ON (dv.id)")
+                .contains("COUNT(*) OVER (PARTITION BY dv.id) AS version_count")
+                .contains("CASE t.lifecycle_status")
+                .contains("t.updated_at DESC");
     }
 
     private static AdminDatasetSummary summary() {

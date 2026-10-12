@@ -36,9 +36,9 @@ public class TemplateService {
         this(repository, strategyService, null);
     }
 
-    /** 分页列出模板，支持按名称模糊与风险等级过滤。 */
-    public TemplatePage list(String query, String riskLevel, String cursor, int pageSize) {
-        return repository.find(query, riskLevel, cursor, pageSize);
+    /** 分页列出模板，支持按名称模糊、风险等级与状态过滤。 */
+    public TemplatePage list(String query, String riskLevel, String status, String cursor, int pageSize) {
+        return repository.find(query, riskLevel, status, cursor, pageSize);
     }
 
     /** 取模板当前可见版本；不存在时抛 {@link TemplateNotFoundException}。 */

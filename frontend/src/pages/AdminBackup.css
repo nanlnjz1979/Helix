@@ -1,0 +1,44 @@
+/* 备份恢复页：健康度颜色走变量以适配明暗主题；数字等宽、2px 直角，对齐工作台终端风。 */
+.admin-backup-page {
+  --bk-ok: #237804;
+  --bk-warn: #b45309;
+  --bk-bad: #cf1322;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-theme-dark .admin-backup-page {
+  --bk-ok: #73d13d;
+  --bk-warn: #ffc069;
+  --bk-bad: #ff7875;
+}
+
+.admin-backup-page .ant-card,
+.admin-backup-page .ant-btn,
+.admin-backup-page .ant-table,
+.admin-backup-page .ant-table-container {
+  border-radius: 2px;
+}
+
+/* 恢复命令块：前景与背景必须成对设置，否则暗色主题下会出现浅底浅字读不出来。 */
+.admin-backup-commands {
+  margin: 0;
+  padding: 12px;
+  max-height: 420px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  /* 命令里有很长的路径，宁可折行也不要让内容横向藏起来——这页主要是给人照着敲的。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f6f8fa;
+  color: #1f2328;
+  border: 1px solid #d0d7de;
+  border-radius: 2px;
+}
+
+.admin-theme-dark .admin-backup-commands {
+  background: #111a1e;
+  color: #edf5f3;
+  border-color: #26353a;
+}

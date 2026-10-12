@@ -1,0 +1,129 @@
+.analytics {
+  --ana-ink: #1A2332;
+  --ana-muted: #5C6B7A;
+  --ana-line: #D5DCE6;
+  --ana-surface: #fff;
+  --ana-subtle: #F3F7FA;
+  width: 100%;
+  color: var(--ana-ink);
+}
+
+.admin-theme-dark .analytics {
+  --ana-ink: #EDF5F3;
+  --ana-muted: #9AACAE;
+  --ana-line: #26353A;
+  --ana-surface: #111A1E;
+  --ana-subtle: #162126;
+}
+
+.ana-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+/* ── KPI 卡 ───────────────────────────────────────── */
+.ana-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.ana-kpi {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ana-line);
+  border-radius: 2px;
+  background: var(--ana-surface);
+}
+
+.ana-kpi-label {
+  color: var(--ana-muted);
+  font-size: 12px;
+}
+
+.ana-kpi-value {
+  margin-top: 6px;
+  color: var(--ana-ink);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ana-kpi-hint {
+  margin-top: 4px;
+  color: var(--ana-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 面板栅格 ─────────────────────────────────────── */
+.ana-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.ana-panel {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--ana-line);
+  border-radius: 2px;
+  background: var(--ana-surface);
+}
+
+.ana-span {
+  grid-column: 1 / -1;
+}
+
+.ana-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.ana-panel-head h3 {
+  margin: 0;
+  color: var(--ana-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ana-panel-hint {
+  color: var(--ana-muted);
+  font-size: 11px;
+}
+
+.ana-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 260px;
+  color: var(--ana-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .ana-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .ana-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ana-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

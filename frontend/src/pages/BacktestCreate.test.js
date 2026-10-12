@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import BacktestCreate, { buildBacktestRequest, normalizeDateRangeForDataset } from './BacktestCreate';
+import BacktestCreate, {
+  buildBacktestRequest, formatStrategyParameters, normalizeDateRangeForDataset
+} from './BacktestCreate';
 import { typedBacktestClient, typedDatasetClient, typedStrategyClient } from '../services/typedHelixApi';
 
 jest.mock('../services/typedHelixApi', () => ({
@@ -77,6 +79,12 @@ test('labels a dataset by its display name and Chinese adjustment', async () => 
   expect(screen.queryByLabelText('标的')).not.toBeInTheDocument();
 });
 
+test('shows the initial capital in yuan and 万元 beside the field', async () => {
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+
+  expect(await screen.findByText(/= 10,000,000 元（1,000 万元）/)).toBeInTheDocument();
+});
+
 test('builds an automatic-universe request without client symbols or points', () => {
   const request = buildBacktestRequest({
     strategyVersionId: 'sv_1',
@@ -90,6 +98,32 @@ test('builds an automatic-universe request without client symbols or points', ()
   expect(request).not.toHaveProperty('symbols');
   expect(request).not.toHaveProperty('quotedPoints');
   expect(request).not.toHaveProperty('heldPoints');
+});
+
+test('parses strategy parameters from the raw textarea string', () => {
+  // 表单里这个字段始终是字符串（TextArea 的 value 就是它），解析必须放到提交这一步；
+  // 之前是在 onChange 里把解析后的对象写回同一个字段，界面就变成了 "[object Object]"。
+  const request = buildBacktestRequest({
+    strategyVersionId: 'sv_1',
+    parameters: '{"beforeStartDays": 400}',
+    dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
+    initialCapital: 100000,
+    benchmark: '000300.SH'
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '前复权' });
+
+  expect(request.parameters).toEqual({ beforeStartDays: 400 });
+});
+
+test('rejects malformed strategy parameters with an actionable message', () => {
+  const build = () => buildBacktestRequest({
+    strategyVersionId: 'sv_1',
+    parameters: '{"beforeStartDays": ',
+    dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
+    initialCapital: 100000,
+    benchmark: '000300.SH'
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '前复权' });
+
+  expect(build).toThrow(/不是合法 JSON/);
 });
 
 test('quotes a backtest without a client-selected symbol list', async () => {
@@ -119,9 +153,7 @@ test('uses the saved QWeSDK entry point when selecting a generated factor strate
   fireEvent.click(await screen.findByText('因子组合策略', { selector: '.ant-select-item-option-content' }));
 
   await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledWith('st_factor'));
-  await waitFor(() => expect(
-    screen.getByText('自定义运行脚本', { selector: '.ant-select-selection-item' })
-  ).toBeInTheDocument());
+  expect(await screen.findByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
   expect(screen.getByText(/main\(runtime\).*自行组织执行流程/)).toBeInTheDocument();
 });
 
@@ -129,12 +161,89 @@ test('explains the strategy execution modes in plain language', async () => {
   render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
   await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
 
-  expect(screen.getByText('按回测流程运行（推荐）', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  expect(screen.getByText('按回测流程运行', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
   expect(screen.getByText(/initialize.*按交易日.*handle_data.*处理行情/)).toBeInTheDocument();
+  // 两种模式最要紧的差别是预热行情，说明里必须写出来。
+  expect(screen.getByText(/不含区间前的预热行情/)).toBeInTheDocument();
 
   fireEvent.mouseDown(screen.getAllByRole('combobox').at(-1));
-  expect(await screen.findByText('按回测流程运行（推荐）', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+  expect(await screen.findByText('按回测流程运行', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
   expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+});
+
+test('keeps a manually chosen entry point when the strategy declaration cannot be read', async () => {
+  typedStrategyClient.list.mockResolvedValue({ items: [
+    { id: 'st_ok', name: '均线策略' },
+    { id: 'st_unreadable', name: '读不到声明的策略' }
+  ] });
+  typedStrategyClient.get.mockImplementation((id) => id === 'st_unreadable'
+    ? Promise.reject(new Error('offline'))
+    : Promise.resolve({ parameters: {} }));
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
+
+  // 手动把入口切成脚本式
+  fireEvent.mouseDown(screen.getAllByRole('combobox').at(-1));
+  fireEvent.click(await screen.findByText('自定义运行脚本', { selector: '.ant-select-item-option-content' }));
+  expect(await screen.findByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+
+  // 再选一个读不到声明的策略：手选值不能被静默重置回默认的按回测流程运行
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
+  fireEvent.click(await screen.findByText('读不到声明的策略', { selector: '.ant-select-item-option-content' }));
+
+  await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledWith('st_unreadable'));
+  expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+});
+
+test('formatStrategyParameters drops the entry point and renders nothing when empty', () => {
+  // 入口契约在页面上有独立的下拉框，不该再出现在参数框里。
+  expect(formatStrategyParameters({ beforeStartDays: 400, strategyEntryPoint: 'qwesdk_script_v1' }))
+    .toBe('{\n  "beforeStartDays": 400\n}');
+  // 只剩入口契约时等于没有可填参数，返回空串让占位符显示出来。
+  expect(formatStrategyParameters({ strategyEntryPoint: 'qwesdk_callback_v1' })).toBe('');
+  expect(formatStrategyParameters(null)).toBe('');
+  expect(formatStrategyParameters([1, 2])).toBe('');
+});
+
+test('prefills the parameters box from the selected strategy', async () => {
+  typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_1', name: '均线策略' }] });
+  typedStrategyClient.listVersions.mockResolvedValue({ items: [{ id: 'sv_1', versionNo: 1, codeHash: 'sha256:a', status: 'published' }] });
+  typedStrategyClient.get.mockResolvedValue({ parameters: { beforeStartDays: 400, strategyEntryPoint: 'qwesdk_script_v1' } });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
+
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
+  fireEvent.click(await screen.findByText('均线策略', { selector: '.ant-select-item-option-content' }));
+
+  const textarea = screen.getByPlaceholderText('{"window": 20}');
+  await waitFor(() => expect(textarea).toHaveValue('{\n  "beforeStartDays": 400\n}'));
+  expect(textarea.value).not.toContain('strategyEntryPoint');
+});
+
+test('keeps edited parameters when the same strategy is resolved again', async () => {
+  typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_1', name: '均线策略' }] });
+  typedStrategyClient.listVersions.mockResolvedValue({ items: [{ id: 'sv_1', versionNo: 1, codeHash: 'sha256:a', status: 'published' }] });
+  typedStrategyClient.get.mockResolvedValue({ parameters: { beforeStartDays: 400 } });
+  // 首次数据集目录失败 → 出现「重试目录」；重试后成功，会把同一个策略再解析一次。
+  typedDatasetClient.listReady.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [] });
+
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/backtest', state: { strategyId: 'st_1' } }]}>
+      <BacktestCreate />
+    </MemoryRouter>
+  );
+
+  const textarea = await screen.findByPlaceholderText('{"window": 20}');
+  await waitFor(() => expect(textarea).toHaveValue('{\n  "beforeStartDays": 400\n}'));
+
+  fireEvent.change(textarea, { target: { value: '{"beforeStartDays": 800}' } });
+  fireEvent.click(screen.getByRole('button', { name: /重试目录/ }));
+
+  // 同一策略被再次解析时不能覆盖用户已经改过的内容
+  await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledTimes(2));
+  expect(textarea).toHaveValue('{"beforeStartDays": 800}');
 });
 
 test('clamps a backtest date range to the selected dataset coverage', () => {
@@ -230,8 +339,10 @@ test('shows a strategy owner draft as runnable and labels its status', async () 
   const selects = await screen.findAllByRole('combobox');
   fireEvent.mouseDown(selects[0]);
   fireEvent.click(await screen.findByText('我的草稿策略', { selector: '.ant-select-item-option-content' }));
+  // 选中策略后默认选最新版本：v3 草稿被预选，标签会同时出现在选中项与下拉里
+  expect(await screen.findByText('v3 · 草稿')).toBeInTheDocument();
   fireEvent.mouseDown(screen.getAllByRole('combobox')[1]);
-  expect(screen.getByText('v3 · 草稿')).toBeInTheDocument();
+  expect(screen.getAllByText('v3 · 草稿').length).toBeGreaterThan(0);
   expect(screen.getByText('v2 · 已发布')).toBeInTheDocument();
   expect(screen.queryByText(/sha256:archived/)).not.toBeInTheDocument();
   expect(screen.queryByText('策略必须先由管理员发布版本，草稿不能直接发起回测。')).not.toBeInTheDocument();

@@ -34,6 +34,12 @@ public class AdminDatasetService {
     private static final Set<String> ADJUSTMENT_MODES = Set.of("none", "qfq", "hfq");
     /** 允许的存储模式：immutable_table=不可变快照表；current_view=滚动当前视图。 */
     private static final Set<String> STORAGE_MODES = Set.of("immutable_table", "current_view");
+    /** 允许的生命周期状态筛选值。 */
+    private static final Set<String> LIFECYCLE_STATUSES = Set.of("registered", "ready", "blocked", "withdrawn");
+    /** 允许的质量状态筛选值。 */
+    private static final Set<String> QUALITY_STATUSES = Set.of("ready", "warning", "blocked");
+    /** 允许的归并方式：dataset=按数据集 id 归并。 */
+    private static final Set<String> GROUP_BY_MODES = Set.of("dataset");
 
     /** 便捷构造：使用独立 ObjectMapper，仅用于无共享 mapper 的装配/测试场景。 */
     public AdminDatasetService(AdminDatasetRepository repository) {
@@ -46,10 +52,25 @@ public class AdminDatasetService {
         this.objectMapper = objectMapper;
     }
 
-    /** 列出全部数据集版本（按更新时间倒序）；只读，不改变任何状态。 */
+    /**
+     * 分页查询数据集版本；只读，不改变任何状态。
+     *
+     * <p>pageSize 缺省 50、上限 100；各筛选条件 trim 归一化（空串转 null）并校验取值合法性。
+     */
     @Transactional(readOnly = true)
-    public AdminDatasetPage list() {
-        return repository.findAll();
+    public AdminDatasetPage list(AdminDatasetQuery query) {
+        if (query == null) throw new AdminDatasetValidationException("数据集查询不能为空");
+        int page = query.page() <= 0 ? 1 : query.page();
+        int pageSize = query.pageSize() <= 0 ? 50 : query.pageSize();
+        if (pageSize > 100) throw new AdminDatasetValidationException("pageSize 不能超过 100");
+        return repository.findPage(new AdminDatasetQuery(
+                trim(query.q()),
+                trim(query.datasetId()),
+                enumValue(query.lifecycleStatus(), LIFECYCLE_STATUSES, "生命周期状态"),
+                enumValue(query.qualityStatus(), QUALITY_STATUSES, "质量状态"),
+                enumValue(query.storageMode(), STORAGE_MODES, "存储类型"),
+                enumValue(query.groupBy(), GROUP_BY_MODES, "归并方式"),
+                page, pageSize));
     }
 
     /**
@@ -88,7 +109,8 @@ public class AdminDatasetService {
                 request.licenseType(), request.market(), request.frequency(), request.timeZone(),
                 request.serviceStatus(), request.generatedAt(), request.qualityReportRef(), request.pointInTimeSupport(),
                 request.schemaVersion(), request.manifestJson(), request.componentCoverage(),
-                request.latestCompleteTradingDate(), request.commonBacktestEnd(), request.pointInTime(), storageMode);
+                request.latestCompleteTradingDate(), request.commonBacktestEnd(), request.pointInTime(), storageMode,
+                trim(request.displayName()));
         if (request.storageMode() != null) {
             require(normalized.componentCoverage() != null, "数据集组件映射不能为空");
             if ("current_view".equals(storageMode)) {
@@ -106,7 +128,7 @@ public class AdminDatasetService {
                     normalized.generatedAt(), normalized.qualityReportRef(), normalized.pointInTimeSupport(),
                     normalized.schemaVersion(), normalized.manifestJson(), normalized.componentCoverage(),
                     normalized.coverageEnd(), normalized.commonBacktestEnd(), normalized.pointInTime(),
-                    normalized.storageMode());
+                    normalized.storageMode(), normalized.displayName());
         }
         require(normalized.latestCompleteTradingDate() == null
                         || !normalized.latestCompleteTradingDate().isAfter(normalized.coverageEnd()),
@@ -151,6 +173,19 @@ public class AdminDatasetService {
 
     private void requireText(String value, String field) {
         require(value != null && !value.isBlank(), field + "不能为空");
+    }
+
+    /** 去空白：null 或空白串归一化为 null。 */
+    private String trim(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** 校验筛选枚举值：空值返回 null；不在白名单内抛校验异常。 */
+    private String enumValue(String value, Set<String> allowed, String field) {
+        String normalized = trim(value);
+        if (normalized == null) return null;
+        if (!allowed.contains(normalized)) throw new AdminDatasetValidationException("不支持的" + field + ": " + value);
+        return normalized;
     }
 
     private void require(boolean condition, String message) {

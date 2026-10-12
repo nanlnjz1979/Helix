@@ -27,6 +27,15 @@ spring:
 server:
   port: ${HELIX_API_PORT:8082}
 
+# 只借 Actuator 的自动埋点（Micrometer：HikariCP 连接池、HTTP 请求指标），
+# 不通过 HTTP 暴露任何 /actuator/* 端点——env / heapdump / loggers / shutdown 这类端点
+# 一旦暴露就是未授权的高危入口。指标由 /api/v1/admin/system/metrics 在进程内读 MeterRegistry 后返回。
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
+
 helix:
   application:
     version: ${HELIX_API_VERSION:0.1.0}
@@ -80,6 +89,15 @@ helix:
       enabled: ${HELIX_SIMULATOR_SCHEDULER_ENABLED:false}
       poll-ms: ${HELIX_SIMULATOR_SCHEDULER_POLL_MS:60000}
       batch-size: ${HELIX_SIMULATOR_SCHEDULER_BATCH_SIZE:20}
+    capital-backfill:
+      # 历史会话资金流水回填开关，默认关闭；只在运维确认后临时开启并在执行后关闭。
+      enabled: ${HELIX_SIMULATOR_CAPITAL_BACKFILL_ENABLED:false}
+      # 必须显式填写 BACKFILL_CAPITAL_LEDGER，防止误触发历史数据修复。
+      confirmation: ${HELIX_SIMULATOR_CAPITAL_BACKFILL_CONFIRMATION:}
+      # 只处理指定用户；留空则处理所有存在模拟会话的用户。
+      user-id: ${HELIX_SIMULATOR_CAPITAL_BACKFILL_USER_ID:}
+      # 预演：只计算并打印差异，不写库。核对无误后再置 false 真正执行。
+      dry-run: ${HELIX_SIMULATOR_CAPITAL_BACKFILL_DRY_RUN:true}
   backtest:
     submission-recovery:
       # 历史回测提交失败恢复开关，默认关闭；只在运维确认后临时开启并在执行后关闭。
@@ -101,3 +119,20 @@ helix:
     path-style: ${HELIX_ARTIFACT_STORAGE_PATH_STYLE:true}
     timeout: ${HELIX_ARTIFACT_STORAGE_TIMEOUT_MS:5000ms}
     max-bytes: ${HELIX_ARTIFACT_STORAGE_MAX_BYTES:52428800}
+  backup:
+    # 备份与恢复：默认关闭。开启后定时 pg_dump 到本机目录，并做校验、存储巡检、恢复演练与告警派生。
+    enabled: ${HELIX_BACKUP_ENABLED:false}
+    dir: ${HELIX_BACKUP_DIR:/var/backups/helix}
+    pg-dump: ${HELIX_BACKUP_PG_DUMP:pg_dump}
+    pg-restore: ${HELIX_BACKUP_PG_RESTORE:pg_restore}
+    psql: ${HELIX_BACKUP_PSQL:psql}
+    command-timeout: ${HELIX_BACKUP_COMMAND_TIMEOUT:10m}
+    storage-min-free-bytes: ${HELIX_BACKUP_MIN_FREE_BYTES:5368709120}
+    drill-stale-days: ${HELIX_BACKUP_DRILL_STALE_DAYS:7}
+    # 备份成功后的可选外传命令（如 rsync 到另一台/NAS），留空跳过。
+    post-backup-command: ${HELIX_BACKUP_POST_COMMAND:}
+    initial-delay-ms: ${HELIX_BACKUP_INITIAL_DELAY_MS:60000}
+    backup-interval-ms: ${HELIX_BACKUP_INTERVAL_MS:1800000}
+    storage-check-interval-ms: ${HELIX_BACKUP_STORAGE_INTERVAL_MS:3600000}
+    drill-initial-delay-ms: ${HELIX_BACKUP_DRILL_INITIAL_DELAY_MS:300000}
+    drill-interval-ms: ${HELIX_BACKUP_DRILL_INTERVAL_MS:604800000}

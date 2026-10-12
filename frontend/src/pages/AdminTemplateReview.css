@@ -1,0 +1,103 @@
+.template-review {
+  --rev-ink: #1A2332;
+  --rev-muted: #5C6B7A;
+  --rev-line: #D5DCE6;
+  --rev-surface: #fff;
+  --rev-subtle: #F3F7FA;
+  --rev-code-bg: #F6F8FA;
+  --rev-code-ink: #1A2332;
+  width: 100%;
+  color: var(--rev-ink);
+}
+
+.admin-theme-dark .template-review {
+  --rev-ink: #EDF5F3;
+  --rev-muted: #9AACAE;
+  --rev-line: #26353A;
+  --rev-surface: #111A1E;
+  --rev-subtle: #162126;
+  --rev-code-bg: #0D1417;
+  --rev-code-ink: #D6E2E0;
+}
+
+/* 队列概览条 */
+.rev-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.rev-stat {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--rev-line);
+  border-radius: 2px;
+  background: var(--rev-surface);
+}
+
+.rev-stat-label {
+  color: var(--rev-muted);
+  font-size: 12px;
+}
+
+.rev-stat-value {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rev-stat-hint {
+  margin-top: 4px;
+  color: var(--rev-muted);
+  font-size: 11px;
+}
+
+/*
+ * 代码/JSON 块。这里必须显式指定前景色：
+ * 只设浅色底、让文字继承主题色的话，暗色模式下就是浅色字配浅灰底，整块读不出来。
+ */
+.rev-code {
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  margin: 0;
+  border: 1px solid var(--rev-line);
+  border-radius: 2px;
+  background: var(--rev-code-bg);
+  color: var(--rev-code-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rev-code--short {
+  max-height: 200px;
+}
+
+.rev-section-title {
+  margin: 18px 0 8px;
+  color: var(--rev-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rev-reason {
+  padding: 10px 12px;
+  border: 1px solid var(--rev-line);
+  border-left: 3px solid #C7362F;
+  border-radius: 2px;
+  background: var(--rev-subtle);
+  color: var(--rev-ink);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .rev-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

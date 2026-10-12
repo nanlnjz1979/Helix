@@ -16,6 +16,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -57,6 +58,30 @@ class PointsAdminAdjustmentControllerTest {
                         .principal(authentication("admin_1")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.replayed").value(true));
+    }
+
+    @Test
+    void listsRecentBatchesWithPerUserOutcome() throws Exception {
+        when(service.listRecent(20)).thenReturn(List.of(batch(false)));
+
+        mockMvc.perform(get("/api/v1/admin/points/adjustments").principal(authentication("admin_1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].reason").value("活动补发"))
+                .andExpect(jsonPath("$.items[0].items[0].userId").value("user_1"))
+                .andExpect(jsonPath("$.items[0].items[0].balanceAfter").value(200));
+
+        verify(permissions).requirePermission("admin_1", "ADMIN_POINTS_ADJUST");
+    }
+
+    @Test
+    void deniesHistoryWithoutAdjustmentPermission() throws Exception {
+        doThrow(new PermissionDeniedException("ADMIN_POINTS_ADJUST"))
+                .when(permissions).requirePermission("user_1", "ADMIN_POINTS_ADJUST");
+
+        mockMvc.perform(get("/api/v1/admin/points/adjustments").principal(authentication("user_1")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PERMISSION_DENIED"));
+        verifyNoInteractions(service);
     }
 
     @Test
@@ -103,6 +128,7 @@ class PointsAdminAdjustmentControllerTest {
 
     private static PointsAdminAdjustmentBatch batch(boolean replayed) {
         return new PointsAdminAdjustmentBatch("padj_1", "admin_1", "batch-1", "活动补发", 1,
-                new BigDecimal("100"), BigDecimal.ZERO, OffsetDateTime.parse("2026-08-14T12:00:00Z"), replayed);
+                new BigDecimal("100"), BigDecimal.ZERO, OffsetDateTime.parse("2026-08-14T12:00:00Z"), replayed,
+                List.of(new PointsAdminAdjustmentBatch.Item("user_1", new BigDecimal("100"), new BigDecimal("200"))));
     }
 }

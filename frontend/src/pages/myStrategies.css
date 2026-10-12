@@ -317,6 +317,32 @@
   -webkit-box-orient: vertical;
 }
 
+/* 分类标签：紧贴标题下方当副标题用，做成轻量浅底小块（无描边，避免和操作按钮混淆）。
+   这一行固定占位（没分类显示「未分类」），保证同一排卡片等高。 */
+.ms-card-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 10px;
+  min-height: 20px;
+}
+
+.ms-card-cat {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  background: #EEF3F7;
+  color: var(--ms-scale);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.ms-card-cat.empty {
+  background: transparent;
+  color: #A0ADB8;
+}
+
 .ms-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -468,3 +494,45 @@
     align-items: stretch;
   }
 }
+
+/* ── 夜间模式 ─────────────────────────────────────── */
+.workspace-theme-dark .ms-page {
+  --ms-ink: #EDF5F3;
+  --ms-scale: #9AACAE;
+  --ms-rule: #26353A;
+  --ms-paper: #111A1E;
+  --ms-desk: #0B1114;
+  --ms-up: #ff7875;
+  --ms-down: #73d13d;
+}
+
+/* 主按钮底色取自 --ms-ink，夜间反相后必须同时改文字色，否则白底白字 */
+.workspace-theme-dark .ms-actions .ant-btn-primary,
+.workspace-theme-dark .ms-card-actions .ant-btn-primary {
+  background: #E8EDF2 !important;
+  border-color: #E8EDF2 !important;
+  color: #111A1E !important;
+}
+
+.workspace-theme-dark .ms-actions .ant-btn-primary:hover:not(:disabled),
+.workspace-theme-dark .ms-card-actions .ant-btn-primary:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: #FFFFFF !important;
+  color: #111A1E !important;
+}
+
+.workspace-theme-dark .ms-filter span { color: #7C8B95; }
+.workspace-theme-dark .ms-filter.active { background: #1B272C; }
+
+.workspace-theme-dark .ms-skeleton-line {
+  background: linear-gradient(90deg, #1B272C 0%, #243036 50%, #1B272C 100%);
+  background-size: 200% 100%;
+}
+
+.workspace-theme-dark .ms-card:hover { border-color: #3A4A52; }
+.workspace-theme-dark .ms-status { background: #1B272C; }
+.workspace-theme-dark .ms-card-cat { background: #1B272C; }
+.workspace-theme-dark .ms-card-cat.empty { background: transparent; color: #7C8B95; }
+.workspace-theme-dark .ms-status.active { border-color: #2F5B45; background: #14241C; }
+.workspace-theme-dark .ms-status.draft { color: #E8C46A; border-color: #5C4A1E; background: #2A2416; }
+.workspace-theme-dark .ms-metric b.empty { color: #7C8B95; }

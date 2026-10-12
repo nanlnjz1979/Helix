@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 模板审核服务：通过 / 驳回 / 下线。
@@ -18,6 +19,10 @@ import java.util.List;
  */
 @Service
 public class AdminTemplateReviewService {
+    /** 可按状态查询的审核队列；{@code reviewing} 是待审，其余是历史。 */
+    private static final Set<String> QUEUE_STATUSES =
+            Set.of("reviewing", "published", "rejected", "offline");
+
     private final TemplateReviewRepository repository;
     private final TemplatePointsService points;
 
@@ -26,9 +31,18 @@ public class AdminTemplateReviewService {
         this.points = points;
     }
 
-    /** 列出全部待审版本。 */
-    public List<TemplateReviewRecord> listReviewing() {
-        return repository.findReviewing();
+    /** 列出指定状态的版本队列（摘要，不含源码）；状态非法时抛校验异常。 */
+    public List<TemplateReviewSummary> listByStatus(String status) {
+        String normalized = status == null || status.isBlank() ? "reviewing" : status.trim().toLowerCase();
+        if (!QUEUE_STATUSES.contains(normalized)) {
+            throw new TemplateValidationException("不支持的状态：" + status);
+        }
+        return repository.findByStatus(normalized);
+    }
+
+    /** 读取单个版本的完整审核记录（含源码），供详情查看。 */
+    public TemplateReviewRecord detail(String templateId, String versionId) {
+        return repository.findDetail(templateId, versionId);
     }
 
     /** 审核通过：先结算发布费，再把版本置为已发布。 */

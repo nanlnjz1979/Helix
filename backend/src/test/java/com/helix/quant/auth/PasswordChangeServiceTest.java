@@ -12,6 +12,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.*;
 
 class PasswordChangeServiceTest {
@@ -87,5 +88,54 @@ class PasswordChangeServiceTest {
 
         verifyNoInteractions(passwords, sessions);
         verify(challenges, never()).consume(anyString());
+    }
+
+    @Test
+    void selfServiceChangeVerifiesTheCurrentPasswordAndUpdatesTheHash() {
+        when(users.findById("usr_1")).thenReturn(Optional.of(selfServiceUser()));
+        when(passwords.matches("old-secret-2026", "old-hash")).thenReturn(true);
+        when(passwords.hash("new-secret-2026")).thenReturn("new-hash");
+
+        service.changeWithCurrentPassword("usr_1", "old-secret-2026", "new-secret-2026");
+
+        verify(users).updateCredentials(eq("usr_1"), eq("alice@example.com"), eq("new-hash"),
+                eq(false), any(OffsetDateTime.class));
+    }
+
+    @Test
+    void selfServiceChangeRejectsAWrongCurrentPassword() {
+        when(users.findById("usr_1")).thenReturn(Optional.of(selfServiceUser()));
+        when(passwords.matches("wrong-secret", "old-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.changeWithCurrentPassword("usr_1", "wrong-secret", "new-secret-2026"))
+                .isInstanceOf(PasswordChangeValidationException.class)
+                .hasMessageContaining("当前密码不正确");
+        verify(users, never()).updateCredentials(anyString(), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void selfServiceChangeRejectsANewPasswordShorterThanEightCharacters() {
+        when(users.findById("usr_1")).thenReturn(Optional.of(selfServiceUser()));
+        when(passwords.matches("old-secret-2026", "old-hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.changeWithCurrentPassword("usr_1", "old-secret-2026", "short"))
+                .isInstanceOf(PasswordChangeValidationException.class)
+                .hasMessageContaining("8-128");
+        verify(users, never()).updateCredentials(anyString(), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void selfServiceChangeRejectsReusingTheCurrentPassword() {
+        when(users.findById("usr_1")).thenReturn(Optional.of(selfServiceUser()));
+        when(passwords.matches("old-secret-2026", "old-hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.changeWithCurrentPassword("usr_1", "old-secret-2026", "old-secret-2026"))
+                .isInstanceOf(PasswordChangeValidationException.class)
+                .hasMessageContaining("不能与当前密码相同");
+    }
+
+    private static UserRecord selfServiceUser() {
+        return new UserRecord("usr_1", "alice@example.com", "old-hash", "active",
+                false, null, OffsetDateTime.parse("2026-08-15T11:00:00Z"));
     }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProjectEntity>
+   <description>Helix administrator web UI automation</description>
+   <name>Helix Katalon Tests</name>
+   <tag></tag>
+   <isCucumberProject>false</isCucumberProject>
+   <projectId>HELIX-KATALON-ADMIN</projectId>
+   <projectVersion>1.0.0</projectVersion>
+   <testOpsProjectId></testOpsProjectId>
+   <testOpsServerUrl></testOpsServerUrl>
+   <testOpsUsername></testOpsUsername>
+   <testOpsPassword></testOpsPassword>
+   <testOpsToken></testOpsToken>
+   <testOpsWorkspaceId></testOpsWorkspaceId>
+   <testOpsWorkspaceName></testOpsWorkspaceName>
+</ProjectEntity>

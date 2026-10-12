@@ -37,6 +37,24 @@ public class AuthExceptionHandler {
                 .body(new ErrorResponse("CONFLICT", exception.getMessage(), UUID.randomUUID().toString()));
     }
 
+    @ExceptionHandler(UsernameAlreadyExistsException.class)
+    ResponseEntity<ErrorResponse> usernameTaken(UsernameAlreadyExistsException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse("USERNAME_TAKEN", exception.getMessage(), UUID.randomUUID().toString()));
+    }
+
+    @ExceptionHandler(ProfileValidationException.class)
+    ResponseEntity<ErrorResponse> profileInvalid(ProfileValidationException exception) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(new ErrorResponse("PROFILE_INVALID", exception.getMessage(), UUID.randomUUID().toString()));
+    }
+
+    @ExceptionHandler(PasswordChangeValidationException.class)
+    ResponseEntity<ErrorResponse> passwordChangeInvalid(PasswordChangeValidationException exception) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(new ErrorResponse("PASSWORD_CHANGE_INVALID", exception.getMessage(), UUID.randomUUID().toString()));
+    }
+
     @ExceptionHandler(SessionNotFoundException.class)
     ResponseEntity<ErrorResponse> sessionNotFound(SessionNotFoundException exception) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)

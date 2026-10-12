@@ -1,0 +1,131 @@
+/*
+ * 积分调整页：两栏栅格 + 行密度。
+ * 令牌挂在页面根类上，深色只在 .admin-theme-dark 下覆盖（与运营总览同一套约定），
+ * 其余颜色交给 antd 组件自身，避免明暗各写一份。
+ */
+.admin-points-adjust {
+  --apa-ink: #1a2332;
+  --apa-rule: #d5dce6;
+  --apa-desk: #f3f5f7;
+  --apa-muted: #5f6d73;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-theme-dark .admin-points-adjust {
+  --apa-ink: #edf5f3;
+  --apa-rule: #26353a;
+  --apa-desk: #111a1e;
+  --apa-muted: #9aacae;
+}
+
+.apa-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.apa-header h3 {
+  margin: 0;
+  color: var(--apa-ink);
+}
+
+/* 左栏选人与名单，右栏摘要+理由+提交；宽屏右栏吸顶 */
+.apa-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.apa-side {
+  position: sticky;
+  top: 16px;
+}
+
+/* 已选用户的一行：身份 / 变化量 / 移除 */
+.apa-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+
+.apa-row + .apa-row {
+  border-top: 1px solid var(--apa-rule);
+}
+
+.apa-row-main {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.apa-row-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* 摘要：人数 / 发放 / 扣减 */
+.apa-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--apa-rule);
+  border-radius: 4px;
+  background: var(--apa-desk);
+}
+
+.apa-summary dt {
+  color: var(--apa-muted);
+  font-size: 12px;
+}
+
+.apa-summary dd {
+  margin: 4px 0 0;
+  color: var(--apa-ink);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.apa-field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--apa-ink);
+  font-size: 13px;
+}
+
+@media (max-width: 1080px) {
+  .apa-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .apa-side {
+    position: static;
+  }
+}
+
+/* 最近调整：一行一个批次，和已选名单同一套行密度 */
+.apa-history-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+}
+
+.apa-history-row + .apa-history-row {
+  border-top: 1px solid var(--apa-rule);
+}
+
+.apa-history-main {
+  flex: 1 1 200px;
+  min-width: 160px;
+  display: grid;
+  gap: 2px;
+}

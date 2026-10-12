@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Progress, Skeleton, Tag } from 'antd';
 import { DatabaseOutlined, ExperimentOutlined, PlusOutlined, ReloadOutlined, RightOutlined, RocketOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
+import ReactECharts from 'echarts-for-react';
 import {
   typedBacktestClient,
   typedDatasetClient,
+  typedEntitlementClient,
   typedFactorResearchClient,
   typedSimulatorClient,
   typedStrategyClient
 } from '../services/typedHelixApi';
+import useThemePreference from '../theme/useThemePreference';
 import './dashboard.css';
 
 const ACTIVE_STATUSES = new Set(['created', 'submitting', 'queued', 'running', 'persisting', 'cancelling']);
@@ -24,10 +27,52 @@ const STATUS_COLORS = {
   timed_out: 'error', cancelled: 'default', RUNNING: 'processing', PAUSED: 'warning',
   CREATED: 'default', STOPPED: 'default'
 };
+// 任务左侧状态点：绿=完成、红=失败、蓝=进行中、琥珀=排队、灰=已取消
+const STATUS_TONES = {
+  succeeded: 'ok', completed: 'ok', success: 'ok',
+  failed: 'err', timed_out: 'err', error: 'err',
+  running: 'run', persisting: 'run', processing: 'run',
+  queued: 'wait', submitting: 'wait', created: 'wait', cancelling: 'wait', paused: 'wait',
+  cancelled: 'idle', stopped: 'idle', idle: 'idle'
+};
+// 因子研究：进行中的阶段用中文，终态回退到分析类型标签，避免把英文 stage 直接透传
+const STAGE_LABELS = {
+  pending: '待开始', created: '待开始', queued: '排队中', running: '运行中',
+  evaluating: '评价中', cancelling: '取消中'
+};
+const ANALYSIS_LABELS = { portfolio_backtest: '组合回测', factor_evaluation: '因子评价' };
 
 function timestamp(value) {
   const parsed = value ? new Date(value).getTime() : 0;
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function money(value) {
+  if (value == null || value === '') return '--';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  return number.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function signedMoney(value) {
+  if (value == null || value === '') return '--';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  return `${number >= 0 ? '+' : ''}${money(number)}`;
+}
+
+function signedTone(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return '';
+  return number > 0 ? 'is-up' : 'is-down';
+}
+
+/** 积分类计数：整数不补小数位，与金额的 money() 区分。 */
+function count(value) {
+  if (value === null || value === undefined || value === '') return '--';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }
 
 function formatDate(value) {
@@ -39,6 +84,10 @@ function formatDate(value) {
 
 function displayStatus(status) {
   return STATUS_LABELS[status] || STATUS_LABELS[String(status || '').toLowerCase()] || status || '状态未知';
+}
+
+function statusTone(status) {
+  return STATUS_TONES[String(status || '').toLowerCase()] || 'idle';
 }
 
 function normalizeBacktest(run) {
@@ -59,6 +108,7 @@ function normalizeBacktest(run) {
 }
 
 function normalizeFactorRun(run) {
+  const stage = String(run.stage || '').toLowerCase();
   return {
     id: `factor-${run.runId}`,
     type: '因子研究',
@@ -67,7 +117,7 @@ function normalizeFactorRun(run) {
     progress: run.progress,
     updatedAt: run.updatedAt || run.createdAt,
     href: `/factors?runId=${encodeURIComponent(run.runId)}`,
-    detail: run.stage || '因子评价'
+    detail: STAGE_LABELS[stage] || ANALYSIS_LABELS[run.analysisType] || '因子评价'
   };
 }
 
@@ -90,18 +140,310 @@ function rowsFrom(settled, key, normalize) {
   return Array.isArray(rows) ? rows.map(normalize) : [];
 }
 
-function SectionHeading({ title, href, linkLabel }) {
+/** 面板统一标题栏：标题 + 可选右侧提示与入口链接。 */
+function PanelHead({ title, hint, href, linkLabel }) {
   return (
-    <div className="dashboard-section-heading">
+    <header className="dash-panel-head">
       <h2>{title}</h2>
-      {href && <Link to={href}>{linkLabel}<RightOutlined aria-hidden="true" /></Link>}
-    </div>
+      <div className="dash-panel-head-right">
+        {hint ? <span className="dash-panel-hint">{hint}</span> : null}
+        {href ? <Link to={href}>{linkLabel}<RightOutlined aria-hidden="true" /></Link> : null}
+      </div>
+    </header>
+  );
+}
+
+/** 走势图配色：跟随明暗主题，避免硬编码浅色在夜间不可读。 */
+function chartPalette(dark, positive) {
+  if (dark) {
+    return {
+      line: positive ? '#73d13d' : '#ff7875',
+      axis: '#9AACAE',
+      axisLine: '#26353A',
+      split: '#1F2C31',
+      baseline: '#5C6B7A',
+      tooltipBg: '#EDF5F3',
+      tooltipText: '#111A1E',
+      area: positive ? ['rgba(115,209,61,0.24)', 'rgba(115,209,61,0.02)'] : ['rgba(255,120,117,0.2)', 'rgba(255,120,117,0.02)']
+    };
+  }
+  return {
+    line: positive ? '#237804' : '#cf1322',
+    axis: '#5C6B7A',
+    axisLine: '#D5DCE6',
+    split: '#E7ECF1',
+    baseline: '#98A6B3',
+    tooltipBg: '#1A2332',
+    tooltipText: '#ffffff',
+    area: positive ? ['rgba(56,158,13,0.16)', 'rgba(56,158,13,0.01)'] : ['rgba(207,19,34,0.14)', 'rgba(207,19,34,0.01)']
+  };
+}
+
+/** 资产走势折线：以初始资金为虚线基准，纵轴按数据范围取整避免重复刻度。 */
+function buildEquityOption(points, baseline, positive, dark) {
+  const dates = points.map((point) => point.date);
+  const values = points.map((point) => Number(point.totalAssets));
+  const palette = chartPalette(dark, positive);
+  const pool = baseline > 0 ? [...values, baseline] : values;
+  const low = Math.min(...pool);
+  const high = Math.max(...pool);
+  const span = Math.max(high - low, Math.abs(high) * 0.01, 1);
+  const min = low - span * 0.2;
+  const max = high + span * 0.2;
+  const range = max - min;
+  const formatAxis = (value) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '';
+    if (Math.abs(number) >= 100000000) return `${(number / 100000000).toFixed(2)}亿`;
+    const decimals = range < 200000 ? 2 : range < 2000000 ? 1 : 0;
+    return `${(number / 10000).toFixed(decimals)}万`;
+  };
+  return {
+    animationDuration: 420,
+    grid: { left: 2, right: 12, top: 14, bottom: 2, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      backgroundColor: palette.tooltipBg,
+      borderWidth: 0,
+      padding: [6, 10],
+      textStyle: { color: palette.tooltipText, fontSize: 12 },
+      valueFormatter: (value) => money(value)
+    },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: dates,
+      axisLabel: { color: palette.axis, fontSize: 11, hideOverlap: true, margin: 10, formatter: (value) => String(value).slice(5) },
+      axisLine: { lineStyle: { color: palette.axisLine } },
+      axisTick: { show: false }
+    },
+    yAxis: {
+      type: 'value',
+      min,
+      max,
+      splitNumber: 4,
+      axisLabel: { color: palette.axis, fontSize: 11, margin: 8, formatter: formatAxis },
+      splitLine: { lineStyle: { color: palette.split, type: 'dashed' } }
+    },
+    series: [{
+      type: 'line',
+      smooth: 0.2,
+      showSymbol: values.length < 16,
+      symbolSize: 5,
+      lineStyle: { width: 2, color: palette.line },
+      itemStyle: { color: palette.line },
+      areaStyle: {
+        color: {
+          type: 'linear',
+          x: 0, y: 0, x2: 0, y2: 1,
+          colorStops: [
+            { offset: 0, color: palette.area[0] },
+            { offset: 1, color: palette.area[1] }
+          ]
+        }
+      },
+      markLine: baseline > 0 ? {
+        silent: true,
+        symbol: 'none',
+        lineStyle: { color: palette.baseline, type: 'dashed', width: 1 },
+        data: [{ yAxis: baseline }]
+      } : undefined,
+      data: values
+    }]
+  };
+}
+
+function CapitalPanel({ capital, loading, errored }) {
+  const positive = Number(capital?.totalPnl) >= 0;
+  return (
+    <section className="dash-panel dash-capital" aria-label="模拟资金账户">
+      <PanelHead title="模拟资金账户" href="/sim" linkLabel="模拟交易" />
+      {loading ? (
+        <Skeleton active paragraph={{ rows: 3 }} />
+      ) : errored || !capital ? (
+        <div className="dash-inline-error">资金账户暂不可用。</div>
+      ) : (
+        <>
+          <div className="dash-capital-body">
+            <div className="dash-capital-figure">
+              <span className="dash-capital-value">{money(capital.totalAssets)}</span>
+              <span className={`dash-capital-delta ${positive ? 'is-up' : 'is-down'}`}>
+                {signedMoney(capital.totalPnl)}
+                <em>{(Number(capital.totalReturnRate) * 100).toFixed(2)}%</em>
+              </span>
+            </div>
+            <p className="dash-capital-caption">总资产</p>
+            <dl className="dash-capital-metrics">
+              <div><dt>可用余额</dt><dd>{money(capital.cashBalance)}</dd></div>
+              <div><dt>已占用</dt><dd>{money(capital.allocated)}</dd></div>
+              <div><dt>已实现盈亏</dt><dd className={signedTone(capital.realizedPnl)}>{signedMoney(capital.realizedPnl)}</dd></div>
+              <div><dt>浮动盈亏</dt><dd className={signedTone(capital.unrealizedPnl)}>{signedMoney(capital.unrealizedPnl)}</dd></div>
+            </dl>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function CurvePanel({ curve, capital, loading, errored }) {
+  const { theme } = useThemePreference();
+  const dark = theme === 'dark';
+  const points = useMemo(() => curve?.points || [], [curve]);
+  const baseline = Number(curve?.initialCapital ?? capital?.initialCapital ?? 0);
+  const positive = Number(capital?.totalPnl) >= 0;
+  const option = useMemo(() => buildEquityOption(points, baseline, positive, dark), [points, baseline, positive, dark]);
+  const baselineLabel = baseline > 0 ? `${(baseline / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 万` : '';
+  return (
+    <section className="dash-panel dash-curve" aria-label="总资产走势">
+      <PanelHead title="总资产走势" hint={curve?.days ? `近 ${curve.days} 日` : null} />
+      {loading ? (
+        <Skeleton active paragraph={{ rows: 2 }} />
+      ) : errored ? (
+        <div className="dash-inline-error">走势暂不可用。</div>
+      ) : points.length > 1 ? (
+        <>
+          <div className="dash-curve-plot">
+            <ReactECharts option={option} style={{ height: '100%', width: '100%' }} opts={{ renderer: 'canvas' }} />
+          </div>
+          {baselineLabel ? <p className="dash-curve-note">虚线为初始资金 {baselineLabel}</p> : null}
+        </>
+      ) : (
+        <div className="dash-curve-empty">暂无走势，完成模拟划拨或推进后将显示在这里。</div>
+      )}
+    </section>
+  );
+}
+
+function PointsPanel({ points, loading, errored }) {
+  return (
+    <section className="dash-panel dash-points" aria-label="积分账户">
+      <PanelHead title="积分账户" href="/credits" linkLabel="积分与权益" />
+      {loading ? (
+        <Skeleton active title={false} paragraph={{ rows: 2 }} />
+      ) : errored || !points ? (
+        <div className="dash-inline-error">积分账户暂不可用。</div>
+      ) : (
+        <>
+          <div className="dash-points-figure">
+            <span className="dash-points-value">{count(points.availableBalance)}</span>
+            {points.currencyCode ? <span className="dash-points-unit">{points.currencyCode}</span> : null}
+          </div>
+          <p className="dash-points-caption">可用积分</p>
+          <dl className="dash-points-metrics">
+            <div><dt>冻结积分</dt><dd>{count(points.heldBalance)}</dd></div>
+            <div><dt>已过期积分</dt><dd>{count(points.expiredBalance)}</dd></div>
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}
+
+function TasksPanel({ tasks, loading, errors }) {
+  const allFailed = errors.backtests && errors.factors && errors.sessions;
+  return (
+    <section className="dash-panel dash-tasks" aria-label="近期任务">
+      <PanelHead title="近期任务" href="/backtests" linkLabel="全部回测" />
+      {loading ? (
+        <Skeleton active paragraph={{ rows: 5 }} />
+      ) : allFailed ? (
+        <div className="dash-inline-error">任务数据加载失败，请重试。</div>
+      ) : tasks.length === 0 ? (
+        <div className="dash-empty">
+          <strong>还没有研究任务</strong>
+          <span>从策略回测或因子评价开始，任务进度和结果会显示在这里。</span>
+          <Link to="/backtest">创建第一次回测<RightOutlined aria-hidden="true" /></Link>
+        </div>
+      ) : (
+        <ul className="dash-task-list">
+          {tasks.slice(0, 6).map((task) => {
+            const active = ACTIVE_STATUSES.has(String(task.status || '').toLowerCase());
+            const status = String(task.status || '').toLowerCase();
+            return (
+              <li key={task.id}>
+                <Link className="dash-task" to={task.href}>
+                  <span className={`dash-task-dot tone-${statusTone(task.status)}`} aria-hidden="true" />
+                  <span className="dash-task-body">
+                    <span className="dash-task-title"><b>{task.title}</b><em>{task.type}</em></span>
+                    <span className="dash-task-meta">{task.detail}</span>
+                  </span>
+                  <span className="dash-task-status">
+                    <Tag color={STATUS_COLORS[task.status] || STATUS_COLORS[status] || 'default'}>{displayStatus(task.status)}</Tag>
+                    {active && Number.isFinite(Number(task.progress)) ? <Progress percent={task.progress} size="small" showInfo={false} /> : null}
+                  </span>
+                  <time className="dash-task-time">{formatDate(task.updatedAt)}</time>
+                  <RightOutlined className="dash-task-arrow" aria-hidden="true" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!loading && errors.backtests && <div className="dash-inline-error">回测任务暂不可用。</div>}
+      {!loading && errors.factors && <div className="dash-inline-error">因子研究暂不可用</div>}
+      {!loading && errors.sessions && <div className="dash-inline-error">模拟交易记录暂不可用。</div>}
+    </section>
+  );
+}
+
+function StrategyPanel({ strategies, loading, errored }) {
+  return (
+    <section className="dash-panel dash-strategies" aria-label="我的策略">
+      <PanelHead title="我的策略" href="/my-strategies" linkLabel="查看全部" />
+      {loading ? (
+        <Skeleton active title={false} paragraph={{ rows: 3 }} />
+      ) : errored ? (
+        <div className="dash-inline-error">策略列表暂不可用。</div>
+      ) : strategies.length === 0 ? (
+        <div className="dash-empty"><span>还没有策略。</span><Link to="/strategy/create">新建策略<RightOutlined aria-hidden="true" /></Link></div>
+      ) : (
+        <ul className="dash-list">
+          {strategies.slice(0, 4).map((strategy) => (
+            <li key={strategy.id}>
+              <Link to={`/strategy/edit/${encodeURIComponent(strategy.id)}`}>
+                <span><b>{strategy.name || '未命名策略'}</b><small>{formatDate(strategy.updatedAt)}</small></span>
+                <Tag color={strategy.status === 'active' ? 'success' : 'default'}>{strategy.status === 'active' ? '已启用' : strategy.status === 'draft' ? '草稿' : '已归档'}</Tag>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function DatasetPanel({ datasets, loading, errored }) {
+  return (
+    <section className="dash-panel dash-datasets" aria-label="可用数据集">
+      <PanelHead title="可用数据集" href="/data" linkLabel="数据中心" />
+      {loading ? (
+        <Skeleton active title={false} paragraph={{ rows: 2 }} />
+      ) : errored ? (
+        <div className="dash-inline-error">数据集目录暂不可用。</div>
+      ) : datasets.length === 0 ? (
+        <div className="dash-empty"><span>暂无可用数据集</span></div>
+      ) : (
+        <ul className="dash-list dash-dataset-list">
+          {datasets.slice(0, 3).map((dataset) => (
+            <li key={`${dataset.id}:${dataset.version}`}>
+              <Link to="/data">
+                <span><b><DatabaseOutlined aria-hidden="true" /> {dataset.displayName || dataset.name || dataset.id}</b><small>版本 {dataset.version}</small></span>
+                <Tag color={dataset.qualityStatus === 'ready' ? 'success' : 'warning'}>{dataset.qualityStatus === 'ready' ? '就绪' : dataset.qualityStatus || '未知'}</Tag>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
 function Dashboard() {
   const [snapshot, setSnapshot] = useState({
-    backtests: [], factors: [], sessions: [], strategies: [], datasets: [], errors: {}
+    backtests: [], factors: [], sessions: [], strategies: [], datasets: [],
+    capital: null, equityCurve: null, points: null, errors: {}
   });
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
@@ -115,10 +457,13 @@ function Dashboard() {
       typedFactorResearchClient.listRuns(),
       typedSimulatorClient.listSessions(),
       typedStrategyClient.list(10),
-      typedDatasetClient.listReady()
+      typedDatasetClient.listReady(),
+      typedSimulatorClient.getCapitalAccount(),
+      typedSimulatorClient.getCapitalEquityCurve(90),
+      typedEntitlementClient.getPointsAccount()
     ]);
     if (currentRequest !== requestId.current) return;
-    const keys = ['backtests', 'factors', 'sessions', 'strategies', 'datasets'];
+    const keys = ['backtests', 'factors', 'sessions', 'strategies', 'datasets', 'capital', 'equityCurve', 'points'];
     const errors = {};
     results.forEach((result, index) => {
       if (result.status === 'rejected') errors[keys[index]] = result.reason;
@@ -129,6 +474,9 @@ function Dashboard() {
       sessions: rowsFrom(results[2], 'items', normalizeSession),
       strategies: rowsFrom(results[3], 'items', (strategy) => strategy),
       datasets: rowsFrom(results[4], 'items', (dataset) => dataset),
+      capital: results[5].status === 'fulfilled' ? results[5].value : null,
+      equityCurve: results[6].status === 'fulfilled' ? results[6].value : null,
+      points: results[7].status === 'fulfilled' ? results[7].value : null,
       errors
     });
     setLoading(false);
@@ -168,86 +516,18 @@ function Dashboard() {
         />
       )}
 
-      <div className="dashboard-grid">
-        <section className="dashboard-section dashboard-tasks">
-          <SectionHeading title="近期任务" href="/backtests" linkLabel="全部回测" />
-          {loading ? <Skeleton active paragraph={{ rows: 4 }} /> : snapshot.errors.backtests && snapshot.errors.factors && snapshot.errors.sessions ? (
-            <div className="dashboard-inline-error">任务数据加载失败，请重试。</div>
-          ) : tasks.length === 0 ? (
-            <div className="dashboard-empty">
-              <strong>还没有研究任务</strong>
-              <span>从策略回测或因子评价开始，任务进度和结果会显示在这里。</span>
-              <Link to="/backtest">创建第一次回测<RightOutlined aria-hidden="true" /></Link>
-            </div>
-          ) : (
-            <div className="dashboard-task-list">
-              {tasks.slice(0, 8).map((task) => {
-                const active = ACTIVE_STATUSES.has(String(task.status || '').toLowerCase());
-                const status = String(task.status || '').toLowerCase();
-                return (
-                  <Link className="dashboard-task-row" to={task.href} key={task.id}>
-                    <span className={`dashboard-task-mark ${active ? 'is-active' : ''}`} aria-hidden="true" />
-                    <span className="dashboard-task-main">
-                      <span className="dashboard-task-title"><b>{task.title}</b><small>{task.type}</small></span>
-                      <span className="dashboard-task-detail">{task.detail}</span>
-                    </span>
-                    <span className="dashboard-task-state">
-                      <Tag color={STATUS_COLORS[task.status] || STATUS_COLORS[status] || 'default'}>{displayStatus(task.status)}</Tag>
-                      {active && Number.isFinite(Number(task.progress)) && <Progress percent={task.progress} size="small" showInfo={false} />}
-                    </span>
-                    <time>{formatDate(task.updatedAt)}</time>
-                    <RightOutlined className="dashboard-row-arrow" aria-hidden="true" />
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-          {!loading && snapshot.errors.backtests && <div className="dashboard-inline-error">回测任务暂不可用。</div>}
-          {!loading && snapshot.errors.factors && <div className="dashboard-inline-error">因子研究暂不可用</div>}
-          {!loading && snapshot.errors.sessions && <div className="dashboard-inline-error">模拟交易记录暂不可用。</div>}
-        </section>
-
-        <aside className="dashboard-side-column">
-          <section className="dashboard-section">
-            <SectionHeading title="我的策略" href="/my-strategies" linkLabel="查看全部" />
-            {loading ? <Skeleton active title={false} paragraph={{ rows: 3 }} /> : snapshot.errors.strategies ? (
-              <div className="dashboard-inline-error">策略列表暂不可用。</div>
-            ) : snapshot.strategies.length === 0 ? (
-              <div className="dashboard-compact-empty">还没有策略。<Link to="/strategy/create">新建策略</Link></div>
-            ) : (
-              <ul className="dashboard-simple-list">
-                {snapshot.strategies.slice(0, 4).map((strategy) => (
-                  <li key={strategy.id}>
-                    <Link to={`/strategy/edit/${encodeURIComponent(strategy.id)}`}>
-                      <span><b>{strategy.name || '未命名策略'}</b><small>{formatDate(strategy.updatedAt)}</small></span>
-                      <Tag color={strategy.status === 'active' ? 'success' : 'default'}>{strategy.status === 'active' ? '已启用' : strategy.status === 'draft' ? '草稿' : '已归档'}</Tag>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="dashboard-section dashboard-data-section">
-            <SectionHeading title="可用数据集" href="/data" linkLabel="数据中心" />
-            {loading ? <Skeleton active title={false} paragraph={{ rows: 2 }} /> : snapshot.errors.datasets ? (
-              <div className="dashboard-inline-error">数据集目录暂不可用。</div>
-            ) : snapshot.datasets.length === 0 ? (
-              <div className="dashboard-compact-empty">暂无可用数据集</div>
-            ) : (
-              <ul className="dashboard-simple-list dashboard-dataset-list">
-                {snapshot.datasets.slice(0, 3).map((dataset) => (
-                  <li key={`${dataset.id}:${dataset.version}`}>
-                    <Link to="/data">
-                      <span><b><DatabaseOutlined aria-hidden="true" /> {dataset.displayName || dataset.name || dataset.id}</b><small>版本 {dataset.version}</small></span>
-                      <Tag color={dataset.qualityStatus === 'ready' ? 'success' : 'warning'}>{dataset.qualityStatus === 'ready' ? '就绪' : dataset.qualityStatus || '未知'}</Tag>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </aside>
+      <div className="dashboard-board">
+        <CapitalPanel capital={snapshot.capital} loading={loading} errored={Boolean(snapshot.errors.capital)} />
+        <CurvePanel
+          curve={snapshot.equityCurve}
+          capital={snapshot.capital}
+          loading={loading}
+          errored={Boolean(snapshot.errors.equityCurve)}
+        />
+        <TasksPanel tasks={tasks} loading={loading} errors={snapshot.errors} />
+        <PointsPanel points={snapshot.points} loading={loading} errored={Boolean(snapshot.errors.points)} />
+        <StrategyPanel strategies={snapshot.strategies} loading={loading} errored={Boolean(snapshot.errors.strategies)} />
+        <DatasetPanel datasets={snapshot.datasets} loading={loading} errored={Boolean(snapshot.errors.datasets)} />
       </div>
 
       {!loading && !hasErrors && (

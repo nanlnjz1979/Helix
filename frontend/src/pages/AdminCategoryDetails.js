@@ -1,706 +1,229 @@
-import React, { useState, useEffect } from 'react';
-import { Card, Button, Typography, Tag, Empty, message, Spin, Row, Col, Statistic, Space, Modal, Form, Input, Select, Transfer, Popconfirm } from 'antd';
-import Table from '../components/SkeletonTable';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  EditOutlined,
-  DeleteOutlined,
-  ArrowLeftOutlined,
-  ArrowUpOutlined,
-  PlusOutlined,
-  LinkOutlined
-} from '@ant-design/icons';
+  Alert, Button, Card, Col, Empty, Modal, Row, Select, Space, Statistic,
+  Table, Tag, Typography, message
+} from 'antd';
+import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import ReactECharts from 'echarts-for-react';
-import categoryAPI from '../services/categoryAPI';
-import api from '../services/api';
+import { typedAdminClient } from '../services/typedHelixApi';
 
-const {
-  Text,
-  Paragraph
-} = Typography;
+const { Title, Text } = Typography;
 
-const AdminCategoryDetails = () => {
-  const navigate = useNavigate();
+// 与「我的策略」用同一套中文，避免同一个状态在两个页面叫法不同
+const STRATEGY_STATUS = { draft: '草稿', active: '启用', archived: '已归档' };
+const STRATEGY_STATUS_COLOR = { draft: 'default', active: 'success', archived: 'warning' };
+
+export default function AdminCategoryDetails() {
   const { categoryId } = useParams();
-  
-  const [category, setCategory] = useState(null);
-  const [strategies, setStrategies] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [strategyLoading, setStrategyLoading] = useState(false);
-  const [isEditModalVisible, setIsEditModalVisible] = useState(false);
-  const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] = useState(false);
-  const [isAssignStrategiesModalVisible, setIsAssignStrategiesModalVisible] = useState(false);
-  const [allStrategies, setAllStrategies] = useState([]);
-  const [selectedStrategies, setSelectedStrategies] = useState([]);
-  const [editForm] = Form.useForm();
-  const [performanceData, setPerformanceData] = useState({});
-  const [topLevelCategories, setTopLevelCategories] = useState([]);
+  const navigate = useNavigate();
 
-  // 获取类别详情
-  const fetchCategoryDetails = async () => {
-    setLoading(true);
-    try {
-      const data = await categoryAPI.getCategoryById(categoryId);
-      console.log('API返回的类别数据:', data.category);
-      console.log('description字段值:', data.category.description, '类型:', typeof data.category.description);
-      setCategory(data.category);
-    } catch (error) {
-      message.error('获取类别详情失败：' + (error.response?.data?.message || error.message));
-      navigate('/admin/categories');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [state, setState] = useState({ loading: true, category: null, strategies: [], items: [], error: null });
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [options, setOptions] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [assigning, setAssigning] = useState(false);
 
-  // 获取类别下的策略
-  const fetchCategoryStrategies = async () => {
-    setStrategyLoading(true);
-    try {
-      const data = await categoryAPI.getStrategiesByCategory(categoryId);
-      // 确保strategies是数组
-      const strategiesArray = Array.isArray(data) ? data : [];
-      console.log('获取的策略数据:', strategiesArray);
-      setStrategies(strategiesArray);
-      // 计算策略绩效数据
-      calculatePerformanceData(strategiesArray);
-    } catch (error) {
-      console.error('获取策略列表失败:', error);
-      message.error('获取策略列表失败：' + (error.response?.data?.message || error.message));
-      // 出错时设置空数组，避免后续渲染错误
-      setStrategies([]);
-    } finally {
-      setStrategyLoading(false);
-    }
-  };
-
-  // 类别变更历史功能已删除
-
-  // 计算绩效数据
-  const calculatePerformanceData = (strategies) => {
-    // 确保strategies是数组
-    const strategiesArray = Array.isArray(strategies) ? strategies : [];
-    
-    if (!strategiesArray || strategiesArray.length === 0) {
-      setPerformanceData({});
+  const load = useCallback(async () => {
+    setState((previous) => ({ ...previous, loading: true, error: null }));
+    const [detail, strategies, list] = await Promise.allSettled([
+      typedAdminClient.getStrategyCategory(categoryId),
+      typedAdminClient.listCategoryStrategies(categoryId),
+      typedAdminClient.listStrategyCategories()
+    ]);
+    if (detail.status === 'rejected') {
+      setState({ loading: false, category: null, strategies: [], items: [], error: detail.reason });
       return;
     }
-
-    // 简单计算示例 - 根据实际数据结构调整
-    const totalReturn = strategiesArray.reduce((sum, strategy) => {
-      const returnValue = strategy.performance?.totalReturn || 0;
-      return sum + returnValue;
-    }, 0);
-
-    const avgReturn = totalReturn / strategiesArray.length;
-    const activeStrategies = strategiesArray.filter(s => s.status === 'active').length;
-    const avgDrawdown = strategiesArray.reduce((sum, strategy) => {
-      const drawdown = strategy.performance?.maxDrawdown || 0;
-      return sum + drawdown;
-    }, 0) / strategiesArray.length;
-
-    // 构建图表数据
-    const performanceChart = {
-      title: {
-        text: '策略表现对比',
-        left: 'center'
-      },
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: {
-          type: 'shadow'
-        }
-      },
-      legend: {
-        data: ['年化收益率', '最大回撤'],
-        bottom: 0
-      },
-      grid: {
-        left: '3%',
-        right: '4%',
-        bottom: '10%',
-        containLabel: true
-      },
-      xAxis: {
-        type: 'value',
-        boundaryGap: [0, 0.01]
-      },
-      yAxis: {
-        type: 'category',
-        data: strategiesArray.slice(0, 10).map(s => s.name)
-      },
-      series: [
-        {
-          name: '年化收益率',
-          type: 'bar',
-          data: strategiesArray.slice(0, 10).map(s => (s.performance?.annualReturn || 0).toFixed(2)),
-          itemStyle: {
-            color: '#52c41a'
-          }
-        },
-        {
-          name: '最大回撤',
-          type: 'bar',
-          data: strategiesArray.slice(0, 10).map(s => (s.performance?.maxDrawdown || 0).toFixed(2)),
-          itemStyle: {
-            color: '#ff4d4f'
-          }
-        }
-      ]
-    };
-
-    setPerformanceData({
-      avgReturn: avgReturn.toFixed(2),
-      avgDrawdown: avgDrawdown.toFixed(2),
-      activeStrategies,
-      chart: performanceChart
+    setState({
+      loading: false,
+      category: detail.value,
+      strategies: strategies.status === 'fulfilled' ? strategies.value : [],
+      items: list.status === 'fulfilled' ? list.value.items : [],
+      error: null
     });
-  };
+  }, [categoryId]);
 
-  // 获取所有可关联的策略
-  const fetchAllStrategies = async () => {
-    try {
-      const response = await api.get('/admin/strategies');
-      const availableStrategies = response.data.filter(s => 
-        !strategies.some(ss => ss._id === s._id)
-      );
-      setAllStrategies(availableStrategies.map(s => ({
-        key: s._id,
-        title: s.name,
-        description: s.description
-      })));
-    } catch (error) {
-      message.error('获取策略列表失败：' + (error.response?.data?.message || error.message));
-    }
-  };
+  useEffect(() => { load(); }, [load]);
 
-  // 处理编辑类别
-  const handleEditCategory = async (values) => {
-    try {
-      const categoryData = {
-        name: values.name,
-        description: values.description,
-        parent: values.parent || null,
-        tags: values.tags || [],
-        visibility: values.isPublic !== false ? 'public' : 'private'
-      };
-      await categoryAPI.updateCategory(categoryId, categoryData);
-      message.success('类别更新成功！');
-      setIsEditModalVisible(false);
-      fetchCategoryDetails();
-    } catch (error) {
-      message.error('更新类别失败：' + (error.response?.data?.message || error.message));
-    }
-  };
+  const category = state.category;
 
-  // 处理删除类别
-  const handleDeleteCategory = async () => {
-    try {
-      await categoryAPI.deleteCategory(categoryId);
-      message.success('类别删除成功！');
-      setIsDeleteConfirmVisible(false);
-      navigate('/admin/categories');
-    } catch (error) {
-      message.error('删除类别失败：' + (error.response?.data?.message || error.message));
-    }
-  };
-
-  // 处理关联策略
-  const handleAssignStrategies = async () => {
-    try {
-      // 对每个选中的策略进行关联
-      const promises = selectedStrategies.map(strategyId => {
-        // 获取该策略当前关联的所有类别
-        return categoryAPI.getStrategyCategories(strategyId)
-          .then(currentCategories => {
-            // 合并现有类别和当前类别
-            const allCategoryIds = [...currentCategories.map(c => c._id), categoryId];
-            // 去重
-            const uniqueCategoryIds = [...new Set(allCategoryIds)];
-            // 更新策略的类别关联
-            return categoryAPI.assignStrategyToCategory(strategyId, uniqueCategoryIds);
-          });
-      });
-
-      await Promise.all(promises);
-      message.success('策略关联成功！');
-      setIsAssignStrategiesModalVisible(false);
-      setSelectedStrategies([]);
-      // 重新加载策略列表
-      fetchCategoryStrategies();
-    } catch (error) {
-      message.error('关联策略失败：' + (error.response?.data?.message || error.message));
-    }
-  };
-
-  // 打开编辑模态框
-  const showEditModal = async () => {
-    editForm.setFieldsValue({
-      name: category.name,
-      description: category.description,
-      parent: category.parent?._id || undefined,
-      tags: category.tags || []
-    });
-    
-    // 先加载顶级类别列表，再显示模态框
-    try {
-      const data = await categoryAPI.getAllCategories();
-      console.log('原始类别数据:', data);
-      
-      // 增强数据处理逻辑，处理多种可能的数据格式
-      let allCategories = [];
-      if (Array.isArray(data)) {
-        allCategories = data;
-      } else if (data && typeof data === 'object') {
-        // 检查常见的数据嵌套格式
-        if (Array.isArray(data.data)) {
-          allCategories = data.data;
-          console.log('发现嵌套数据格式，使用data.data作为类别数组');
-        } else if (Array.isArray(data.categories)) {
-          allCategories = data.categories;
-          console.log('发现嵌套数据格式，使用data.categories作为类别数组');
-        } else {
-          console.warn('响应数据不是数组，也不包含可识别的数组属性');
+  // 子分类数与「含子分类累计」在前端算：后端只给直接关联数，避免两种口径混在一个字段里
+  const subtree = useMemo(() => {
+    const ids = new Set([categoryId]);
+    const queue = [categoryId];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      for (const item of state.items) {
+        if (item.parentId === current && !ids.has(item.id)) {
+          ids.add(item.id);
+          queue.push(item.id);
         }
       }
-      
-      // 过滤出 parent==null 的顶级类别，并排除当前类别
-      const topCategories = allCategories.filter(cat => 
-        cat.parent === null && cat._id !== categoryId
-      );
-      console.log('加载的顶级类别:', topCategories);
-      setTopLevelCategories(topCategories);
-      
-      // 数据加载完成后再显示模态框
-      setIsEditModalVisible(true);
+    }
+    let total = 0;
+    for (const item of state.items) {
+      if (ids.has(item.id)) total += item.strategyCount || 0;
+    }
+    return { childCount: state.items.filter((item) => item.parentId === categoryId).length, totalInSubtree: total };
+  }, [state.items, categoryId]);
+
+  const search = useCallback(async (query) => {
+    setSearching(true);
+    try {
+      const found = await typedAdminClient.searchStrategies(query, 20);
+      setOptions(found);
     } catch (error) {
-      console.error('获取顶级类别失败:', error);
-      message.error('加载父类别列表失败');
-      // 即使加载失败也显示模态框，让用户可以编辑其他字段
-      setIsEditModalVisible(true);
+      setOptions([]);
+    } finally {
+      setSearching(false);
+    }
+  }, []);
+
+  const openPicker = () => {
+    setSelected([]);
+    setPickerOpen(true);
+    search('');
+  };
+
+  const assign = async () => {
+    if (selected.length === 0) {
+      message.warning('请至少选择一个策略');
+      return;
+    }
+    setAssigning(true);
+    try {
+      const updated = await typedAdminClient.assignCategoryStrategies(categoryId, selected);
+      message.success(`已归入 ${selected.length} 个策略`);
+      setState((previous) => ({ ...previous, strategies: updated }));
+      setPickerOpen(false);
+      await load();
+    } catch (error) {
+      message.error(`归入失败：${error?.payload?.message || error?.message || '请稍后重试'}`);
+    } finally {
+      setAssigning(false);
     }
   };
 
-  // 打开关联策略模态框
-  const showAssignStrategiesModal = () => {
-    setSelectedStrategies([]);
-    fetchAllStrategies();
-    setIsAssignStrategiesModalVisible(true);
+  const unassign = async (strategyId) => {
+    try {
+      await typedAdminClient.unassignCategoryStrategy(categoryId, strategyId);
+      message.success('已移出该分类');
+      await load();
+    } catch (error) {
+      message.error(`移出失败：${error?.payload?.message || error?.message || '请稍后重试'}`);
+    }
   };
 
-  // 查看策略详情
-  const viewStrategyDetails = (strategyId) => {
-    navigate(`/admin/strategies/${strategyId}`);
-  };
+  if (state.error?.status === 404 || state.error?.response?.status === 404) {
+    return <Alert type="warning" showIcon message="分类不存在" description="它可能已被删除。" action={<Button onClick={() => navigate('/admin/categories')}>返回列表</Button>} />;
+  }
+  if (state.error) {
+    return <Alert type="error" showIcon message="分类详情暂时不可用" action={<Button onClick={load}>重试</Button>} />;
+  }
+  if (!category) {
+    return <Card loading />;
+  }
 
-  // 表格列配置
-  const strategyColumns = [
-    {
-      title: '策略名称',
-      dataIndex: 'name',
-      key: 'name',
-      render: (text, record) => (
-        <Button type="link" onClick={() => viewStrategyDetails(record._id)}>
-          {text}
-        </Button>
-      )
-    },
-    {
-      title: '策略类型',
-      dataIndex: ['type', 'name'],
-      key: 'type',
-      render: (typeName, record) => {
-        // 支持多种数据格式
-        const displayType = typeName || record.type || '未知';
-        return <Tag color="blue">{displayType}</Tag>;
-      }
-    },
+  const assignedIds = new Set(state.strategies.map((item) => item.id));
+  const columns = [
+    { title: '策略名称', dataIndex: 'name', key: 'name', render: (text, record) => <Text strong>{text}</Text> },
+    { title: '归属人', dataIndex: 'ownerName', key: 'ownerName', render: (value) => value || <Text type="secondary">--</Text> },
     {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      render: status => {
-        let color = 'default';
-        if (status === 'active') color = 'green';
-        if (status === 'pending') color = 'orange';
-        if (status === 'inactive') color = 'red';
-        return <Tag color={color}>{status}</Tag>;
-      }
-    },
-    {
-      title: '创建者',
-      dataIndex: ['user', 'username'],
-      key: 'username',
-      render: username => username || '未知'
-    },
-    {
-      title: '创建时间',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      render: date => {
-        if (!date) return '-';
-        const dateObj = new Date(date);
-        return isNaN(dateObj.getTime()) ? '-' : dateObj.toLocaleString();
-      }
-    },
-    {
-      title: '年化收益',
-      key: 'annualReturn',
-      render: (_, record) => (
-        <Text>
-          {record.performance?.annualReturn ? `${record.performance.annualReturn.toFixed(2)}%` : '-'} 
-          {record.performance?.annualReturn > 0 && (
-            <Text type="success">↑</Text>
-          )}
-        </Text>
-      )
+      render: (value) => <Tag color={STRATEGY_STATUS_COLOR[value] || 'default'}>{STRATEGY_STATUS[value] || value}</Tag>
     },
     {
       title: '操作',
       key: 'action',
       render: (_, record) => (
-        <Popconfirm
-          title="确定要从该类别移除这个策略吗？"
-          onConfirm={async () => {
-            try {
-              // 获取该策略当前关联的所有类别
-              const currentCategories = await categoryAPI.getStrategyCategories(record._id);
-              // 确保currentCategories始终是数组
-              const categoriesArray = Array.isArray(currentCategories) ? currentCategories : [];
-              // 移除当前类别
-              const newCategoryIds = categoriesArray
-                .filter(c => c._id !== categoryId)
-                .map(c => c._id);
-              // 更新策略的类别关联
-              await categoryAPI.assignStrategyToCategory(record._id, newCategoryIds);
-              message.success('策略移除成功！');
-              // 重新加载策略列表
-              fetchCategoryStrategies();
-            } catch (error) {
-              message.error('移除策略失败：' + (error.response?.data?.message || error.message));
-            }
-          }}
-          okText="确定"
-          cancelText="取消"
-        >
-          <Button type="link" danger size="small">
-            移除
-          </Button>
-        </Popconfirm>
+        <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => unassign(record.id)}>移出</Button>
       )
     }
   ];
 
-  // 初始加载数据
-  useEffect(() => {
-    if (categoryId) {
-      fetchCategoryDetails();
-    }
-  }, [categoryId]);
-
-  // 加载策略和历史记录
-  useEffect(() => {
-    if (category) {
-      fetchCategoryStrategies();
-    }
-  }, [category]);
-
-  // 当策略加载完成后，无需加载历史记录（功能已删除）
-
-  if (loading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '500px' }}>
-        <Spin size="large" tip="加载中..." />
-      </div>
-    );
-  }
-
   return (
     <div>
-      <Button 
-        type="link" 
-        icon={<ArrowLeftOutlined />} 
-        onClick={() => navigate('/admin/categories')}
-        style={{ marginBottom: 16 }}
-      >
-        返回类别列表
-      </Button>
-      
-      {/* 类别基本信息 */}
-      <Card 
-        title={
-          <Space>
-            {category.name}
-            {category.isPublic === false && <Tag color="red">私有</Tag>}
-          </Space>
-        }
-        extra={
-          <Space>
-            <Button type="link" icon={<EditOutlined />} onClick={showEditModal}>
-              编辑
-            </Button>
-            <Button type="link" icon={<ArrowUpOutlined />} onClick={() => navigate(`/admin/categories/${categoryId}/publish`)}>
-              发布策略
-            </Button>
-            <Popconfirm
-              title="确定要删除这个类别吗？"
-              description="删除后，关联的策略将不再属于该类别，但不会被删除。"
-              onConfirm={() => setIsDeleteConfirmVisible(true)}
-              okText="确定"
-              cancelText="取消"
-            >
-              <Button type="link" danger icon={<DeleteOutlined />}>
-                删除
-              </Button>
-            </Popconfirm>
-          </Space>
-        }
-      >
-        <div style={{ marginBottom: 16 }}>
-          <Text strong style={{ display: 'block', marginBottom: 4 }}>描述：</Text>
-          <Paragraph>{category.description !== undefined && category.description !== null ? category.description : '暂无描述'}</Paragraph>
-        </div>
-        
-        <div style={{ marginBottom: 16 }}>
-          <Text strong style={{ display: 'block', marginBottom: 4 }}>父类别：</Text>
-          <Text>
-            {category.parent ? (
-              <Button 
-                type="link" 
-                onClick={() => navigate(`/admin/categories/${category.parent._id}`)}
-              >
-                {category.parent.name}
-              </Button>
-            ) : (
-              '无'
-            )}
-          </Text>
-        </div>
-        
-        <div style={{ marginBottom: 16 }}>
-          <Text strong style={{ display: 'block', marginBottom: 4 }}>标签：</Text>
-          <Space wrap>
-            {category.tags?.map(tag => (
-              <Tag key={tag} color="blue">{tag}</Tag>
-            )) || <Text type="secondary">无</Text>}
-          </Space>
-        </div>
-        
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
         <div>
-          <Text strong style={{ display: 'block', marginBottom: 4 }}>创建时间：</Text>
-          <Text>
-            {category.createdAt ? (
-              <>
-                {(() => {
-                  const dateObj = new Date(category.createdAt);
-                  return isNaN(dateObj.getTime()) ? 'Invalid Date' : dateObj.toLocaleString();
-                })()}
-              </>
-            ) : '未知'}
-          </Text>
+          <Button type="link" size="small" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }} onClick={() => navigate('/admin/categories')}>
+            返回分类列表
+          </Button>
+          <Title level={3} style={{ margin: '4px 0 0' }}>
+            {category.name}
+            {category.visibility === 'private' && <Tag style={{ marginLeft: 8 }}>私有</Tag>}
+          </Title>
+          <Space wrap size={[4, 4]} style={{ marginTop: 6 }}>
+            <Text type="secondary">父分类：{category.parentName || '无（顶级）'}</Text>
+            {(category.tags || []).map((tag) => <Tag key={tag} color="blue">{tag}</Tag>)}
+          </Space>
         </div>
-      </Card>
-      
-      {/* 类别统计和图表 */}
+        <Space>
+          <Button icon={<ReloadOutlined />} onClick={load} loading={state.loading}>刷新</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openPicker}>添加策略</Button>
+        </Space>
+      </div>
+
+      {category.description && (
+        <Card style={{ marginBottom: 16 }}>
+          <Text>{category.description}</Text>
+        </Card>
+      )}
+
       <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={6}>
-          <Card>
-            <Statistic
-              title="关联策略数"
-              value={strategies.length}
-              prefix={<LinkOutlined />}
-              valueStyle={{ color: '#1890ff' }}
-            />
-          </Card>
+        <Col span={8}>
+          <Card><Statistic title="直接关联策略" value={category.strategyCount ?? 0} /></Card>
         </Col>
-        <Col span={6}>
-          <Card>
-            <Statistic
-              title="活跃策略数"
-              value={performanceData.activeStrategies || 0}
-              prefix={<ArrowUpOutlined />}
-              valueStyle={{ color: '#52c41a' }}
-            />
-          </Card>
+        <Col span={8}>
+          <Card><Statistic title="子分类数" value={subtree.childCount} /></Card>
         </Col>
-        <Col span={6}>
-          <Card>
-            <Statistic
-              title="平均年化收益"
-              value={performanceData.avgReturn || 0}
-              suffix="%"
-              valueStyle={{ color: '#faad14' }}
-            />
-          </Card>
-        </Col>
-        <Col span={6}>
-          <Card>
-            <Statistic
-              title="平均最大回撤"
-              value={performanceData.avgDrawdown || 0}
-              suffix="%"
-              valueStyle={{ color: '#ff4d4f' }}
-            />
-          </Card>
+        <Col span={8}>
+          <Card><Statistic title="含子分类累计" value={subtree.totalInSubtree} /></Card>
         </Col>
       </Row>
-      
-      {/* 策略表现图表 */}
-      <Card title="策略表现对比" style={{ marginBottom: 16 }}>
-        {Object.keys(performanceData.chart || {}).length > 0 ? (
-          <ReactECharts option={performanceData.chart} style={{ height: 400 }} />
-        ) : (
-          <div style={{ textAlign: 'center', color: '#888', padding: '100px 0' }}>
-            暂无足够数据生成图表
-          </div>
-        )}
-      </Card>
-      
-      {/* 关联策略列表 */}
-      <Card 
-        title="关联策略列表"
-        extra={
-          <Button 
-            type="primary" 
-            icon={<PlusOutlined />} 
-            onClick={showAssignStrategiesModal}
-          >
-            关联策略
-          </Button>
-        }
-        loading={strategyLoading}
-      >
-        {strategies.length > 0 ? (
-          <Table
-            columns={strategyColumns}
-            dataSource={strategies}
-            rowKey="_id"
-            pagination={{ pageSize: 10 }}
-          />
-        ) : (
-          <Empty description="暂无关联策略" />
-        )}
-      </Card>
-      
-      {/* 变更历史功能已删除 */}
 
-      {/* 编辑类别模态框 */}
-      <Modal
-        title="编辑类别"
-        open={isEditModalVisible}
-        onCancel={() => setIsEditModalVisible(false)}
-        footer={null}
-      >
-        <Form
-          form={editForm}
-          layout="vertical"
-          onFinish={handleEditCategory}
-        >
-          <Form.Item
-            name="name"
-            label="类别名称"
-            rules={[{ required: true, message: '请输入类别名称' }]}
-          >
-            <Input placeholder="请输入类别名称" />
-          </Form.Item>
-          
-          <Form.Item
-            name="description"
-            label="类别描述"
-          >
-            <Input.TextArea placeholder="请输入类别描述" rows={4} />
-          </Form.Item>
-          
-          <Form.Item
-            name="parent"
-            label="父类别"
-          >
-            <Select placeholder="选择父类别（可选）">
-              {topLevelCategories.map(cat => (
-                <Select.Option key={cat._id} value={cat._id}>
-                  {cat.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          
-          <Form.Item
-            name="tags"
-            label="标签"
-          >
-            <Select
-              mode="tags"
-              placeholder="添加标签（可选）"
-              allowCreate
-            >
-              {category.tags?.map(tag => (
-                <Select.Option key={tag} value={tag}>{tag}</Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button onClick={() => setIsEditModalVisible(false)}>
-              取消
-            </Button>
-            <Button type="primary" htmlType="submit">
-              保存
-            </Button>
-          </div>
-        </Form>
-      </Modal>
-
-      {/* 关联策略模态框 */}
-      <Modal
-        title="关联策略"
-        open={isAssignStrategiesModalVisible}
-        onCancel={() => setIsAssignStrategiesModalVisible(false)}
-        footer={null}
-        width={800}
-      >
-        <Transfer
-          dataSource={allStrategies}
-          titles={['可关联策略', '已选择策略']}
-          targetKeys={selectedStrategies}
-          onChange={setSelectedStrategies}
-          listStyle={{ height: 400 }}
-          render={item => item.title}
+      <Card title="关联策略" extra={<Text type="secondary">只统计未被删除的策略</Text>}>
+        <Table
+          rowKey="id"
+          size="small"
+          loading={state.loading && state.strategies.length === 0}
+          columns={columns}
+          dataSource={state.strategies}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          locale={{ emptyText: '该分类下还没有策略，点右上角「添加策略」归入' }}
         />
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-          <Button onClick={() => setIsAssignStrategiesModalVisible(false)}>
-            取消
-          </Button>
-          <Button type="primary" onClick={handleAssignStrategies}>
-            确认关联
-          </Button>
-        </div>
-      </Modal>
+      </Card>
 
-      {/* 删除确认模态框 */}
       <Modal
-        title="确认删除"
-        open={isDeleteConfirmVisible}
-        onCancel={() => setIsDeleteConfirmVisible(false)}
-        footer={null}
+        title="添加策略"
+        open={pickerOpen}
+        onCancel={() => setPickerOpen(false)}
+        onOk={assign}
+        confirmLoading={assigning}
+        okText="归入"
+        cancelText="取消"
       >
-        <div style={{ textAlign: 'center', padding: '40px 0' }}>
-          <p style={{ marginBottom: '20px' }}>
-            确定要删除类别 "{category.name}" 吗？
-          </p>
-          <p style={{ color: '#ff4d4f', marginBottom: '30px' }}>
-            注意：删除后，关联的策略将不再属于该类别，但不会被删除。
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '16px' }}>
-            <Button onClick={() => setIsDeleteConfirmVisible(false)}>
-              取消
-            </Button>
-            <Button type="primary" danger onClick={handleDeleteCategory}>
-              确认删除
-            </Button>
-          </div>
-        </div>
+        <Text type="secondary">按名称搜索全平台策略；已在本分类中的不会再显示。</Text>
+        <Select
+          mode="multiple"
+          style={{ width: '100%', marginTop: 12 }}
+          placeholder="输入策略名称搜索"
+          value={selected}
+          onChange={setSelected}
+          onSearch={search}
+          filterOption={false}
+          loading={searching}
+          notFoundContent={searching ? '搜索中…' : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的策略" />}
+          options={options
+            .filter((option) => !assignedIds.has(option.id))
+            .map((option) => ({
+              label: `${option.name}${option.ownerName ? ` · ${option.ownerName}` : ''}`,
+              value: option.id
+            }))}
+        />
       </Modal>
     </div>
   );
-};
-
-export default AdminCategoryDetails;
+}

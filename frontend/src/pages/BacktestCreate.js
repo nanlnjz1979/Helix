@@ -34,9 +34,30 @@ function datasetVersionChoiceLabel(dataset) {
   return [`版本 ${dataset.version}`, coverage].filter(Boolean).join(' · ');
 }
 
+/**
+ * 把策略里保存的参数转成「策略参数」框里的文本。
+ *
+ * 去掉 strategyEntryPoint：页面上有独立的「策略运行方式」下拉框管它，
+ * 同一件事在两处出现只会让人不知道以哪个为准。
+ * 没有可填的参数时返回空串，让占位符显示出来，而不是塞一个 '{}' 让人以为要改。
+ */
+export function formatStrategyParameters(parameters) {
+  const source = parameters && typeof parameters === 'object' && !Array.isArray(parameters) ? parameters : {};
+  const rest = { ...source };
+  delete rest.strategyEntryPoint;
+  return Object.keys(rest).length > 0 ? JSON.stringify(rest, null, 2) : '';
+}
+
 export function buildBacktestRequest(values, dataset) {
   let parameters = values.parameters || {};
-  if (typeof parameters === 'string') parameters = JSON.parse(parameters || '{}');
+  if (typeof parameters === 'string') {
+    try {
+      parameters = JSON.parse(parameters || '{}');
+    } catch {
+      // 直接抛 JSON.parse 的原始报错对用户没有意义，换成能照着改的提示。
+      throw new Error('策略参数不是合法 JSON，请检查大括号、引号与逗号');
+    }
+  }
   if (!parameters || Array.isArray(parameters) || typeof parameters !== 'object') {
     throw new Error('策略参数必须是 JSON 对象');
   }
@@ -104,9 +125,11 @@ export default function BacktestCreate() {
   const { strategyId: routeStrategyId } = useParams();
   const [form] = Form.useForm();
   const strategyEntryPoint = Form.useWatch('strategyEntryPoint', form) || 'qwesdk_callback_v1';
+  // 两种模式最要紧的差别是「拿不拿得到预热行情」，光说回调/脚本用户看不出来，
+  // 之前就是因为这句只写"适合常规策略"，把需要指标的策略带进了回调式的坑。
   const strategyEntryHelp = strategyEntryPoint === 'qwesdk_script_v1'
-    ? '由 main(runtime) 启动，策略自行组织执行流程，适合需要自定义流程的进阶用户。'
-    : '回测框架会先调用 initialize 初始化策略，再按交易日调用 handle_data 处理行情，适合常规策略。';
+    ? '由 main(runtime) 启动，策略可先加载含预热期的完整行情再自行组织执行流程；需要均线、动量等历史指标的策略用这个。'
+    : '回测框架先调用 initialize，再按交易日调用 handle_data 处理行情。注意：该模式只加载回测区间本身，不含区间前的预热行情，需要历史指标的策略算不出信号。';
   const [strategies, setStrategies] = useState([]);
   const [datasets, setDatasets] = useState([]);
   const [versionsByStrategy, setVersionsByStrategy] = useState({});
@@ -125,11 +148,20 @@ export default function BacktestCreate() {
   const [selectedDatasetVersion, setSelectedDatasetVersion] = useState(null);
   const [catalogRetryKey, setCatalogRetryKey] = useState(0);
   const strategyEntryPointRequest = useRef(0);
+  // 记录「参数框已经为哪个策略回填过」，避免同一策略被重复解析时覆盖用户改过的内容。
+  const strategyParametersPrefilledFor = useRef(null);
 
   const loadStrategyEntryPoint = useCallback(async (strategyId) => {
     const requestId = ++strategyEntryPointRequest.current;
-    form.setFieldValue('strategyEntryPoint', 'qwesdk_callback_v1');
-    if (!strategyId) return;
+    // 这里**不能**先无条件重置成默认值：策略一旦被重新解析（切策略、重新取目录）就会走这条路，
+    // 用户手选的入口会被静默冲掉，而恢复依据只有策略保存时声明的那个值。只在确实读到
+    // 策略声明之后才覆盖；读不到就保持当前选择不动。
+    if (!strategyId) {
+      form.setFieldValue('strategyEntryPoint', 'qwesdk_callback_v1');
+      form.setFieldValue('parameters', '');
+      strategyParametersPrefilledFor.current = null;
+      return;
+    }
     try {
       const strategy = await typedStrategyClient.get(strategyId);
       if (requestId !== strategyEntryPointRequest.current || form.getFieldValue('strategyId') !== strategyId) return;
@@ -139,8 +171,14 @@ export default function BacktestCreate() {
           ? 'qwesdk_script_v1'
           : 'qwesdk_callback_v1'
       );
+      // 回填策略里保存的参数，省掉每次跑回测都要手敲一遍。只在该策略第一次解析时回填：
+      // 重新取目录会把同一个策略再解析一次，那时用户可能已经改过框里的内容，不能覆盖。
+      if (strategyParametersPrefilledFor.current !== strategyId) {
+        strategyParametersPrefilledFor.current = strategyId;
+        form.setFieldValue('parameters', formatStrategyParameters(strategy?.parameters));
+      }
     } catch {
-      // The entry-point selector remains available with its callback default.
+      // 读不到策略声明时保持用户当前的选择，不要退回默认值。
     }
   }, [form]);
 
@@ -198,7 +236,8 @@ export default function BacktestCreate() {
         const runnableVersions = nextVersionsByStrategy[requestedStrategyId] || [];
         form.setFieldsValue({
           strategyId: requestedStrategyId,
-          ...(runnableVersions.length === 1 ? { strategyVersionId: runnableVersions[0].id } : {})
+          // 默认选最新版本：后端按 version_no DESC 返回，[0] 即最新那个。
+          ...(runnableVersions.length > 0 ? { strategyVersionId: runnableVersions[0].id } : {})
         });
         loadStrategyEntryPoint(requestedStrategyId);
       }
@@ -278,7 +317,8 @@ export default function BacktestCreate() {
     setSelectedStrategyId(strategyId || null);
     form.setFieldValue('strategyVersionId', undefined);
     loadStrategyEntryPoint(strategyId);
-    if (strategyId && versionsByStrategy[strategyId]?.length === 1) {
+    // 默认选最新版本：后端按 version_no DESC 返回，[0] 即最新那个。
+    if (strategyId && versionsByStrategy[strategyId]?.length > 0) {
       form.setFieldValue('strategyVersionId', versionsByStrategy[strategyId][0].id);
     }
   };
@@ -375,7 +415,7 @@ export default function BacktestCreate() {
           form={form}
           layout="vertical"
           disabled={loading}
-          initialValues={{ dateRange: [DEFAULT_START, DEFAULT_END], initialCapital: 100000, benchmark: '000300.SH' }}
+          initialValues={{ dateRange: [DEFAULT_START, DEFAULT_END], initialCapital: 10000000, benchmark: '000300.SH' }}
           onValuesChange={() => {
             setQuote(null);
             setPointsError('');
@@ -440,8 +480,21 @@ export default function BacktestCreate() {
                   }}
                 />
               </Form.Item>
-              <Form.Item label="初始资金" name="initialCapital" rules={[{ required: true, message: '请输入初始资金' }]}>
-                <InputNumber min={1} precision={2} style={{ width: '100%' }} />
+              <Form.Item
+                label="初始资金"
+                name="initialCapital"
+                rules={[{ required: true, message: '请输入初始资金' }]}
+                extra={(
+                  <Form.Item noStyle shouldUpdate={(prev, cur) => prev.initialCapital !== cur.initialCapital}>
+                    {({ getFieldValue }) => {
+                      const value = Number(getFieldValue('initialCapital'));
+                      if (!Number.isFinite(value) || value <= 0) return null;
+                      return <span>= {value.toLocaleString('zh-CN')} 元（{(value / 10000).toLocaleString('zh-CN')} 万元）</span>;
+                    }}
+                  </Form.Item>
+                )}
+              >
+                <InputNumber min={1} precision={2} step={1000000} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item label="基准" name="benchmark" rules={[{ required: true, message: '请输入基准' }]}>
                 <Input placeholder="例如 000300.SH" />
@@ -454,7 +507,7 @@ export default function BacktestCreate() {
                 extra={<span className="bt-create-entry-help">{strategyEntryHelp}</span>}
               >
                 <Select options={[
-                  { label: '按回测流程运行（推荐）', value: 'qwesdk_callback_v1' },
+                  { label: '按回测流程运行', value: 'qwesdk_callback_v1' },
                   { label: '自定义运行脚本', value: 'qwesdk_script_v1' }
                 ]} />
               </Form.Item>
@@ -464,10 +517,10 @@ export default function BacktestCreate() {
           <section className="bt-create-section">
             <h2>策略参数</h2>
             <p className="bt-create-hint">可选。填写 JSON 对象，例如 {'{"window": 20}'}。</p>
+            {/* 不要在 onChange 里把解析后的对象写回这个字段：TextArea 的 value 就是它，
+                一旦变成对象，React 会把它渲染成 "[object Object]"。保持字符串，提交时再解析。 */}
             <Form.Item name="parameters" className="bt-span-2">
-              <Input.TextArea rows={3} placeholder='{"window": 20}' onChange={(event) => {
-                try { form.setFieldValue('parameters', JSON.parse(event.target.value || '{}')); } catch { /* wait for valid JSON */ }
-              }} />
+              <Input.TextArea rows={3} placeholder='{"window": 20}' />
             </Form.Item>
           </section>
 

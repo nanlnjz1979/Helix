@@ -17,7 +17,7 @@ import java.util.Optional;
  * 后台用户管理的 JDBC 持久化实现。
  *
  * <p>涉及表：{@code users}、{@code user_member_categories}/{@code member_categories}（角色=最新分配的人员类别 code）、
- * {@code user_mfa}、{@code sessions}、{@code devices}、{@code audit_logs}。
+ * {@code user_mfa}、{@code sessions}、{@code devices}、{@code audit_logs}、{@code points_accounts}（可用/冻结积分）。
  * 用户列表采用游标分页（基于 created_at + id），避免大偏移量扫描。
  */
 @Repository
@@ -35,13 +35,17 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
     @Override
     public AdminUserPage findPage(AdminUserQuery query) {
         Cursor cursor = query.cursor() == null ? null : Cursor.decode(query.cursor());
-        StringBuilder sql = new StringBuilder("SELECT u.id, u.email, u.status, u.created_at, "
+        StringBuilder sql = new StringBuilder("SELECT u.id, u.email, u.status, u.created_at, u.login_count, "
                 + "(SELECT mc.code FROM user_member_categories umc JOIN member_categories mc ON mc.id = umc.category_id "
                 + "WHERE umc.user_id = u.id ORDER BY umc.assigned_at DESC LIMIT 1) AS role, "
+                + "(SELECT mc.name FROM user_member_categories umc JOIN member_categories mc ON mc.id = umc.category_id "
+                + "WHERE umc.user_id = u.id ORDER BY umc.assigned_at DESC LIMIT 1) AS role_name, "
                 + "EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.status = 'enabled') AS mfa_enabled, "
                 + "COUNT(s.id) FILTER (WHERE s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP) AS active_session_count, "
-                + "MAX(s.created_at) AS last_active_at "
-                + "FROM users u LEFT JOIN sessions s ON s.user_id = u.id WHERE 1 = 1");
+                + "MAX(s.created_at) AS last_active_at, "
+                + "MAX(pa.available_balance) AS points_available, MAX(pa.held_balance) AS points_held "
+                + "FROM users u LEFT JOIN sessions s ON s.user_id = u.id "
+                + "LEFT JOIN points_accounts pa ON pa.user_id = u.id WHERE 1 = 1");
         List<Object> args = new ArrayList<>();
         appendFilters(sql, args, query, cursor);
         sql.append(" GROUP BY u.id, u.email, u.status, u.created_at ORDER BY u.created_at DESC, u.id DESC LIMIT ?");
@@ -56,13 +60,17 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
     /** 查询用户详情：汇总行 + 最近 20 台未撤销设备 + 最近 10 条用户审计。 */
     @Override
     public Optional<AdminUserDetail> findDetail(String userId) {
-        List<AdminUserSummary> rows = jdbc.query("SELECT u.id, u.email, u.status, u.created_at, "
+        List<AdminUserSummary> rows = jdbc.query("SELECT u.id, u.email, u.status, u.created_at, u.login_count, "
                         + "(SELECT mc.code FROM user_member_categories umc JOIN member_categories mc ON mc.id = umc.category_id "
                         + "WHERE umc.user_id = u.id ORDER BY umc.assigned_at DESC LIMIT 1) AS role, "
+                        + "(SELECT mc.name FROM user_member_categories umc JOIN member_categories mc ON mc.id = umc.category_id "
+                        + "WHERE umc.user_id = u.id ORDER BY umc.assigned_at DESC LIMIT 1) AS role_name, "
                         + "EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.status = 'enabled') AS mfa_enabled, "
                         + "(SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL "
                         + "AND s.expires_at > CURRENT_TIMESTAMP) AS active_session_count, "
-                        + "(SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_active_at "
+                        + "(SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_active_at, "
+                        + "(SELECT pa.available_balance FROM points_accounts pa WHERE pa.user_id = u.id) AS points_available, "
+                        + "(SELECT pa.held_balance FROM points_accounts pa WHERE pa.user_id = u.id) AS points_held "
                         + "FROM users u WHERE u.id = ?", this::mapSummary, userId);
         if (rows.isEmpty()) return Optional.empty();
         AdminUserSummary summary = rows.get(0);
@@ -73,8 +81,9 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
                         + "WHERE resource_type = 'user' AND resource_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 10",
                 this::mapAudit, userId);
         return Optional.of(new AdminUserDetail(summary.id(), summary.email(), summary.status(), summary.role(),
-                summary.mfaEnabled(), summary.activeSessionCount(), summary.createdAt(), summary.lastActiveAt(),
-                devices, audits));
+                summary.roleName(), summary.mfaEnabled(), summary.activeSessionCount(), summary.loginCount(),
+                summary.createdAt(),
+                summary.lastActiveAt(), summary.pointsAvailable(), summary.pointsHeld(), devices, audits));
     }
 
     /** 统计处于 active 状态的管理员数量（角色 code 为 ADMIN），用于"最后一个管理员"保护。 */
@@ -154,8 +163,10 @@ public class JdbcAdminUserRepository implements AdminUserRepository {
 
     private AdminUserSummary mapSummary(ResultSet rs, int rowNum) throws SQLException {
         return new AdminUserSummary(rs.getString("id"), rs.getString("email"), rs.getString("status"),
-                rs.getString("role"), rs.getBoolean("mfa_enabled"), rs.getLong("active_session_count"),
-                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_active_at", OffsetDateTime.class));
+                rs.getString("role"), rs.getString("role_name"), rs.getBoolean("mfa_enabled"),
+                rs.getLong("active_session_count"), rs.getLong("login_count"),
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_active_at", OffsetDateTime.class),
+                rs.getBigDecimal("points_available"), rs.getBigDecimal("points_held"));
     }
 
     private AdminUserDeviceSummary mapDevice(ResultSet rs, int rowNum) throws SQLException {

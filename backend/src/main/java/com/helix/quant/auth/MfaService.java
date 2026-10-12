@@ -123,7 +123,10 @@ public class MfaService {
                 .filter(candidate -> "active".equals(candidate.status()))
                 .orElseThrow(MfaAuthenticationException::new);
         if (tokens == null) throw new IllegalStateException("MFA session issuer 未配置");
-        return issueSession(user);
+        AuthSessionResponse response = issueSession(user);
+        // MFA 二次验证通过即完成一次登录，累加登录次数。
+        users.incrementLoginCount(user.id());
+        return response;
     }
 
     private MfaRecord pendingRecord(String userId) {

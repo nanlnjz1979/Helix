@@ -54,7 +54,40 @@ public class PasswordChangeService {
         }
         users.updateCredentials(user.id(), user.email(), passwords.hash(rawPassword), false, now());
         if (mfa != null && mfa.isEnabled(user.id())) return mfa.createChallenge(user.id());
-        return issueSession(new UserRecord(user.id(), user.email(), "updated", user.status(), false, now(), user.createdAt()));
+        AuthSessionResponse response = issueSession(new UserRecord(user.id(), user.email(), "updated", user.status(), false, now(), user.createdAt()));
+        // 强制改密完成后直接签发会话，等同一次登录完成，累加登录次数（走 MFA 分支时由 MfaService 累加）。
+        users.incrementLoginCount(user.id());
+        return response;
+    }
+
+    /**
+     * 用户自助改密：校验当前口令后设置新口令，不签发新会话。
+     *
+     * <p>与 {@link #change(String, String)} 的区别：那条是「管理员重置后必须改密」的挑战流程，
+     * 用 16 位以上的强口令要求；这里是用户主动改密，强度与注册保持一致（8–128 位），
+     * 并且必须验证当前口令——验证失败的消息需要回显，所以抛
+     * {@link PasswordChangeValidationException} 而不是认证失败异常（后者对外会被抹成「认证失败」）。</p>
+     */
+    @Transactional
+    public void changeWithCurrentPassword(String userId, String currentPassword, String newPassword) {
+        UserRecord user = users.findById(userId)
+                .filter(candidate -> "active".equals(candidate.status()))
+                .orElseThrow(() -> new AuthenticationFailureException("账号不可用"));
+        if (currentPassword == null || !passwords.matches(currentPassword, user.passwordHash())) {
+            throw new PasswordChangeValidationException("当前密码不正确");
+        }
+        validateSelfServicePassword(newPassword, currentPassword);
+        users.updateCredentials(user.id(), user.email(), passwords.hash(newPassword), false, now());
+    }
+
+    /** 自助改密的口令强度：与注册一致，另禁止新旧相同。 */
+    private static void validateSelfServicePassword(String value, String currentPassword) {
+        if (value == null || value.length() < 8 || value.length() > 128) {
+            throw new PasswordChangeValidationException("新密码长度必须为 8-128 位");
+        }
+        if (value.equals(currentPassword)) {
+            throw new PasswordChangeValidationException("新密码不能与当前密码相同");
+        }
     }
 
     private AuthSessionResponse issueSession(UserRecord user) {

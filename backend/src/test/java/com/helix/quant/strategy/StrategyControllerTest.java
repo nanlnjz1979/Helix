@@ -48,7 +48,8 @@ class StrategyControllerTest {
                         OffsetDateTime.of(2026, 8, 13, 10, 0, 0, 0, ZoneOffset.UTC),
                         0.3099, -0.0453, null,
                         "bt_1",
-                        OffsetDateTime.of(2026, 9, 27, 10, 25, 0, 0, ZoneOffset.UTC))),
+                        OffsetDateTime.of(2026, 9, 27, 10, 25, 0, 0, ZoneOffset.UTC),
+                        List.of())),
                 new PageInfo(null, false, 1, 50)));
 
         mockMvc.perform(get("/api/v1/strategies")
@@ -178,6 +179,27 @@ class StrategyControllerTest {
         verify(permissions).requirePermission("usr_1", "STRATEGY_READ");
         verify(service).get("usr_1", "st_1");
         verify(compiler).compile("def initialize(context):\n    pass\n", "qwesdk_callback_v1");
+    }
+
+    @Test
+    void compilesDraftSourceWithoutAStrategyId() throws Exception {
+        when(compiler.compile(eq("def initialize(context):\n    pass\n"), eq("qwesdk_callback_v1")))
+                .thenReturn(new StrategyCompileResult(
+                        "success", "sha256:abc", "qwesdk_callback_v1",
+                        java.util.List.of("initialize", "handle_data"), java.util.List.of(), "编译成功"));
+
+        mockMvc.perform(post("/api/v1/strategies/compile")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"code\":\"def initialize(context):\\n    pass\\n\"}")
+                        .principal(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                                new AuthPrincipal("usr_1", "ses_1"), null, java.util.List.of())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("success"));
+
+        verify(permissions).requirePermission("usr_1", "STRATEGY_READ");
+        // 草稿编译不带 strategyId，因此不做归属校验（不查策略）。
+        verify(service, org.mockito.Mockito.never())
+                .get(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

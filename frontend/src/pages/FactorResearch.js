@@ -398,7 +398,6 @@ export default function FactorResearch() {
       const saved = await typedStrategyClient.create({
         name,
         description: `由因子组合回测 ${selectedRun.runId} 生成。回测报告为毛收益；策略回测需另行设置股票列表、交易成本与风控。`,
-        strategyType: 'technical',
         code: strategyCode,
         parameters: {
           strategyEntryPoint: FACTOR_STRATEGY_ENTRY_POINT,

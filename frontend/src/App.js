@@ -24,8 +24,11 @@ import FAQ from './pages/FAQ';
 import IndicatorGuide from './pages/help/IndicatorGuide';
 import HelpCenterLayout from './pages/help/HelpCenterLayout';
 import GettingStarted from './pages/help/GettingStarted';
+import Glossary from './pages/help/Glossary';
+import ErrorCodes from './pages/help/ErrorCodes';
+import PointsGuide from './pages/help/PointsGuide';
+import ExpressionBuilder from './pages/help/ExpressionBuilder';
 // 导入管理员页面组件
-import AdminDashboard from './pages/AdminDashboard';
 import AdminUsers from './pages/AdminUsers';
 import AdminStrategies from './pages/AdminStrategies';
 import AdminAnalytics from './pages/AdminAnalytics';
@@ -35,7 +38,6 @@ import AdminCategoryDetails from './pages/AdminCategoryDetails';
 import AdminTemplates from './pages/AdminTemplates';
 import AdminTemplateEdit from './pages/AdminTemplateEdit';
 import AdminTemplateReview from './pages/AdminTemplateReview';
-import AdminTemplateTypes from './pages/AdminTemplateTypes';
 import StrategyCreate from './pages/StrategyCreate';
 import StrategyEdit from './pages/StrategyEdit';
 import StrategyClone from './pages/StrategyClone';
@@ -65,6 +67,7 @@ import PublicLanding from './pages/public/PublicLanding';
 import PublicAuth from './pages/public/PublicAuth';
 import PublicEmailVerification from './pages/public/PublicEmailVerification';
 import PublicPasswordReset from './pages/public/PublicPasswordReset';
+import { Terms, Privacy } from './pages/public/PublicLegal';
 import HelixWorkspaceLayout from './components/layouts/HelixWorkspaceLayout';
 import TestAgent from './pages/TestAgent';
 import DevelopmentInProgress from './pages/DevelopmentInProgress';
@@ -88,13 +91,13 @@ function App() {
         <Route path="/forgot-password" element={<PublicPasswordReset mode="request" />} />
         <Route path="/reset-password" element={<PublicPasswordReset mode="reset" />} />
         <Route path="/verify-email" element={<PublicEmailVerification />} />
+        <Route path="/terms" element={<Terms />} />
+        <Route path="/privacy" element={<Privacy />} />
         <Route path="/test-agent" element={<TestAgent />} />
         {/* 管理员路由 */}
         <Route path="/admin" element={
           <AuthAdminPrivateRoute requiredPermission="ADMIN_OVERVIEW_READ">
-            <AdminLayout>
-              <AdminDashboard />
-            </AdminLayout>
+            <Navigate to="/admin/overview" replace />
           </AuthAdminPrivateRoute>
         } />
         <Route path="/admin/overview" element={
@@ -140,7 +143,7 @@ function App() {
           </AuthAdminPrivateRoute>
         } />
         <Route path="/admin/strategies" element={
-          <AuthAdminPrivateRoute>
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_STRATEGY_READ">
             <AdminLayout>
               <AdminStrategies />
             </AdminLayout>
@@ -161,14 +164,14 @@ function App() {
           </AuthAdminPrivateRoute>
         } />
         <Route path="/admin/categories" element={
-          <AuthAdminPrivateRoute requiredPermission="ADMIN_CATEGORY_POLICY_PUBLISH">
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_STRATEGY_CATEGORY_MANAGE">
             <AdminLayout>
               <AdminCategories />
             </AdminLayout>
           </AuthAdminPrivateRoute>
         } />
         <Route path="/admin/categories/:categoryId" element={
-          <AuthAdminPrivateRoute requiredPermission="ADMIN_CATEGORY_POLICY_PUBLISH">
+          <AuthAdminPrivateRoute requiredPermission="ADMIN_STRATEGY_CATEGORY_MANAGE">
             <AdminLayout>
               <AdminCategoryDetails />
             </AdminLayout>
@@ -263,12 +266,7 @@ function App() {
             <Navigate to="/admin/points/template-policy" replace />
           </AuthAdminPrivateRoute>
         } />
-        <Route path="/admin/template-types" element={
-          <AuthAdminPrivateRoute requiredPermission="ADMIN_TEMPLATE_TYPE_MANAGE">
-            <AdminLayout><AdminTemplateTypes /></AdminLayout>
-          </AuthAdminPrivateRoute>
-        } />
-       <Route path="/admin/templates/create" element={
+        <Route path="/admin/templates/create" element={
          <AuthAdminPrivateRoute>
            <AdminLayout>
              <AdminTemplateEdit />
@@ -532,7 +530,35 @@ function App() {
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
-        
+        <Route path="/faq/expression-builder" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <HelpCenterLayout><ExpressionBuilder /></HelpCenterLayout>
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/faq/glossary" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <HelpCenterLayout><Glossary /></HelpCenterLayout>
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/faq/error-codes" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <HelpCenterLayout><ErrorCodes /></HelpCenterLayout>
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/faq/points" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <HelpCenterLayout><PointsGuide /></HelpCenterLayout>
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+
         {/* 通配符路由 - 确保其他路径都重定向到首页 */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

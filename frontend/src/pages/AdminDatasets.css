@@ -1,17 +1,26 @@
-.admin-datasets-register-modal .ant-modal-content {
-  max-height: calc(100vh - 32px);
-  display: flex;
-  flex-direction: column;
+/* 页面级：对齐工作台的锐角终端风——2px 直角 + 等宽数字。 */
+.admin-dataset-page {
+  font-variant-numeric: tabular-nums;
+}
+.admin-dataset-page .ant-card,
+.admin-dataset-page .ant-table,
+.admin-dataset-page .ant-table-container,
+.admin-dataset-page .ant-btn,
+.admin-dataset-page .ant-input,
+.admin-dataset-page .ant-input-affix-wrapper,
+.admin-dataset-page .ant-select .ant-select-selector,
+.admin-dataset-page .ant-pagination-item,
+.admin-dataset-page .ant-pagination-prev .ant-pagination-item-link,
+.admin-dataset-page .ant-pagination-next .ant-pagination-item-link {
+  border-radius: 2px;
 }
 
-.admin-datasets-register-modal .ant-modal-body {
-  min-height: 0;
-  overflow-y: auto;
+/* 登记面板内联在表格上方，不再用 Modal；颜色一律走 AdminLayout 的 --admin-* 令牌。 */
+.admin-dataset-register-panel .ant-card-body {
   padding: 20px 24px 8px;
 }
 
 .admin-dataset-core-grid,
-.admin-dataset-advanced-grid,
 .admin-dataset-storage-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -19,57 +28,62 @@
 }
 
 .admin-dataset-core-grid .ant-form-item,
-.admin-dataset-advanced-grid .ant-form-item,
 .admin-dataset-storage-grid .ant-form-item {
   min-width: 0;
-}
-
-.admin-dataset-advanced {
-  margin-bottom: 16px;
 }
 
 .admin-dataset-storage-panel {
   margin: 4px 0 16px;
   padding: 16px;
-  border: 1px solid #d9d9d9;
-  border-radius: 6px;
+  border: 1px solid var(--admin-border);
+  border-radius: 2px;
 }
 
 .admin-dataset-storage-panel .ant-typography {
   margin-top: 0;
 }
 
-.admin-dataset-storage-panel .ant-alert {
-  margin-bottom: 16px;
-}
-
-.admin-dataset-advanced .ant-collapse-content-box {
-  padding: 16px 0 0;
-}
-
-.admin-dataset-advanced .ant-form-item:last-child {
-  margin-bottom: 8px;
-}
-
+/* 面板内联，不需要原来的 sticky 白底操作条；避免暗色下出现白条。 */
 .admin-dataset-form-actions {
-  position: sticky;
-  bottom: -8px;
-  z-index: 1;
   padding: 12px 0 8px;
-  background: #fff;
 }
 
 .admin-dataset-core-grid .ant-picker {
   width: 100%;
 }
 
-@media (max-width: 640px) {
-  .admin-datasets-register-modal .ant-modal-body {
-    padding: 16px;
-  }
+/* 数据集单元格：id 为主、版本为次、来源/市场频率降级为次要元信息。 */
+.admin-dataset-identity {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+.admin-dataset-identity__id {
+  color: var(--admin-text);
+}
+.admin-dataset-identity__version,
+.admin-dataset-identity__meta {
+  color: var(--admin-muted);
+  font-size: 12px;
+}
+.admin-dataset-identity__count {
+  margin-left: 6px;
+  color: var(--admin-muted);
+  font-size: 12px;
+}
 
+/* 聚合视图里「共 N 个版本」是可点的下钻入口，重置掉 button 默认外观 */
+button.admin-dataset-identity__count {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
   .admin-dataset-core-grid,
-  .admin-dataset-advanced-grid,
   .admin-dataset-storage-grid {
     grid-template-columns: 1fr;
     column-gap: 0;

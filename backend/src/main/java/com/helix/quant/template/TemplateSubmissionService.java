@@ -71,20 +71,17 @@ public class TemplateSubmissionService {
         List<String> tags = new ArrayList<>(new LinkedHashSet<>(request.tags() == null ? List.of() : request.tags().stream()
                 .map(value -> value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT))
                 .filter(value -> !value.isBlank()).toList()));
-        return new TemplateSubmissionRequest(request.name().trim(), request.description(), request.typeId(), tags,
+        return new TemplateSubmissionRequest(request.name().trim(), request.description(), tags,
                 request.riskLevel(), request.language(), request.sdkType(), request.minimumSdkVersion(), request.code(),
                 request.parameterSchema(), request.clonePricePoints());
     }
 
-    /** 提交前的字段与政策校验：名称、类型、代码规模、标签限制、克隆价区间。 */
+    /** 提交前的字段与政策校验：名称、代码规模、标签限制、克隆价区间。 */
     private void validate(TemplateSubmissionRequest request, TemplatePolicy policy) {
         if (request == null || request.name() == null || request.name().isBlank()) {
             throw new TemplateValidationException("模板名称不能为空");
         }
         if (request.name().length() > 160) throw new TemplateValidationException("模板名称不能超过 160 个字符");
-        if (request.typeId() == null || request.typeId().isBlank() || !repository.activeTypeExists(request.typeId())) {
-            throw new TemplateValidationException("模板类型不存在或已停用");
-        }
         if (request.code() == null || request.code().isBlank()) throw new TemplateValidationException("模板代码不能为空");
         if (request.code().getBytes(StandardCharsets.UTF_8).length > 1_000_000) {
             throw new TemplateValidationException("模板代码不能超过 1 MB");

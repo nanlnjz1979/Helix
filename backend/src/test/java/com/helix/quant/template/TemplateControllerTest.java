@@ -37,10 +37,12 @@ class TemplateControllerTest {
 
     @Test
     void listsPublishedTemplateMetadataWithoutAuthentication() throws Exception {
-        when(service.list("均线", "low", null, 10)).thenReturn(new TemplatePage(
+        when(service.list("均线", "low", null, null, 10)).thenReturn(new TemplatePage(
                 List.of(new Template("tpl_1", "均线模板", "1.0.0", "published", "low",
-                        "python", "qwesdk", "2.1.0", "sha256:abc", Map.of("window", Map.of("type", "integer")))),
-                new PageInfo(null, false, 10, 1)));
+                        "python", "qwesdk", "2.1.0", "sha256:abc", Map.of("window", Map.of("type", "integer")),
+                        "tv_1", java.time.OffsetDateTime.parse("2026-01-02T03:04:05Z"))),
+                new PageInfo(null, false, 10, 1),
+                new TemplateCatalogSummary(3, 2, 1)));
 
         mockMvc.perform(get("/api/v1/templates")
                         .param("q", "均线")
@@ -50,22 +52,39 @@ class TemplateControllerTest {
                 .andExpect(jsonPath("$.items[0].id").value("tpl_1"))
                 .andExpect(jsonPath("$.items[0].name").value("均线模板"))
                 .andExpect(jsonPath("$.items[0].language").value("python"))
+                .andExpect(jsonPath("$.items[0].templateVersionId").value("tv_1"))
                 .andExpect(jsonPath("$.items[0].parameterSchema.window.type").value("integer"))
+                .andExpect(jsonPath("$.summary.total").value(3))
+                .andExpect(jsonPath("$.summary.published").value(2))
+                .andExpect(jsonPath("$.summary.offline").value(1))
                 .andExpect(jsonPath("$.page.hasNext").value(false));
 
-        verify(service).list("均线", "low", null, 10);
+        verify(service).list("均线", "low", null, null, 10);
+    }
+
+    @Test
+    void forwardsStatusFilterToService() throws Exception {
+        when(service.list(null, null, "offline", null, 50)).thenReturn(new TemplatePage(
+                List.of(), new PageInfo(null, false, 50, 0), new TemplateCatalogSummary(0, 0, 0)));
+
+        mockMvc.perform(get("/api/v1/templates").param("status", "offline"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.offline").value(0));
+
+        verify(service).list(null, null, "offline", null, 50);
     }
 
     @Test
     void returnsTemplateDetailsById() throws Exception {
         when(service.get("tpl_1")).thenReturn(new Template(
                 "tpl_1", "均线模板", "1.0.0", "published", "low", "python", "qwesdk",
-                "2.1.0", "sha256:abc", Map.of()));
+                "2.1.0", "sha256:abc", Map.of(), "tv_1", null));
 
         mockMvc.perform(get("/api/v1/templates/tpl_1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("tpl_1"))
-                .andExpect(jsonPath("$.status").value("published"));
+                .andExpect(jsonPath("$.status").value("published"))
+                .andExpect(jsonPath("$.templateVersionId").value("tv_1"));
     }
 
     @Test

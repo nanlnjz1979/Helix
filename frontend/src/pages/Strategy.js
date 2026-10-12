@@ -61,10 +61,12 @@ const Strategy = () => {
       render: (description) => description || '暂无策略描述'
     },
     {
-      title: '类型',
-      dataIndex: 'strategyType',
-      key: 'strategyType',
-      render: (strategyType) => strategyType || '未分类'
+      title: '分类',
+      dataIndex: 'categories',
+      key: 'categories',
+      render: (categories) => (Array.isArray(categories) && categories.length > 0
+        ? <Space size={[4, 4]} wrap>{categories.map((category) => <Tag key={category.id}>{category.name}</Tag>)}</Space>
+        : '未分类')
     },
     {
       title: '状态',

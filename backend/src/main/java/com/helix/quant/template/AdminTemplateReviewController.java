@@ -23,12 +23,25 @@ public class AdminTemplateReviewController {
         this.permissions = permissions;
     }
 
-    /** 列出全部待审版本。 */
+    /**
+     * 列出指定状态的版本队列；缺省 {@code reviewing}（待审）。
+     * 返回摘要而非完整记录——列表不需要源码，积压时带上源码会让响应非常重。
+     */
     @GetMapping("/reviews")
-    public List<TemplateReviewRecord> list(Authentication authentication) {
+    public List<TemplateReviewSummary> list(Authentication authentication,
+                                            @RequestParam(name = "status", required = false) String status) {
         AuthPrincipal principal = principal(authentication);
         permissions.requirePermission(principal.userId(), "ADMIN_TEMPLATE_REVIEW");
-        return service.listReviewing();
+        return service.listByStatus(status);
+    }
+
+    /** 读取单个版本的完整审核记录（含源码与参数 Schema），供详情抽屉使用。 */
+    @GetMapping("/{templateId}/versions/{versionId}/review")
+    public TemplateReviewRecord detail(Authentication authentication, @PathVariable String templateId,
+                                       @PathVariable String versionId) {
+        AuthPrincipal principal = principal(authentication);
+        permissions.requirePermission(principal.userId(), "ADMIN_TEMPLATE_REVIEW");
+        return service.detail(templateId, versionId);
     }
 
     /** 审核通过指定版本。 */

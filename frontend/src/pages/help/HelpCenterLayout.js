@@ -7,7 +7,11 @@ import './helpCenter.css';
 const ENTRIES = [
   { to: '/faq/start', label: '快速开始' },
   { to: '/faq', label: '常见问题', end: true },
-  { to: '/faq/indicators', label: '指标函数' }
+  { to: '/faq/indicators', label: '指标函数' },
+  { to: '/faq/expression-builder', label: '表达式生成器' },
+  { to: '/faq/glossary', label: '术语表' },
+  { to: '/faq/error-codes', label: '错误码对照' },
+  { to: '/faq/points', label: '积分说明' }
 ];
 
 export default function HelpCenterLayout({ children }) {

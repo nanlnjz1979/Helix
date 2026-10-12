@@ -18,7 +18,6 @@ class TemplateSubmissionServiceTest {
     void rejectsClonePriceOutsidePublishedPolicy() {
         TemplateSubmissionRepository repository = mock(TemplateSubmissionRepository.class);
         when(repository.currentPolicy()).thenReturn(policy());
-        when(repository.activeTypeExists("type_momentum")).thenReturn(true);
         TemplateSubmissionService service = new TemplateSubmissionService(repository, mock(TemplatePointsService.class));
 
         assertThatThrownBy(() -> service.createDraft("user_1", request(new BigDecimal("101"))))
@@ -31,10 +30,9 @@ class TemplateSubmissionServiceTest {
     void normalizesTagsBeforeCreatingDraft() {
         TemplateSubmissionRepository repository = mock(TemplateSubmissionRepository.class);
         when(repository.currentPolicy()).thenReturn(policy());
-        when(repository.activeTypeExists("type_momentum")).thenReturn(true);
         TemplateSubmissionService service = new TemplateSubmissionService(repository, mock(TemplatePointsService.class));
 
-        service.createDraft("user_1", new TemplateSubmissionRequest("  动量模板 ", null, "type_momentum",
+        service.createDraft("user_1", new TemplateSubmissionRequest("  动量模板 ", null,
                 List.of(" Trend ", "trend", "quality"), "low", "python", "qwesdk", "2.1", "print(1)",
                 Map.of(), new BigDecimal("5")));
 
@@ -63,7 +61,7 @@ class TemplateSubmissionServiceTest {
     }
 
     private static TemplateSubmissionRequest request(BigDecimal price) {
-        return new TemplateSubmissionRequest("模板", null, "type_momentum", List.of("trend"), "low", "python",
+        return new TemplateSubmissionRequest("模板", null, List.of("trend"), "low", "python",
                 "qwesdk", "2.1", "print(1)", Map.of(), price);
     }
 }

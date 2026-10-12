@@ -41,7 +41,7 @@ test('renders operations metrics and explicit unknown service state', async () =
   expect(screen.getByRole('cell', { name: '4' })).toBeInTheDocument();
 });
 
-test('renders disabled Gateway metrics as unavailable instead of zero', async () => {
+test('hides unavailable gateway task columns and shows the reason inline', async () => {
   typedAdminClient.getOverview.mockResolvedValue({
     ...sample,
     services: [
@@ -51,7 +51,31 @@ test('renders disabled Gateway metrics as unavailable instead of zero', async ()
   renderPage();
 
   expect(await screen.findByText('Gateway 已关闭')).toBeInTheDocument();
-  expect(screen.getAllByRole('cell', { name: '--' })).toHaveLength(3);
+  // 全为空的任务列整列隐藏，不再渲染成三列 "--"。
+  expect(screen.queryByText('排队任务')).not.toBeInTheDocument();
+  expect(screen.queryByText('运行任务')).not.toBeInTheDocument();
+  expect(screen.queryByText('失败任务（24小时）')).not.toBeInTheDocument();
+  expect(screen.queryByRole('cell', { name: '--' })).not.toBeInTheDocument();
+});
+
+test('surfaces non-zero failures in the attention band and localizes run statuses', async () => {
+  typedAdminClient.getOverview.mockResolvedValue({
+    ...sample,
+    runs: { total: 135, queueWaiting: 1, statusCounts: { succeeded: 78, failed: 52, queued: 1, cancelled: 2, timed_out: 2 }, failedLast24h: 0, timedOutLast24h: 0 },
+    outbox: { pending: 0, failed: 19, oldestPendingAt: null },
+    settlement: { heldPoints: 42, unreconciledRuns: 1 },
+    quality: { failedResultsLast24h: 0, warningResultsLast24h: 0 }
+  });
+  renderPage();
+
+  expect(await screen.findByText('需要关注')).toBeInTheDocument();
+  expect(screen.getByText('失败运行')).toBeInTheDocument();
+  expect(screen.getByText('Outbox 失败')).toBeInTheDocument();
+  // 运行状态本地化，不再把 succeeded / timed_out 之类的英文原样透传。
+  expect(screen.getByText('成功')).toBeInTheDocument();
+  expect(screen.getByText('排队中')).toBeInTheDocument();
+  expect(screen.queryByText('succeeded')).not.toBeInTheDocument();
+  expect(screen.queryByText('timed_out')).not.toBeInTheDocument();
 });
 
 test('keeps the page visible for forbidden response and can retry server errors', async () => {

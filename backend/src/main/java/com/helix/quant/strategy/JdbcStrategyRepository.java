@@ -1,6 +1,7 @@
 package com.helix.quant.strategy;
 
 import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -8,7 +9,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import com.helix.quant.system.Ids;
@@ -60,15 +65,26 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         nullableDouble(rs, "last_max_drawdown"),
                         nullableDouble(rs, "last_annualized_return"),
                         rs.getString("last_successful_run_id"),
-                        rs.getObject("last_backtest_at", OffsetDateTime.class)),
+                        rs.getObject("last_backtest_at", OffsetDateTime.class),
+                        List.of()),
                 ownerId, pageSize);
-        return new StrategyPage(rows, new PageInfo(null, false, pageSize, rows.size()));
+        // 分类用第二条查询聚合，避免多对多 JOIN 把列表查询行数撑爆。
+        Map<String, List<StrategyCategoryRef>> categories =
+                categoriesFor(rows.stream().map(StrategySummary::id).toList());
+        List<StrategySummary> items = rows.stream()
+                .map(row -> new StrategySummary(row.id(), row.name(), row.description(), row.status(),
+                        row.currentVersionId(), row.strategyType(), row.updatedAt(),
+                        row.lastTotalReturn(), row.lastMaxDrawdown(), row.lastAnnualizedReturn(),
+                        row.lastSuccessfulRunId(), row.lastBacktestAt(),
+                        categories.getOrDefault(row.id(), List.of())))
+                .toList();
+        return new StrategyPage(items, new PageInfo(null, false, pageSize, items.size()));
     }
 
     /** 详情查询：只返回当前生效版本（{@code current_version_id}）的内容。 */
     @Override
     public StrategyDetail findDetailByOwner(String ownerId, String strategyId) {
-        return jdbc.queryForObject(
+        StrategyDetail detail = jdbc.queryForObject(
                 "SELECT s.id, s.name, s.description, s.strategy_type, s.status, "
                         + "v.id AS version_id, v.version_no, v.code, v.parameter_schema, v.code_hash, s.updated_at "
                         + "FROM strategies s JOIN strategy_versions v ON v.id = s.current_version_id "
@@ -78,7 +94,12 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         rs.getString("strategy_type"), rs.getString("version_id"), rs.getInt("version_no"),
                         rs.getString("code"), parametersMap(rs.getString("parameter_schema")),
                         rs.getString("code_hash"), rs.getString("status"),
-                        rs.getObject("updated_at", OffsetDateTime.class)), strategyId, ownerId);
+                        rs.getObject("updated_at", OffsetDateTime.class),
+                        List.of()), strategyId, ownerId);
+        return new StrategyDetail(detail.id(), detail.name(), detail.description(), detail.strategyType(),
+                detail.currentVersionId(), detail.versionNo(), detail.code(), detail.parameters(),
+                detail.codeHash(), detail.status(), detail.updatedAt(),
+                categoriesFor(List.of(strategyId)).getOrDefault(strategyId, List.of()));
     }
 
     /** 创建策略与 1 号版本，最后回填 {@code current_version_id}；三步在同一事务内完成。 */
@@ -88,11 +109,12 @@ public class JdbcStrategyRepository implements StrategyRepository {
         String strategyId = Ids.generate("st_");
         String versionId = Ids.generate("sv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        // 不再写入 strategy_type（已废弃）；列保留以兼容旧客户端与历史回填，新建策略该列留空。
         jdbc.update("INSERT INTO strategies "
-                        + "(id, owner_id, name, description, strategy_type, status, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)",
+                        + "(id, owner_id, name, description, status, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, 'draft', ?, ?)",
                 strategyId, ownerId, request.name(), request.description() == null ? "" : request.description(),
-                request.strategyType(), now, now);
+                now, now);
         jdbc.update("INSERT INTO strategy_versions "
                         + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, created_at) "
                         + "VALUES (?, ?, 1, ?, ?, 'draft', CAST(? AS jsonb), ?)",
@@ -111,11 +133,12 @@ public class JdbcStrategyRepository implements StrategyRepository {
         String strategyId = Ids.generate("st_");
         String versionId = Ids.generate("sv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        // 不再写入 strategy_type（已废弃）；列保留以兼容旧客户端与历史回填，新建策略该列留空。
         jdbc.update("INSERT INTO strategies "
-                        + "(id, owner_id, name, description, strategy_type, status, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)",
+                        + "(id, owner_id, name, description, status, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, 'draft', ?, ?)",
                 strategyId, ownerId, request.name(), request.description() == null ? "" : request.description(),
-                request.strategyType(), now, now);
+                now, now);
         jdbc.update("INSERT INTO strategy_versions "
                         + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, "
                         + "template_version_id, created_at) "
@@ -169,9 +192,10 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, created_at) "
                         + "VALUES (?, ?, ?, ?, ?, 'draft', CAST(? AS jsonb), ?)",
                 versionId, strategyId, nextVersion, request.code(), codeHash, parametersJson(request.parameters()), now);
-        int updated = jdbc.update("UPDATE strategies SET name = ?, description = ?, strategy_type = ?, "
+        // 不动 strategy_type：列已废弃且冻结，避免把历史值清掉（回填要用）。
+        int updated = jdbc.update("UPDATE strategies SET name = ?, description = ?, "
                         + "current_version_id = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL",
-                request.name(), request.description() == null ? "" : request.description(), request.strategyType(),
+                request.name(), request.description() == null ? "" : request.description(),
                 versionId, now, strategyId, ownerId);
         if (updated == 0) {
             throw new StrategyNotFoundException(strategyId);
@@ -208,6 +232,45 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 Integer.class, strategyId, ownerId);
         if (deleted == null || deleted == 0) {
             throw new StrategyNotFoundException(strategyId);
+        }
+    }
+
+    /** 按策略 id 批量取直接归属的分类；用第二条查询聚合，避免多对多 JOIN 把主查询行数撑爆。 */
+    private Map<String, List<StrategyCategoryRef>> categoriesFor(List<String> strategyIds) {
+        if (strategyIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(", ", Collections.nCopies(strategyIds.size(), "?"));
+        Map<String, List<StrategyCategoryRef>> result = new LinkedHashMap<>();
+        // 显式转成 RowCallbackHandler：单参 lambda 在 ResultSetExtractor / RowCallbackHandler 之间有歧义。
+        jdbc.query("SELECT a.strategy_id, c.id, c.name FROM strategy_category_assignments a "
+                        + "JOIN strategy_categories c ON c.id = a.category_id "
+                        + "WHERE a.strategy_id IN (" + placeholders + ") ORDER BY c.name",
+                (RowCallbackHandler) rs -> result.computeIfAbsent(rs.getString("strategy_id"), key -> new ArrayList<>())
+                        .add(new StrategyCategoryRef(rs.getString("id"), rs.getString("name"))),
+                strategyIds.toArray());
+        return result;
+    }
+
+    /**
+     * 覆盖某策略的分类归属：先清空再按给定 ID 重建（空列表即清空）。
+     *
+     * <p>只写 {@code strategy_category_assignments}；调用方（{@link StrategyService}）已确认策略归属。
+     * 用 {@code INSERT ... SELECT} 只关联可见（public）分类：分类不存在或不可用时插入 0 行，转成校验错误。</p>
+     */
+    @Override
+    @Transactional
+    public void replaceCategories(String strategyId, List<String> categoryIds, String actorId) {
+        jdbc.update("DELETE FROM strategy_category_assignments WHERE strategy_id = ?", strategyId);
+        for (String categoryId : categoryIds) {
+            int inserted = jdbc.update(
+                    "INSERT INTO strategy_category_assignments (strategy_id, category_id, assigned_at, assigned_by) "
+                            + "SELECT ?, c.id, CURRENT_TIMESTAMP, ? FROM strategy_categories c "
+                            + "WHERE c.id = ? AND c.visibility = 'public'",
+                    strategyId, actorId, categoryId);
+            if (inserted == 0) {
+                throw new StrategyValidationException("所选分类不存在或不可用：" + categoryId);
+            }
         }
     }
 

@@ -25,6 +25,9 @@ public interface SimulatorSessionRepository {
     /** 列出用户会话（按更新时间倒序）。 */
     List<SimulatorSessionRecord> listByOwner(String ownerId, int limit);
 
+    /** 列出存在模拟会话的用户 ID（供一次性维护任务枚举；上限 limit）。 */
+    List<String> listOwnerIds(int limit);
+
     /** 按状态列出会话（按更新时间升序，供调度器轮询）。 */
     List<SimulatorSessionRecord> listByStatus(String status, int limit);
 
@@ -40,4 +43,16 @@ public interface SimulatorSessionRepository {
 
     /** 无条件状态更新（仍带归属校验）；返回是否更新成功。 */
     boolean updateStatus(String sessionId, String ownerId, String toStatus);
+
+    /** 会话是否仍有进行中的推进或追赶任务（删除前置校验）。 */
+    boolean hasInFlightWork(String sessionId);
+
+    /**
+     * 删除会话及其全部从属数据（追赶任务/风控事件/成交/持仓快照/净值曲线/日推进）。
+     *
+     * <p>资金流水不在此列：划拨与结算已经真实发生过，保留用于对账。须在事务内调用。</p>
+     *
+     * @return 是否删除了会话本体（false 表示不存在或不属于该用户）
+     */
+    boolean deleteByIdForOwner(String sessionId, String ownerId);
 }

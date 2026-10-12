@@ -14,6 +14,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -24,7 +25,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -52,7 +55,7 @@ class SimulatorSessionServiceTest {
         when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         SimulatorSessionResponse response = service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
 
         assertThat(response.startDate()).isEqualTo(LocalDate.of(2024, 7, 1));
         assertThat(response.status()).isEqualTo("CREATED");
@@ -77,7 +80,7 @@ class SimulatorSessionServiceTest {
         when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         SimulatorSessionResponse response = service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
 
         assertThat(response.startDate()).isEqualTo(LocalDate.of(2026, 10, 2));
         assertThat(response.status()).isEqualTo("CREATED");
@@ -93,7 +96,7 @@ class SimulatorSessionServiceTest {
 
         assertThatThrownBy(() -> service.create("owner-1",
                 new CreateSimulatorSessionRequest("bt_1", LocalDate.of(2026, 10, 2),
-                        SimulatorSessionService.AGREEMENT_VERSION)))
+                        SimulatorSessionService.AGREEMENT_VERSION, null)))
                 .isInstanceOf(SimulatorValidationException.class)
                 .hasMessageContaining("最新完整交易日");
     }
@@ -108,7 +111,7 @@ class SimulatorSessionServiceTest {
 
         assertThatThrownBy(() -> service.create("owner-1",
                 new CreateSimulatorSessionRequest("bt_1", LocalDate.of(2023, 12, 29),
-                        SimulatorSessionService.AGREEMENT_VERSION)))
+                        SimulatorSessionService.AGREEMENT_VERSION, null)))
                 .isInstanceOf(SimulatorValidationException.class)
                 .hasMessageContaining("coverageStart");
     }
@@ -123,7 +126,7 @@ class SimulatorSessionServiceTest {
         when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         SimulatorSessionResponse response = service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
 
         assertThat(response.startDate()).isEqualTo(LocalDate.of(2024, 7, 1));
         ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
@@ -141,7 +144,7 @@ class SimulatorSessionServiceTest {
         when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         SimulatorSessionResponse response = service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
 
         assertThat(response.qwesdkVersion()).isEqualTo("1.0.14");
         ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
@@ -159,7 +162,7 @@ class SimulatorSessionServiceTest {
         when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         SimulatorSessionResponse response = service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION));
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
 
         JsonNode json = new ObjectMapper().findAndRegisterModules().valueToTree(response);
         assertThat(json.path("sourceStrategyName").asText()).isEqualTo("趋势策略");
@@ -180,7 +183,7 @@ class SimulatorSessionServiceTest {
         when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(run));
 
         assertThatThrownBy(() -> service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION)))
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null)))
                 .isInstanceOf(SimulatorValidationException.class)
                 .hasMessageContaining("成功回测");
     }
@@ -188,9 +191,66 @@ class SimulatorSessionServiceTest {
     @Test
     void rejectsWrongAgreementVersion() {
         assertThatThrownBy(() -> service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, "old")))
+                new CreateSimulatorSessionRequest("bt_1", null, "old", null)))
                 .isInstanceOf(SimulatorValidationException.class)
                 .hasMessageContaining("协议");
+    }
+
+    @Test
+    void deletesStoppedSessionAndItsHistory() {
+        when(sessions.findByIdForOwner("sims_1", "owner-1")).thenReturn(Optional.of(sessionRecord("STOPPED")));
+        when(sessions.hasInFlightWork("sims_1")).thenReturn(false);
+        when(sessions.deleteByIdForOwner("sims_1", "owner-1")).thenReturn(true);
+
+        service.delete("owner-1", "sims_1");
+
+        verify(sessions, never()).updateStatus(anyString(), anyString(), anyString());
+        verify(sessions).deleteByIdForOwner("sims_1", "owner-1");
+    }
+
+    @Test
+    void stopsAndSettlesBeforeDeletingARunningSession() {
+        // stop() 是先读状态、再写 STOPPED，所以两次读都应返回 RUNNING（写回 STOPPED 由 updateStatus 负责）
+        when(sessions.findByIdForOwner("sims_1", "owner-1"))
+                .thenReturn(Optional.of(sessionRecord("RUNNING")));
+        when(sessions.hasInFlightWork("sims_1")).thenReturn(false);
+        when(sessions.updateStatus("sims_1", "owner-1", "STOPPED")).thenReturn(true);
+        when(sessions.deleteByIdForOwner("sims_1", "owner-1")).thenReturn(true);
+
+        service.delete("owner-1", "sims_1");
+
+        verify(sessions).updateStatus("sims_1", "owner-1", "STOPPED");
+        verify(sessions).deleteByIdForOwner("sims_1", "owner-1");
+    }
+
+    @Test
+    void refusesToDeleteWhileAnAdvanceIsInFlight() {
+        when(sessions.findByIdForOwner("sims_1", "owner-1")).thenReturn(Optional.of(sessionRecord("RUNNING")));
+        when(sessions.hasInFlightWork("sims_1")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.delete("owner-1", "sims_1"))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("正在进行的推进");
+        verify(sessions, never()).deleteByIdForOwner(anyString(), anyString());
+    }
+
+    @Test
+    void rejectsDeletingAnotherUsersSession() {
+        when(sessions.findByIdForOwner("sims_1", "owner-2")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.delete("owner-2", "sims_1"))
+                .isInstanceOf(SimulatorNotFoundException.class);
+        verify(sessions, never()).deleteByIdForOwner(anyString(), anyString());
+    }
+
+    private SimulatorSessionRecord sessionRecord(String status) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return new SimulatorSessionRecord("sims_1", "owner-1", "sv-1", "bt_1", status,
+                "qwesdk_callback_v1", Map.of(), List.of("000651"), Map.of(), Map.of(),
+                "code", "sha256:x", new BigDecimal("100000"), LocalDate.of(2024, 7, 1), null,
+                SimulatorSessionService.initialPortfolioState(new BigDecimal("100000")), 0L, "1.0.14",
+                SimulatorSessionService.AGREEMENT_VERSION, now, now, "趋势策略",
+                LocalDate.of(2024, 1, 2), LocalDate.of(2024, 6, 30));
     }
 
     private BacktestRunSnapshot succeededRun() {

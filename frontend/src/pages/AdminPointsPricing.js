@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Col, Empty, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Tag, Typography, theme } from 'antd';
 import { ReloadOutlined, SaveOutlined, UploadOutlined } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
 
@@ -28,6 +28,14 @@ function normalizedRule(rule) {
   };
 }
 
+/** 后台列表里的时间统一按本地时区展示。 */
+function formatTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
+
 function idempotencyKey(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -53,6 +61,7 @@ function exampleQuote(values) {
 }
 
 export default function AdminPointsPricing() {
+  const { token } = theme.useToken();
   const [form] = Form.useForm();
   const formValues = Form.useWatch([], form);
   const [state, setState] = useState({ loading: true, data: null, error: null });
@@ -129,6 +138,14 @@ export default function AdminPointsPricing() {
     }
   };
 
+  /**
+   * 把某个历史版本的规则填回表单，之后照常「保存规则草稿 → 发布」即可完成回滚。
+   * 复用现有建草稿接口，不需要额外的回滚端点。
+   */
+  const applyVersionAsTemplate = (version) => {
+    form.setFieldsValue({ ...normalizedRule(version.rule), reason: `回滚到 v${version.versionNo}` });
+  };
+
   if (state.loading && !state.data) return <div aria-live="polite">正在加载积分计费规则</div>;
   if (state.error && !state.data) {
     const forbidden = state.error.response?.status === 403;
@@ -144,6 +161,7 @@ export default function AdminPointsPricing() {
 
   const current = summary.current;
   const draft = summary.drafts?.[0];
+  const history = summary.history || [];
   const ruleVersion = draft || current;
   const previewPoints = exampleQuote(formValues);
 
@@ -191,6 +209,46 @@ export default function AdminPointsPricing() {
             </Popconfirm>}
           </Space>
         </Form>
+      </Card>
+
+      <Card
+        title="版本历史"
+        extra={<Text type="secondary">最近 {history.length} 个版本</Text>}
+      >
+        {history.length === 0 ? (
+          <Text type="secondary">暂无版本记录</Text>
+        ) : history.map(version => (
+          <div
+            key={version.policyVersionId}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap',
+              padding: '10px 0', borderTop: `1px solid ${token.colorBorderSecondary}`
+            }}
+          >
+            <div style={{ flex: '1 1 220px', minWidth: 180 }}>
+              <Space size="small">
+                <Text strong>v{version.versionNo}</Text>
+                <Tag color={version.status === 'published' ? 'blue' : 'orange'}>
+                  {version.status === 'published' ? '已发布' : '草稿'}
+                </Tag>
+                {version.policyVersionId === current?.policyVersionId
+                  ? <Tag color="green">当前生效</Tag> : null}
+              </Space>
+              <div>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {version.status === 'published'
+                    ? `生效于 ${formatTime(version.effectiveAt)}`
+                    : `创建于 ${formatTime(version.createdAt)}`}
+                </Text>
+              </div>
+            </div>
+            <Text type="secondary" style={{ flex: '1 1 260px' }}>
+              基础 {version.rule?.basePoints} · 按日 {version.rule?.perDateDayPoints} ·
+              每百万 {version.rule?.perMillionCapitalPoints} · 最低 {version.rule?.minimumPoints}
+            </Text>
+            <Button size="small" onClick={() => applyVersionAsTemplate(version)}>以此版本新建草稿</Button>
+          </div>
+        ))}
       </Card>
 
       <Card title="其他行为计费">

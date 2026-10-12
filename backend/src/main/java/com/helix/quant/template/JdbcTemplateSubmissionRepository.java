@@ -46,13 +46,6 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
                 .stream().findFirst().orElseThrow(() -> new TemplateValidationException("模板发布政策尚未配置"));
     }
 
-    /** 判断给定类型 ID 是否为启用中的类型。 */
-    @Override
-    public boolean activeTypeExists(String typeId) {
-        return !jdbc.query("SELECT id FROM template_types WHERE id = ? AND status = 'active'",
-                (rs, rowNum) -> rs.getString("id"), typeId).isEmpty();
-    }
-
     /** 创建模板及其 1 号草稿版本；模板行与版本行在同一事务内写入。 */
     @Override
     @Transactional
@@ -61,8 +54,8 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
         String templateId = Ids.generate("tpl_");
         String versionId = Ids.generate("tplv_");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        jdbc.update("INSERT INTO templates (id, name, category, author_id, created_at) VALUES (?, ?, ?, ?, ?)",
-                templateId, request.name(), request.typeId(), ownerId, now);
+        jdbc.update("INSERT INTO templates (id, name, author_id, created_at) VALUES (?, ?, ?, ?)",
+                templateId, request.name(), ownerId, now);
         insertVersion(templateId, versionId, 1, request, policy, now);
         return toResponse(templateId, versionId, 1, "draft", request, BigDecimal.ZERO, null, now);
     }
@@ -133,11 +126,11 @@ public class JdbcTemplateSubmissionRepository implements TemplateSubmissionRepos
     private void insertVersion(String templateId, String versionId, int versionNo,
                                TemplateSubmissionRequest request, TemplatePolicy policy, OffsetDateTime now) {
         jdbc.update("INSERT INTO template_versions "
-                        + "(id, template_id, version_no, status, language, sdk_type, minimum_sdk_version, risk_level, code_hash, parameter_schema, code, type_id, tags, description, clone_price_points, publish_fee_points, policy_version_id, review_status, created_at) "
-                        + "VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), ?, ?, 0, "
+                        + "(id, template_id, version_no, status, language, sdk_type, minimum_sdk_version, risk_level, code_hash, parameter_schema, code, tags, description, clone_price_points, publish_fee_points, policy_version_id, review_status, created_at) "
+                        + "VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, 0, "
                         + "(SELECT id FROM template_policy_versions WHERE version_no = ?), 'draft', ?)",
                 versionId, templateId, versionNo, request.language(), request.sdkType(), request.minimumSdkVersion(),
-                request.riskLevel(), sha256(request.code()), json(request.parameterSchema()), request.code(), request.typeId(),
+                request.riskLevel(), sha256(request.code()), json(request.parameterSchema()), request.code(),
                 json(request.tags()), request.description(), request.clonePricePoints(), policy.versionNo(), now);
     }
 

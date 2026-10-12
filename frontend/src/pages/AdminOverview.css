@@ -1,0 +1,118 @@
+/* 运营总览：对齐 Helix 工作台的冷灰蓝锐角终端风。
+   令牌挂在页面根类上，深色只在 .admin-theme-dark 下覆盖，避免明暗各写一份色值。 */
+.admin-overview {
+  --ov-ink: #1a2332;
+  --ov-scale: #5f6d73;
+  --ov-rule: #d5dce6;
+  --ov-desk: #f3f5f7;
+  --ov-ok: #237804;
+  --ov-bad: #cf1322;
+  --ov-info: #0958d9;
+  --ov-wait: #b45309;
+  --ov-muted: #5f6d73;
+  --ov-attn-bg: #fff7e6;
+  --ov-attn-border: #ffd591;
+  --ov-attn-accent: #d46b08;
+  --ov-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-theme-dark .admin-overview {
+  --ov-ink: #edf5f3;
+  --ov-scale: #9aacae;
+  --ov-rule: #26353a;
+  --ov-desk: #0b1114;
+  --ov-ok: #73d13d;
+  --ov-bad: #ff7875;
+  --ov-info: #69b1ff;
+  --ov-wait: #ffc069;
+  --ov-muted: #9aacae;
+  --ov-attn-bg: rgba(255, 192, 105, 0.12);
+  --ov-attn-border: rgba(255, 192, 105, 0.38);
+  --ov-attn-accent: #ffc069;
+}
+
+.admin-overview .ant-card { border-radius: var(--ov-radius); }
+.admin-overview .ant-statistic-content { font-variant-numeric: tabular-nums; }
+
+.ov-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ov-title { margin: 0 !important; }
+
+/* 口径标签：跟在指标名后的小字，标明是累计 / 当前 / 近 24h */
+.ov-caliber {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ov-scale);
+}
+
+/* 需要关注：仅在存在非零异常时出现 */
+.ov-attention {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--ov-attn-border);
+  border-left: 3px solid var(--ov-attn-accent);
+  background: var(--ov-attn-bg);
+  border-radius: var(--ov-radius);
+  color: var(--ov-ink);
+}
+.ov-attention__icon { color: var(--ov-attn-accent); }
+.ov-attention__label { font-weight: 600; }
+.ov-attention__items { display: flex; flex-wrap: wrap; gap: 16px; }
+.ov-attention__item { color: var(--ov-scale); }
+.ov-attention__item b { color: var(--ov-bad); }
+
+.ov-kpi .ant-card-body { padding: 16px 18px; }
+.ov-panel .ant-card-head-title { font-weight: 600; }
+
+/* 中部 bento：分布占左，Outbox 与积分质量堆叠在右；各卡片按内容高度，不强行等高留空。 */
+.ov-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ov-side { display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 992px) {
+  .ov-grid { grid-template-columns: 1fr; }
+}
+
+/* 运行状态堆叠条 */
+.ov-bar {
+  display: flex;
+  height: 14px;
+  border-radius: var(--ov-radius);
+  overflow: hidden;
+  background: var(--ov-desk);
+  margin-bottom: 14px;
+}
+.ov-bar__seg { display: block; height: 100%; min-width: 2px; }
+.ov-bar__seg--ok { background: var(--ov-ok); }
+.ov-bar__seg--bad { background: var(--ov-bad); }
+.ov-bar__seg--info { background: var(--ov-info); }
+.ov-bar__seg--wait { background: var(--ov-wait); }
+.ov-bar__seg--muted { background: var(--ov-muted); }
+
+.ov-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ov-legend__row { display: grid; grid-template-columns: 10px 1fr auto 48px; align-items: center; gap: 8px; }
+.ov-legend__label { color: var(--ov-ink); }
+.ov-legend__count { font-weight: 600; color: var(--ov-ink); text-align: right; }
+.ov-legend__pct { color: var(--ov-scale); text-align: right; }
+
+.ov-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.ov-dot--ok { background: var(--ov-ok); }
+.ov-dot--bad { background: var(--ov-bad); }
+.ov-dot--info { background: var(--ov-info); }
+.ov-dot--wait { background: var(--ov-wait); }
+.ov-dot--muted { background: var(--ov-muted); }
+
+.ov-service { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ov-service__name { font-weight: 500; }
+.ov-service__reason { color: var(--ov-scale); font-size: 12px; }
+.ov-status--ok { color: var(--ov-ok); }
+.ov-status--bad { color: var(--ov-bad); }
+.ov-status--wait { color: var(--ov-wait); }
+.ov-status--muted { color: var(--ov-muted); }
+
+.ov-note { margin-top: 12px; color: var(--ov-scale); font-size: 13px; }

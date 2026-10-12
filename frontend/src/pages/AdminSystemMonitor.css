@@ -1,0 +1,135 @@
+.system-monitor {
+  --sys-ink: #1A2332;
+  --sys-muted: #5C6B7A;
+  --sys-line: #D5DCE6;
+  --sys-surface: #fff;
+  --sys-subtle: #F3F7FA;
+  width: 100%;
+  color: var(--sys-ink);
+}
+
+.admin-theme-dark .system-monitor {
+  --sys-ink: #EDF5F3;
+  --sys-muted: #9AACAE;
+  --sys-line: #26353A;
+  --sys-surface: #111A1E;
+  --sys-subtle: #162126;
+}
+
+/* ── 面板栅格 ─────────────────────────────────────── */
+.sys-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.sys-panel {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--sys-line);
+  border-radius: 2px;
+  background: var(--sys-surface);
+}
+
+.sys-span {
+  grid-column: 1 / -1;
+}
+
+.sys-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.sys-panel-head h3 {
+  margin: 0;
+  color: var(--sys-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sys-panel-hint {
+  color: var(--sys-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 指标 ─────────────────────────────────────────── */
+.sys-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+
+.sys-subhead {
+  margin: 16px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sys-line);
+  color: var(--sys-muted);
+  font-size: 12px;
+}
+
+.sys-list,
+.sys-services {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--sys-line);
+  font-size: 13px;
+}
+
+.sys-list li:first-child {
+  border-top: 0;
+}
+
+.sys-list li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-services {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sys-services li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.sys-service-name {
+  min-width: 150px;
+  color: var(--sys-ink);
+  font-weight: 500;
+}
+
+.sys-empty {
+  padding: 14px 0;
+  color: var(--sys-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .sys-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sys-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

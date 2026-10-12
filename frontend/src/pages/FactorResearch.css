@@ -148,3 +148,68 @@
   white-space: pre;
   overflow: auto;
 }
+
+/* ── 夜间模式 ─────────────────────────────────────── */
+.workspace-theme-dark .factor-research-page { color: #EDF5F3; }
+
+.workspace-theme-dark .factor-editor { border-left-color: #26353A; }
+.workspace-theme-dark .factor-config { border-right-color: #26353A; }
+
+.workspace-theme-dark .factor-editor label,
+.workspace-theme-dark .factor-config label,
+.workspace-theme-dark .factor-quality-label,
+.workspace-theme-dark .factor-warning-list strong,
+.workspace-theme-dark .factor-empty-copy p { color: #9AACAE; }
+
+.workspace-theme-dark .factor-date-grid input[type='date'] {
+  border-color: #26353A;
+  background: #0B1114;
+  color: #EDF5F3;
+}
+
+.workspace-theme-dark .factor-report-quality,
+.workspace-theme-dark .factor-run-detail {
+  border-top-color: #26353A;
+  border-bottom-color: #26353A;
+}
+
+.workspace-theme-dark .factor-quality-grid {
+  border-color: #26353A;
+  background: #162126;
+}
+
+.workspace-theme-dark .factor-quality-value strong,
+.workspace-theme-dark .factor-quantile-baseline strong { color: #EDF5F3; }
+
+.workspace-theme-dark .factor-warnings .ant-collapse-header {
+  border-color: #5C4A1E;
+  background: #2A2416;
+}
+
+.workspace-theme-dark .factor-warnings-label,
+.workspace-theme-dark .factor-warning-count { color: #E8C46A; }
+
+.workspace-theme-dark .factor-warning-list span,
+.workspace-theme-dark .factor-portfolio-counts { color: #9AACAE; }
+
+.workspace-theme-dark .factor-metric-grid .ant-statistic,
+.workspace-theme-dark .factor-portfolio-metric-grid .ant-statistic {
+  border-left-color: #2F5B45;
+  border-top-color: #2F5B45;
+  background: #162126;
+}
+
+.workspace-theme-dark .factor-metric-help,
+.workspace-theme-dark .factor-empty-hint { color: #7C8B95 !important; }
+
+.workspace-theme-dark .factor-quality-ok { color: #73d13d; }
+
+.workspace-theme-dark .factor-portfolio-benchmark {
+  border-top-color: #26353A;
+  border-bottom-color: #26353A;
+}
+
+@media (max-width: 900px) {
+  .workspace-theme-dark .factor-editor,
+  .workspace-theme-dark .factor-config { border-bottom-color: #26353A; }
+}

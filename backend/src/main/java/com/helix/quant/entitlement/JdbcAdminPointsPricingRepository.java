@@ -112,7 +112,7 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
         return new AdminPointsPricingVersion(id, categoryId, versionNo, "draft", rule, createdAt, null, false);
     }
 
-    /** 组装类别概要：当前生效版本 + 最多 10 个未发布草稿（按版本号倒序）。 */
+    /** 组装类别概要：当前生效版本 + 最多 10 个未发布草稿 + 最多 20 条版本历史（均按版本号倒序）。 */
     private AdminPointsPricingSummary summary(String categoryId, String categoryCode, String categoryName) {
         AdminPointsPricingVersion current = jdbc.query("SELECT p.id, p.category_id, p.version_no, "
                         + "p.pricing_definition::text, p.effective_at, p.created_at "
@@ -125,7 +125,15 @@ public class JdbcAdminPointsPricingRepository implements AdminPointsPricingRepos
                         + "ON p.category_id = mc.id AND p.id <> mc.policy_version_id "
                         + "WHERE mc.id = ? AND p.effective_at IS NULL ORDER BY p.version_no DESC LIMIT 10",
                 (rs, rowNum) -> mapVersion(rs, "draft", false), categoryId);
-        return new AdminPointsPricingSummary(categoryId, categoryCode, categoryName, current, drafts);
+        // 版本历史含已发布过的旧版本（current 只是其中一个），供后台回滚到任意历史版本
+        List<AdminPointsPricingVersion> history = jdbc.query(
+                "SELECT p.id, p.category_id, p.version_no, p.pricing_definition::text, p.effective_at, p.created_at "
+                        + "FROM member_category_policy_versions p WHERE p.category_id = ? "
+                        + "ORDER BY p.version_no DESC LIMIT 20",
+                (rs, rowNum) -> mapVersion(rs,
+                        rs.getObject("effective_at", OffsetDateTime.class) == null ? "draft" : "published", false),
+                categoryId);
+        return new AdminPointsPricingSummary(categoryId, categoryCode, categoryName, current, drafts, history);
     }
 
     /** 将结果行映射为版本对象；status 由调用场景指定（current/draft）。 */

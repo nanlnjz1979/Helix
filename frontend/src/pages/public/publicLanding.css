@@ -1,15 +1,4 @@
 .public-page {
-  --portal-bg: #0b1114;
-  --portal-surface: #111a1e;
-  --portal-surface-raised: #162329;
-  --portal-border: #26353a;
-  --portal-text: #edf5f3;
-  --portal-muted: #9aacae;
-  --portal-faint: #687c80;
-  --portal-accent: #7de3c1;
-  --portal-accent-strong: #27c69b;
-  --portal-warning: #f0b86e;
-  --portal-danger: #f18b85;
   background: var(--portal-bg);
   color: var(--portal-text);
   position: relative;

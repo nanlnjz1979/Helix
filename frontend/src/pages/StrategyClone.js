@@ -15,6 +15,7 @@ import {
 import { ArrowLeftOutlined, CopyOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { typedTemplateClient } from '../services/typedHelixApi';
+import './StrategyClone.css';
 
 const { Search } = Input;
 
@@ -113,7 +114,7 @@ const StrategyClone = () => {
   );
 
   return (
-    <div>
+    <div className="clone-page">
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
         <Button type="link" icon={<ArrowLeftOutlined />} onClick={() => navigate('/my-strategies')}>
           返回我的策略
@@ -167,11 +168,11 @@ const StrategyClone = () => {
               renderItem={(item) => (
                 <List.Item
                   key={item.id}
+                  className={item.id === selectedTemplateId ? 'clone-item clone-item--selected' : 'clone-item'}
                   style={{
                     cursor: 'pointer',
                     paddingLeft: 0,
-                    paddingRight: 0,
-                    background: item.id === selectedTemplateId ? '#f0f5ff' : undefined
+                    paddingRight: 0
                   }}
                   onClick={() => onSelectTemplate(item.id)}
                 >
@@ -236,7 +237,7 @@ const StrategyClone = () => {
               </div>
             </>
           ) : (
-            <div style={{ color: '#999' }}>请选择左侧列表中的模板，查看基本预览。</div>
+            <div className="clone-hint">请选择左侧列表中的模板，查看基本预览。</div>
           )}
         </Card>
       </div>

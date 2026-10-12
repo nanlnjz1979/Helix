@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import com.helix.quant.system.Ids;
 
 /**
@@ -58,44 +57,6 @@ public class JdbcTemplateAdminConfigurationRepository implements TemplateAdminCo
                         rs.getBigDecimal("clone_price_max"), rs.getInt("max_tag_count"), rs.getInt("max_tag_length"),
                         rs.getString("status"), rs.getObject("effective_at", OffsetDateTime.class).toInstant()), versionNo)
                 .stream().findFirst().orElseThrow(() -> new TemplateValidationException("模板政策发布失败"));
-    }
-
-    /** 列出全部模板类型，按排序值、编码升序。 */
-    @Override
-    public List<TemplateType> listTypes() {
-        return jdbc.query("SELECT id, code, name, description, status, sort_order FROM template_types ORDER BY sort_order, code",
-                (rs, rowNum) -> new TemplateType(rs.getString("id"), rs.getString("code"), rs.getString("name"),
-                        rs.getString("description"), rs.getString("status"), rs.getInt("sort_order")));
-    }
-
-    /** 新建模板类型，状态固定为 {@code active}。 */
-    @Override
-    public TemplateType createType(TemplateTypeRequest request) {
-        String id = Ids.generate("tpl_type_");
-        jdbc.update("INSERT INTO template_types (id, code, name, description, status, sort_order) VALUES (?, ?, ?, ?, 'active', ?)",
-                id, request.code(), request.name(), request.description(), request.sortOrder());
-        return new TemplateType(id, request.code(), request.name(), request.description(), "active", request.sortOrder());
-    }
-
-    /** 更新模板类型；目标不存在时抛 {@link TemplateNotFoundException}。 */
-    @Override
-    public TemplateType updateType(String typeId, TemplateTypeRequest request) {
-        int updated = jdbc.update("UPDATE template_types SET code = ?, name = ?, description = ?, sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                request.code(), request.name(), request.description(), request.sortOrder(), typeId);
-        if (updated != 1) throw new TemplateNotFoundException(typeId);
-        return new TemplateType(typeId, request.code(), request.name(), request.description(), "active", request.sortOrder());
-    }
-
-    /** 停用模板类型（置为 {@code disabled}）并返回最新状态。 */
-    @Override
-    public TemplateType disableType(String typeId) {
-        int updated = jdbc.update("UPDATE template_types SET status = 'disabled', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                typeId);
-        if (updated != 1) throw new TemplateNotFoundException(typeId);
-        return jdbc.query("SELECT id, code, name, description, status, sort_order FROM template_types WHERE id = ?",
-                (rs, rowNum) -> new TemplateType(rs.getString("id"), rs.getString("code"), rs.getString("name"),
-                        rs.getString("description"), rs.getString("status"), rs.getInt("sort_order")), typeId)
-                .stream().findFirst().orElseThrow(() -> new TemplateNotFoundException(typeId));
     }
 
     /** 计算下一个政策版本号（现有最大值 +1，空表时为 1）。 */

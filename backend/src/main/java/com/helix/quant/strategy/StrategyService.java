@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -41,10 +42,12 @@ public class StrategyService {
         return repository.findDetailByOwner(ownerId, strategyId);
     }
 
-    /** 创建策略：校验通过后计算源码哈希并落库。 */
+    /** 创建策略：校验通过后计算源码哈希并落库，再按用户选择的分类写入归属。 */
     public StrategyCreated create(String ownerId, CreateStrategyRequest request) {
         validate(ownerId, request);
-        return repository.create(ownerId, request, sha256(request.code()));
+        StrategyCreated created = repository.create(ownerId, request, sha256(request.code()));
+        applyCategories(created.id(), request.categoryIds(), ownerId);
+        return created;
     }
 
     /** 从指定模板版本派生出新策略。 */
@@ -64,7 +67,7 @@ public class StrategyService {
         return repository.findVersionsByOwner(ownerId, strategyId);
     }
 
-    /** 更新策略（追加新版本）。更新请求按创建规则重新校验一遍。 */
+    /** 更新策略（追加新版本）。更新请求按创建规则重新校验一遍；带分类时一并覆盖归属。 */
     public StrategyUpdated update(String ownerId, String strategyId, UpdateStrategyRequest request) {
         validate(ownerId, new CreateStrategyRequest(
                 request == null ? null : request.name(),
@@ -72,7 +75,30 @@ public class StrategyService {
                 request == null ? null : request.strategyType(),
                 request == null ? null : request.code(),
                 request == null ? null : request.parameters()));
-        return repository.update(ownerId, strategyId, request, sha256(request.code()));
+        StrategyUpdated updated = repository.update(ownerId, strategyId, request, sha256(request.code()));
+        // categoryIds 为 null 表示不改动分类；为空数组表示清空。
+        if (request != null && request.categoryIds() != null) {
+            applyCategories(strategyId, request.categoryIds(), ownerId);
+        }
+        return updated;
+    }
+
+    /**
+     * 按用户选择覆盖策略分类归属。{@code categoryIds} 为 null 时不改动；空列表则清空。
+     *
+     * <p>只做归一化（去空白、去重），分类是否存在/可见由仓储层校验。调用方须已确认策略归属
+     * {@code ownerId}（创建即归属本人；更新前仓储已按 owner 过滤）。</p>
+     */
+    private void applyCategories(String strategyId, List<String> categoryIds, String ownerId) {
+        if (categoryIds == null) {
+            return;
+        }
+        List<String> normalized = categoryIds.stream()
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        repository.replaceCategories(strategyId, normalized, ownerId);
     }
 
     /** 软删除策略。 */
@@ -96,9 +122,6 @@ public class StrategyService {
         }
         if (request.description() != null && request.description().length() > 2000) {
             throw new StrategyValidationException("策略描述不能超过 2000 个字符");
-        }
-        if (request.strategyType() != null && request.strategyType().length() > 80) {
-            throw new StrategyValidationException("策略类型不能超过 80 个字符");
         }
         if (request.code() == null || request.code().isBlank()) {
             throw new StrategyValidationException("策略代码不能为空");

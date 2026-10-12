@@ -13,11 +13,12 @@ public record AdminAuditLogPage(
         items = items == null ? List.of() : List.copyOf(items);
     }
 
-    /** 单条审计记录；beforeSummary/afterSummary 为变更前后快照的 JSON 文本。 */
+    /** 单条审计记录；actorName 为操作者的可读名（用户已删除时为 null）。 */
     public record Item(
             String id,
             OffsetDateTime occurredAt,
             String actorId,
+            String actorName,
             String action,
             String resourceType,
             String resourceId,

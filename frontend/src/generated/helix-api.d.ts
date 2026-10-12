@@ -54,6 +54,12 @@ export interface paths {
   };
   "/api/v1/me": {
     get: operations["getCurrentUser"];
+    /** @description Updates the caller's display profile (username, full name, phone). Email is the login identifier and cannot be changed here. Blank values clear the field. */
+    patch: operations["updateCurrentUserProfile"];
+  };
+  "/api/v1/me/password": {
+    /** @description Self-service password change. Requires the current password to confirm the caller; the new password follows the same strength rule as registration. Existing sessions are not revoked. */
+    post: operations["changeCurrentUserPassword"];
   };
   "/api/v1/me/security": {
     /** Read the authenticated user's security overview */
@@ -122,12 +128,25 @@ export interface paths {
   "/api/v1/simulator/accounts": {
     get: operations["listSimulatorAccounts"];
   };
+  "/api/v1/simulator/capital-account": {
+    get: operations["getSimulatorCapitalAccount"];
+  };
+  "/api/v1/simulator/capital-account/ledger": {
+    /** Current user's capital ledger (allocate / settle), newest first */
+    get: operations["listSimulatorCapitalLedger"];
+  };
+  "/api/v1/simulator/capital-account/equity-curve": {
+    /** Account-level total-assets equity curve (cash from ledger + active session valuations) */
+    get: operations["getSimulatorCapitalEquityCurve"];
+  };
   "/api/v1/simulator/sessions": {
     get: operations["listSimulatorSessions"];
     post: operations["createSimulatorSession"];
   };
   "/api/v1/simulator/sessions/{sessionId}": {
     get: operations["getSimulatorSession"];
+    /** @description Deletes a session and its history. A session that is not yet stopped is stopped and settled first, returning its capital to the fund pool; ledger entries are kept for reconciliation. */
+    delete: operations["deleteSimulatorSession"];
   };
   "/api/v1/simulator/sessions/{sessionId}/start": {
     post: operations["startSimulatorSession"];
@@ -181,16 +200,21 @@ export interface paths {
   "/api/v1/strategies/{strategyId}/compile": {
     post: operations["compileStrategy"];
   };
+  "/api/v1/strategies/compile": {
+    /** Compile unsaved draft source (no strategy id; nothing is persisted) */
+    post: operations["compileDraftStrategy"];
+  };
   "/api/v1/strategies/{strategyId}": {
     get: operations["getStrategy"];
     delete: operations["deleteStrategy"];
     patch: operations["updateStrategy"];
   };
+  "/api/v1/strategy-categories": {
+    /** Categories visible to the signed-in user (public only; read-only) */
+    get: operations["listUserStrategyCategories"];
+  };
   "/api/v1/templates": {
     get: operations["listTemplates"];
-  };
-  "/api/v1/template-types": {
-    get: operations["listTemplateTypes"];
   };
   "/api/v1/templates/{templateId}": {
     get: operations["getTemplate"];
@@ -215,7 +239,15 @@ export interface paths {
     post: operations["submitMyTemplateReview"];
   };
   "/api/v1/admin/templates/reviews": {
+    /**
+     * Review queue by version status (summaries, without source code)
+     * @description Returns row summaries only. The full record (source code, parameter schema, SDK report) is fetched per version via the review detail path — carrying every pending version's source code in one list response gets heavy when the queue backs up.
+     */
     get: operations["listAdminTemplateReviews"];
+  };
+  "/api/v1/admin/templates/{templateId}/versions/{versionId}/review": {
+    /** Full review record for one version (includes source code) */
+    get: operations["getAdminTemplateReview"];
   };
   "/api/v1/admin/templates/{templateId}/versions/{versionId}/approve": {
     post: operations["approveAdminTemplate"];
@@ -223,22 +255,15 @@ export interface paths {
   "/api/v1/admin/templates/{templateId}/versions/{versionId}/reject": {
     post: operations["rejectAdminTemplate"];
   };
+  "/api/v1/admin/templates/{templateId}/versions/{versionId}/offline": {
+    post: operations["offlineAdminTemplate"];
+  };
   "/api/v1/admin/template-policy": {
     get: operations["getAdminTemplatePolicy"];
     post: operations["createAdminTemplatePolicy"];
   };
   "/api/v1/admin/template-policy/versions/{versionNo}/publish": {
     post: operations["publishAdminTemplatePolicy"];
-  };
-  "/api/v1/admin/template-types": {
-    get: operations["listAdminTemplateTypes"];
-    post: operations["createAdminTemplateType"];
-  };
-  "/api/v1/admin/template-types/{typeId}": {
-    patch: operations["updateAdminTemplateType"];
-  };
-  "/api/v1/admin/template-types/{typeId}/disable": {
-    post: operations["disableAdminTemplateType"];
   };
   "/api/v1/backtests": {
     get: operations["listBacktests"];
@@ -409,6 +434,66 @@ export interface paths {
      */
     get: operations["getAdminBackupOverview"];
   };
+  "/api/v1/admin/backups/run": {
+    /**
+     * Trigger a PostgreSQL backup immediately
+     * @description Runs pg_dump to the configured backup directory and records a snapshot. Executes synchronously and may take tens of seconds. Rejected with 409 while another backup operation is already running. Restoring a backup is a manual, offline procedure and is deliberately not exposed here.
+     */
+    post: operations["runAdminBackup"];
+  };
+  "/api/v1/admin/backups/storage-check": {
+    /**
+     * Trigger a backup storage check immediately
+     * @description Checks free space on the backup volume and records the result.
+     */
+    post: operations["runAdminBackupStorageCheck"];
+  };
+  "/api/v1/admin/backups/recovery-drill": {
+    /**
+     * Trigger a recovery drill immediately
+     * @description Restores the latest successful backup into the temporary database helix_restore_verify and times it. Never touches the production database.
+     */
+    post: operations["runAdminBackupRecoveryDrill"];
+  };
+  "/api/v1/admin/backups/policy": {
+    /**
+     * Read the backup policy and its version history
+     * @description Returns the currently effective RPO/RTO/retention/owner values together with every stored version. Readable by anyone who can read the backup page; editing requires ADMIN_BACKUP_POLICY_MANAGE.
+     */
+    get: operations["getAdminBackupPolicy"];
+  };
+  "/api/v1/admin/backups/policy/versions": {
+    /**
+     * Save new backup policy values as a new version
+     * @description Validates the values, makes them effective immediately and appends a new version. Retention drives real backup-file deletion, so this is not a display-only setting.
+     */
+    post: operations["saveAdminBackupPolicy"];
+  };
+  "/api/v1/admin/backups/policy/versions/{versionId}/apply": {
+    /**
+     * Re-apply a historical backup policy version
+     * @description Applies the selected version's values again and records it as a NEW version — history stays append-only, so you can see who rolled back to which version and when.
+     */
+    post: operations["applyAdminBackupPolicyVersion"];
+  };
+  "/api/v1/admin/lifecycle/policy": {
+    /**
+     * Read the artifact lifecycle policy and its version history
+     * @description Returns the currently effective retention values and owner together with every stored version. Editing requires ADMIN_LIFECYCLE_POLICY_MANAGE.
+     */
+    get: operations["getAdminLifecyclePolicy"];
+  };
+  "/api/v1/admin/lifecycle/policy/versions": {
+    /**
+     * Save new artifact lifecycle policy values as a new version
+     * @description Validates the values, makes them effective immediately and appends a new version. These retention windows drive real artifact cleanup.
+     */
+    post: operations["saveAdminLifecyclePolicy"];
+  };
+  "/api/v1/admin/lifecycle/policy/versions/{versionId}/apply": {
+    /** Re-apply a historical artifact lifecycle policy version */
+    post: operations["applyAdminLifecyclePolicyVersion"];
+  };
   "/api/v1/admin/lifecycle/overview": {
     /**
      * Read-only lifecycle cleanup status for administrators
@@ -416,10 +501,9 @@ export interface paths {
      */
     get: operations["getAdminLifecycleOverview"];
   };
-  "/api/v1/admin/points/grants": {
-    post: operations["adminGrantPoints"];
-  };
   "/api/v1/admin/points/adjustments": {
+    /** Recent points adjustment batches, newest first */
+    get: operations["listAdminPointsAdjustments"];
     /** Atomically grant or deduct available points for up to 100 users */
     post: operations["adminAdjustPoints"];
   };
@@ -442,6 +526,69 @@ export interface paths {
   "/api/v1/admin/audit-logs": {
     /** Read-only administrator audit log query */
     get: operations["adminListAuditLogs"];
+  };
+  "/api/v1/admin/system/metrics": {
+    /** Read-only JVM, OS and disk snapshot */
+    get: operations["getAdminSystemMetrics"];
+  };
+  "/api/v1/admin/analytics": {
+    /**
+     * Time-series and distribution aggregates over a rolling window
+     * @description Time-dimension aggregation and structural distribution only. Current-value snapshots live in /api/v1/admin/overview, per-row detail in audit-logs / points / users, per-run outputs in the backtest/factor endpoints, and machine metrics in /api/v1/admin/system/metrics.
+     */
+    get: operations["getAdminAnalytics"];
+  };
+  "/api/v1/admin/strategies": {
+    /**
+     * Paginated cross-user strategy list for administrators
+     * @description Read-only, platform-wide strategy list. Unlike /api/v1/strategies it is not owner-scoped. The categoryId filter matches direct assignments by default; set includeDescendants=true to also match descendant categories.
+     */
+    get: operations["adminListStrategies"];
+  };
+  "/api/v1/admin/strategies/{strategyId}": {
+    /**
+     * Read-only strategy detail, current version only
+     * @description Returns the current effective version's code and parameters only, never the full version history. Soft-deleted or missing strategies both return 404.
+     */
+    get: operations["adminGetStrategy"];
+  };
+  "/api/v1/admin/strategy-categories": {
+    /**
+     * Flat strategy category list plus the tag universe
+     * @description Strategy taxonomy maintained by administrators. Distinct from member categories (/api/v1/admin/categories/{categoryId}/policy-publications), which are the entitlement/pricing axis.
+     */
+    get: operations["adminListStrategyCategories"];
+    /** Create a strategy category */
+    post: operations["adminCreateStrategyCategory"];
+  };
+  "/api/v1/admin/strategy-categories/statistics": {
+    /** Strategy category aggregates and distribution */
+    get: operations["adminStrategyCategoryStatistics"];
+  };
+  "/api/v1/admin/strategy-categories/{categoryId}": {
+    /** Read a single strategy category */
+    get: operations["adminGetStrategyCategory"];
+    /** Replace a strategy category (no partial patch) */
+    put: operations["adminUpdateStrategyCategory"];
+    /**
+     * Delete a strategy category
+     * @description Refused with 409 while the category still has children. Associated strategies are never deleted.
+     */
+    delete: operations["adminDeleteStrategyCategory"];
+  };
+  "/api/v1/admin/strategy-categories/{categoryId}/strategies": {
+    /** Strategies directly assigned to a category */
+    get: operations["adminListCategoryStrategies"];
+    /** Assign strategies to a category (idempotent) */
+    post: operations["adminAssignCategoryStrategies"];
+  };
+  "/api/v1/admin/strategy-categories/{categoryId}/strategies/{strategyId}": {
+    /** Remove a strategy from a category */
+    delete: operations["adminUnassignCategoryStrategy"];
+  };
+  "/api/v1/admin/strategy-options": {
+    /** Cross-owner strategy search for the category picker */
+    get: operations["adminSearchStrategyOptions"];
   };
   "/api/v1/admin/categories/{categoryId}/policy-publications": {
     /** Publish an existing member-category policy version */
@@ -727,6 +874,24 @@ export interface components {
       role: "admin" | "user";
       permissions: string[];
       memberCategory: string | null;
+      /** @description Display name chosen by the user; unique when set. Not used for login. */
+      username: string | null;
+      fullName: string | null;
+      /** @description Mainland China mobile number. */
+      phone: string | null;
+    };
+    /** @description Display profile fields. All optional; blank clears the field. Email is not editable here. */
+    UpdateProfileRequest: {
+      /** @description Letters (including CJK), digits, underscore and hyphen only. */
+      username?: string;
+      fullName?: string;
+      phone?: string;
+    };
+    ChangePasswordRequest: {
+      /** @description Confirms the caller's identity; never logged. */
+      currentPassword: string;
+      /** @description Same strength rule as registration. */
+      newPassword: string;
     };
     PageInfo: {
       nextCursor: string | null;
@@ -743,12 +908,20 @@ export interface components {
       /** @enum {string} */
       status: "active" | "disabled";
       role: string | null;
+      /** @description Human-readable name of the same member category; use this instead of mapping the code on the client. */
+      roleName: string | null;
       mfaEnabled: boolean;
       activeSessionCount: number;
+      /** @description Successful login count. Registration and token refresh are not counted. */
+      loginCount: number;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
       lastActiveAt: string | null;
+      /** @description Available points. Null when the user has no points account yet, which is different from a zero balance. */
+      pointsAvailable: number | null;
+      /** @description Points held by in-flight backtests. Null under the same condition as pointsAvailable. */
+      pointsHeld: number | null;
     };
     AdminUserDetail: components["schemas"]["AdminUserSummary"] & {
       devices: components["schemas"]["AdminUserDeviceSummary"][];
@@ -792,21 +965,37 @@ export interface components {
     CreateStrategyRequest: {
       name: string;
       description?: string;
+      /**
+       * @deprecated
+       * @description Deprecated: ignored on write (the flat column is frozen). Use categoryIds instead.
+       */
       strategyType?: string;
       code: string;
       parameters?: Record<string, never>;
+      /** @description Strategy category ids chosen by the owner. Omit or send [] for none. */
+      categoryIds?: string[];
     };
     UpdateStrategyRequest: {
       name: string;
       description?: string;
+      /**
+       * @deprecated
+       * @description Deprecated: ignored on write (the flat column is frozen). Use categoryIds instead.
+       */
       strategyType?: string;
       code: string;
       parameters?: Record<string, never>;
+      /** @description Replaces the current category assignments. Omit to leave unchanged; [] clears them. */
+      categoryIds?: string[];
     };
     Strategy: {
       id: string;
       name: string;
       description?: string;
+      /**
+       * @deprecated
+       * @description Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.
+       */
       strategyType?: string | null;
       /** @enum {unknown} */
       status: "draft" | "active" | "archived";
@@ -820,10 +1009,15 @@ export interface components {
       lastSuccessfulRunId?: string | null;
       /** Format: date-time */
       lastBacktestAt?: string | null;
+      categories?: components["schemas"]["StrategyCategoryRef"][];
     };
     StrategyCreated: {
       id: string;
       name: string;
+      /**
+       * @deprecated
+       * @description Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.
+       */
       strategyType?: string | null;
       /** @enum {unknown} */
       status: "draft" | "active" | "archived";
@@ -836,6 +1030,10 @@ export interface components {
     StrategyUpdated: {
       id: string;
       name: string;
+      /**
+       * @deprecated
+       * @description Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.
+       */
       strategyType?: string | null;
       /** @enum {unknown} */
       status: "draft" | "active" | "archived";
@@ -904,6 +1102,13 @@ export interface components {
       minimumSdkVersion?: string;
       codeHash?: string;
       parameterSchema?: Record<string, never>;
+      /** @description 当前可见版本的主键，管理端据此定位要下线的版本。 */
+      templateVersionId: string;
+      /**
+       * Format: date-time
+       * @description 模板创建时间（取自 templates，与版本无关，列表按它倒序）。
+       */
+      createdAt?: string;
       clonePricePoints?: string;
       authorId?: string;
       tags?: string[];
@@ -911,7 +1116,6 @@ export interface components {
     TemplateSubmissionRequest: {
       name: string;
       description?: string;
-      typeId: string;
       tags: string[];
       riskLevel: string;
       language: string;
@@ -938,14 +1142,14 @@ export interface components {
       templateId: string;
       templateVersionId: string;
       authorId: string;
+      /** @description Username if set, otherwise email; null when the author row is gone. */
+      authorName?: string | null;
       name: string;
       versionNo: number;
       status: string;
       publishFeePoints: string;
       rejectionReason?: string | null;
       description?: string | null;
-      typeId?: string | null;
-      typeName?: string | null;
       tags?: string[];
       riskNotice?: string | null;
       applicableMarkets?: string[];
@@ -962,6 +1166,32 @@ export interface components {
       qwesdkReportSummary?: Record<string, never>;
       /** Format: date-time */
       createdAt?: string;
+      /**
+       * Format: date-time
+       * @description Set when approved, rejected or offlined; null while still pending.
+       */
+      reviewedAt?: string | null;
+      reviewedByName?: string | null;
+    };
+    /** @description Review queue row: enough to triage, without source code or schemas. */
+    TemplateReviewSummary: {
+      templateId: string;
+      templateVersionId: string;
+      authorId: string;
+      authorName?: string | null;
+      name: string;
+      versionNo: number;
+      status: string;
+      publishFeePoints: string;
+      rejectionReason?: string | null;
+      tags?: string[];
+      riskLevel?: string;
+      language?: string | null;
+      /** Format: date-time */
+      createdAt?: string;
+      /** Format: date-time */
+      reviewedAt?: string | null;
+      reviewedByName?: string | null;
     };
     TemplatePolicy: {
       versionNo: number;
@@ -981,26 +1211,26 @@ export interface components {
       maxTagCount: number;
       maxTagLength: number;
     };
-    TemplateType: {
-      id: string;
-      code: string;
-      name: string;
-      description?: string | null;
-      status: string;
-      sortOrder: number;
-    };
-    TemplateTypeRequest: {
-      code: string;
-      name: string;
-      description?: string;
-      sortOrder: number;
-    };
     ReviewDecisionRequest: {
       reason: string;
     };
     PageTemplate: {
       items: components["schemas"]["Template"][];
       page: components["schemas"]["PageInfo"];
+      summary: components["schemas"]["TemplateCatalogSummary"];
+    };
+    /** @description 应用同一组列表过滤条件后的目录汇总计数，与分页无关；前端不应再用当前页自行累加。 */
+    TemplateCatalogSummary: {
+      /** Format: int64 */
+      total: number;
+      /** Format: int64 */
+      published: number;
+      /** Format: int64 */
+      offline: number;
+    };
+    /** @description 下架已发布版本的请求体；原因可选。 */
+    TemplateOfflineRequest: {
+      reason?: string;
     };
     CreateBacktestRequest: {
       strategyVersionId: string;
@@ -1300,6 +1530,68 @@ export interface components {
     SimulatorAccountList: {
       items: components["schemas"]["SimulatorAccountSummary"][];
     };
+    /** @description Current user's virtual capital account. totalAssets = cashBalance + activeValue; totalPnl = totalAssets - initialCapital = realizedPnl + unrealizedPnl. */
+    SimulatorCapitalSummary: {
+      /** @description Per-user initial fund (10 */
+      initialCapital: number;
+      /** @description Unallocated balance. */
+      cashBalance: number;
+      /** @description Sum of initial capital of non-stopped sessions. */
+      allocated: number;
+      /** @description Sum of latest total value of non-stopped sessions. */
+      activeValue: number;
+      /** @description Realized P&L from stopped sessions. */
+      realizedPnl: number;
+      /** @description activeValue - allocated. */
+      unrealizedPnl: number;
+      totalAssets: number;
+      totalPnl: number;
+      /** @description totalPnl / initialCapital. */
+      totalReturnRate: number;
+      sessions: components["schemas"]["SimulatorCapitalPosition"][];
+    };
+    SimulatorCapitalPosition: {
+      sessionId: string;
+      status: string;
+      allocated: number;
+      /** @description Latest total value (settled value when STOPPED). */
+      currentValue: number;
+      /** @description currentValue - allocated. */
+      pnl: number;
+      /** @description False when prices are missing and value is approximate. */
+      valuationComplete: boolean;
+    };
+    SimulatorCapitalLedgerList: {
+      items: components["schemas"]["SimulatorCapitalLedgerEntry"][];
+    };
+    /** @description Account-level total-assets series synthesized on read. totalAssets = cashBalance + activeValue; final point matches capital-account summary. */
+    SimulatorCapitalEquityCurve: {
+      /** @description Requested lookback window after clamping. */
+      days: number;
+      initialCapital: number;
+      points: components["schemas"]["SimulatorCapitalEquityPoint"][];
+    };
+    SimulatorCapitalEquityPoint: {
+      /** Format: date */
+      date: string;
+      totalAssets: number;
+      cashBalance: number;
+      activeValue: number;
+    };
+    /** @description One capital movement for reconciliation: ALLOCATE deducts startup capital from the balance when a session is created; SETTLE returns the current market value when it stops. */
+    SimulatorCapitalLedgerEntry: {
+      id: string;
+      sessionId: string;
+      /** @enum {string} */
+      entryType: "ALLOCATE" | "SETTLE";
+      /** @description Allocated-out amount (ALLOCATE) or returned market value (SETTLE). */
+      amount: number;
+      /** @description Unallocated balance after this entry. */
+      cashBalanceAfter: number;
+      note?: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
     SimulatorAccountSummary: {
       id: string;
       /** @enum {string} */
@@ -1361,6 +1653,8 @@ export interface components {
        */
       startDate?: string;
       agreementVersion: string;
+      /** @description Optional. Start-up capital allocated from the current user's capital account (the virtual fund pool). Defaults to the source backtest snapshot's initial capital when omitted. Must be positive and must not exceed the available balance. */
+      initialCapital?: number;
     };
     CreateSimulatorAdvanceRequest: {
       /** Format: date */
@@ -1560,6 +1854,7 @@ export interface components {
       qualityStatus: string;
       /** @enum {unknown} */
       lifecycleStatus: "registered" | "ready" | "blocked" | "withdrawn";
+      versionCount?: number;
       sourceProvider?: string;
       licenseType?: string | null;
       market?: string | null;
@@ -1593,10 +1888,13 @@ export interface components {
       items: components["schemas"]["AdminDataset"][];
       /** Format: int64 */
       total: number;
+      page: number;
+      pageSize: number;
     };
     DatasetAdminRequest: {
       id: string;
       version: string;
+      displayName?: string;
       manifestHash: string;
       adjustmentMode: string;
       /** @enum {unknown} */
@@ -1708,12 +2006,6 @@ export interface components {
       items: components["schemas"]["Notification"][];
       page: components["schemas"]["PageInfo"];
     };
-    AdminPointsGrantRequest: {
-      reason: string;
-      amount: string;
-      userIds?: string[];
-      categoryCode?: string | null;
-    };
     AdminOverview: {
       /** Format: date-time */
       generatedAt: string;
@@ -1752,6 +2044,8 @@ export interface components {
       /** @enum {string} */
       status: "UP" | "DOWN" | "DISABLED" | "UNKNOWN";
       reason: string | null;
+      /** @description Whether a heartbeat is actually wired for this service. A service that is not instrumented is permanently UNKNOWN and is therefore shown as status only, never raised as an alert. */
+      instrumented: boolean;
       queuedTasks?: number | null;
       runningTasks?: number | null;
       failedTasksLast24h?: number | null;
@@ -1785,6 +2079,57 @@ export interface components {
       rpoMinutes: number;
       rtoMinutes: number;
       retentionDays: number;
+    };
+    /** @description 一次手动备份操作的同步结果。 */
+    AdminBackupOperationResult: {
+      /** @enum {string} */
+      action: "BACKUP" | "STORAGE_CHECK" | "RECOVERY_DRILL";
+      /** @enum {string} */
+      status: "SUCCEEDED" | "FAILED";
+      /** @description 备份动作产生的快照 ID，其余动作恒为 null。 */
+      backupId: string | null;
+      /** @description 面向运维的结果说明；失败时含退出码与 stderr 摘要。 */
+      message: string;
+      /** Format: date-time */
+      at: string;
+    };
+    /** @description 一条策略版本快照；版本历史是追加式的，回滚也会产生新版本。 */
+    AdminPolicyVersion: {
+      id: string;
+      /** @enum {string} */
+      policyKey: "backup" | "lifecycle";
+      versionNo: number;
+      /** @description 该版本的完整策略值（camelCase）。 */
+      payload: Record<string, never>;
+      /** @description 操作者用户 ID；迁移播种的历史版本为 null。 */
+      createdBy?: string | null;
+      reason?: string | null;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    AdminPolicySnapshot: {
+      /** @description 当前生效值（camelCase）。 */
+      current: Record<string, never>;
+      history: components["schemas"]["AdminPolicyVersion"][];
+    };
+    AdminBackupPolicyRequest: {
+      rpoMinutes: number;
+      rtoMinutes: number;
+      /** @description 驱动备份文件的实际清理，不只是展示值。 */
+      retentionDays: number;
+      ownerTeam: string;
+      ownerContact?: string | null;
+      /** @description 修改原因，仅用于审计展示。 */
+      reason?: string | null;
+    };
+    AdminLifecyclePolicyRequest: {
+      resultRetentionDays: number;
+      logRetentionDays: number;
+      reportRetentionDays: number;
+      tempRetentionHours: number;
+      ownerTeam: string;
+      ownerContact?: string | null;
+      reason?: string | null;
     };
     AdminBackupSnapshot: {
       id: string;
@@ -1911,6 +2256,8 @@ export interface components {
       /** Format: date-time */
       occurredAt: string;
       actorId?: string | null;
+      /** @description Readable actor name (username, falling back to email); null when the account no longer exists. */
+      actorName?: string | null;
       action: string;
       resourceType: string;
       resourceId?: string | null;
@@ -1920,6 +2267,301 @@ export interface components {
       traceId?: string | null;
       beforeSummary: string;
       afterSummary: string;
+    };
+    /** @description JVM, OS, disk, connection pool and HTTP snapshot. Gateway/outbox/service health live in /api/v1/admin/overview. */
+    AdminSystemMetrics: {
+      /** Format: date-time */
+      generatedAt: string;
+      jvm: components["schemas"]["AdminSystemJvm"];
+      os: components["schemas"]["AdminSystemOs"];
+      disks: components["schemas"]["AdminSystemDisk"][];
+      /** @description Connection pool gauges; null when no pool is instrumented. Individual gauges may be null when that state has not been recorded. */
+      database: ({
+        poolName: string;
+        activeConnections?: number | null;
+        idleConnections?: number | null;
+        pendingThreads?: number | null;
+        maxConnections?: number | null;
+        minConnections?: number | null;
+        /** @description Cumulative acquisition timeouts since start. */
+        timeouts: number;
+      }) | null;
+      /** @description Aggregated HTTP server metrics since process start. */
+      http: {
+        totalRequests: number;
+        /** @description Cumulative 4xx. */
+        clientErrors: number;
+        /** @description Cumulative 5xx. */
+        serverErrors: number;
+        averageMs: number;
+        maxMs: number;
+        /** @description Slowest endpoints by max latency (at most 5), one row per method+uri (status codes merged). There is deliberately no cross-endpoint p95 — combining per-endpoint percentiles into a single number is misleading. */
+        slowest: {
+            method: string;
+            /** @description Micrometer uri template, e.g. /api/v1/backtests/{runId}. */
+            uri: string;
+            count: number;
+            averageMs: number;
+            maxMs: number;
+          }[];
+      };
+    };
+    AdminSystemJvm: {
+      javaVersion: string;
+      jvmName: string;
+      uptimeSeconds: number;
+      heapUsedBytes: number;
+      heapCommittedBytes: number;
+      /** @description -1 when the heap has no upper bound. */
+      heapMaxBytes: number;
+      nonHeapUsedBytes: number;
+      threadCount: number;
+      peakThreadCount: number;
+      garbageCollectors: components["schemas"]["AdminSystemGarbageCollector"][];
+    };
+    AdminSystemGarbageCollector: {
+      name: string;
+      collectionCount: number;
+      collectionTimeMs: number;
+    };
+    AdminSystemOs: {
+      name: string;
+      version: string;
+      arch: string;
+      availableProcessors: number;
+      /** @description -1 when the platform cannot report it. */
+      loadAverage: number;
+      physicalTotalBytes: number;
+      physicalFreeBytes: number;
+      /** @description 0..1, or -1 when unavailable. */
+      processCpuLoad: number;
+      /** @description 0..1, or -1 when unavailable. */
+      systemCpuLoad: number;
+    };
+    AdminSystemDisk: {
+      path: string;
+      totalBytes: number;
+      usableBytes: number;
+    };
+    /** @description Time-dimension aggregation and structural distribution over a rolling UTC-day window. */
+    AdminAnalytics: {
+      /** Format: date-time */
+      generatedAt: string;
+      range: components["schemas"]["AdminAnalyticsRange"];
+      runs: components["schemas"]["AdminAnalyticsRuns"];
+      users: components["schemas"]["AdminAnalyticsUsers"];
+      duration: components["schemas"]["AdminAnalyticsDuration"];
+      /** @description Per-feature submission counts in the window, ordered by count desc. */
+      usage: components["schemas"]["AdminAnalyticsFeatureUsage"][];
+      /** @description Error-code distribution for failed/timed-out runs in the window, ordered by count desc. */
+      failures: components["schemas"]["AdminAnalyticsFailureReason"][];
+    };
+    AdminAnalyticsRange: {
+      /**
+       * Format: date
+       * @description Inclusive start day (UTC).
+       */
+      from: string;
+      /**
+       * Format: date
+       * @description Inclusive end day (UTC).
+       */
+      to: string;
+      /** @description Window length after clamping to 1..365. */
+      days: number;
+    };
+    AdminAnalyticsRuns: {
+      /** @description One entry per UTC day in the window; days without data are filled with zeros. */
+      daily: components["schemas"]["AdminAnalyticsRunDay"][];
+      /** @description Runs submitted in the window, including in-flight. */
+      total: number;
+      succeeded: number;
+      failed: number;
+      timedOut: number;
+      /** @description succeeded / (succeeded + failed + timedOut); 0 when nothing finished. In-flight runs are excluded from the denominator. */
+      successRate: number;
+    };
+    AdminAnalyticsRunDay: {
+      /** Format: date */
+      date: string;
+      total: number;
+      succeeded: number;
+      failed: number;
+      timedOut: number;
+    };
+    AdminAnalyticsUsers: {
+      /** @description One entry per UTC day in the window; days without data are filled with zeros. */
+      daily: components["schemas"]["AdminAnalyticsUserDay"][];
+      /** @description Cumulative user count (context for the trend, not a management entry point). */
+      total: number;
+      newInRange: number;
+    };
+    AdminAnalyticsUserDay: {
+      /** Format: date */
+      date: string;
+      newUsers: number;
+      /** @description Distinct owners that submitted a backtest that day. */
+      activeUsers: number;
+    };
+    AdminAnalyticsDuration: {
+      /** @description One entry per UTC day in the window; fields are null on days with no samples. */
+      daily: components["schemas"]["AdminAnalyticsDurationDay"][];
+    };
+    AdminAnalyticsDurationDay: {
+      /** Format: date */
+      date: string;
+      /** @description Average execution duration. */
+      averageMs?: number | null;
+      /** @description 95th percentile execution duration. */
+      p95Ms?: number | null;
+      /** @description Average queue wait, from submit to start. */
+      averageQueueMs?: number | null;
+    };
+    AdminAnalyticsFeatureUsage: {
+      /** @description One of backtest, factor_research, simulator. */
+      feature: string;
+      count: number;
+    };
+    AdminAnalyticsFailureReason: {
+      /** @description Backtest error_code; UNKNOWN when the code is missing. */
+      reason: string;
+      count: number;
+    };
+    /** @description A node in the administrator-maintained strategy taxonomy. Hierarchy depth is unbounded. */
+    StrategyCategory: {
+      id: string;
+      name: string;
+      description?: string | null;
+      /** @description null for a root category. */
+      parentId?: string | null;
+      /** @description Denormalized parent name; null for a root category. */
+      parentName?: string | null;
+      /**
+       * @description Only public categories are exposed to end users via /api/v1/strategy-categories.
+       * @enum {string}
+       */
+      visibility: "public" | "private";
+      sortOrder: number;
+      tags: string[];
+      /** @description Strategies directly assigned to this category, excluding soft-deleted ones and excluding descendants. */
+      strategyCount: number;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    StrategyCategoryList: {
+      items: components["schemas"]["StrategyCategory"][];
+      /** @description Distinct tags across all categories, alphabetical. */
+      tags: string[];
+    };
+    AdminStrategyCategoryRef: {
+      id: string;
+      name: string;
+    };
+    /** @description Minimal category reference (id + name) shown on user-facing strategy views. Read-only for users. */
+    StrategyCategoryRef: {
+      id: string;
+      name: string;
+    };
+    AdminStrategySummary: {
+      id: string;
+      name: string;
+      ownerId: string;
+      ownerName?: string | null;
+      /** @enum {unknown} */
+      status: "draft" | "active" | "archived";
+      /** Format: date-time */
+      createdAt?: string | null;
+      /** Format: date-time */
+      updatedAt?: string | null;
+      currentVersionId?: string | null;
+      categories: components["schemas"]["AdminStrategyCategoryRef"][];
+      lastTotalReturn?: number | null;
+      lastMaxDrawdown?: number | null;
+      lastAnnualizedReturn?: number | null;
+      /** Format: date-time */
+      lastBacktestAt?: string | null;
+    };
+    AdminStrategyPage: {
+      items: components["schemas"]["AdminStrategySummary"][];
+      /** Format: int64 */
+      total: number;
+      page: number;
+      pageSize: number;
+    };
+    AdminStrategyDetailVersion: {
+      id: string;
+      versionNo: number;
+      code: string;
+      parameters: {
+        [key: string]: unknown;
+      };
+      codeHash?: string | null;
+      /** Format: date-time */
+      createdAt?: string | null;
+    };
+    AdminStrategyDetail: {
+      id: string;
+      name: string;
+      description?: string | null;
+      ownerId: string;
+      ownerName?: string | null;
+      /** @enum {unknown} */
+      status: "draft" | "active" | "archived";
+      /**
+       * @deprecated
+       * @description Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.
+       */
+      strategyType?: string | null;
+      /** Format: date-time */
+      createdAt?: string | null;
+      /** Format: date-time */
+      updatedAt?: string | null;
+      categories: components["schemas"]["AdminStrategyCategoryRef"][];
+      currentVersion?: components["schemas"]["AdminStrategyDetailVersion"] | null;
+    };
+    StrategyCategoryStatistics: {
+      totalCategories: number;
+      /** @description Distinct non-deleted strategies assigned to at least one category. */
+      totalStrategies: number;
+      /** @description Assignment rows divided by category count — a strategy in two categories counts twice here, once in totalStrategies. */
+      averageStrategiesPerCategory: number;
+      /** @description Per-category direct strategy counts, descending; categories with no strategies are omitted. */
+      categoryDistribution: {
+          categoryId: string;
+          name: string;
+          strategyCount: number;
+        }[];
+    };
+    StrategyCategoryUpsertRequest: {
+      name: string;
+      description?: string | null;
+      /** @description null creates a root category. */
+      parentId?: string | null;
+      /**
+       * @default public
+       * @enum {string}
+       */
+      visibility?: "public" | "private";
+      /** @default 0 */
+      sortOrder?: number;
+      tags?: string[];
+    };
+    StrategyCategoryAssignRequest: {
+      strategyIds: string[];
+    };
+    /** @description Minimal strategy projection for the category picker; no code or version content. */
+    StrategyOption: {
+      id: string;
+      name: string;
+      ownerName?: string | null;
+      status: string;
+      /**
+       * @deprecated
+       * @description Deprecated: legacy flat field, kept for backward compatibility. Use categories instead.
+       */
+      strategyType?: string | null;
     };
     CategoryPolicyPublishRequest: {
       policyVersionId: string;
@@ -1958,6 +2600,17 @@ export interface components {
       /** Format: date-time */
       createdAt: string;
       replayed: boolean;
+      /** @description Per-user outcome, reconstructed from the points ledger by idempotency key so replays return the same list. */
+      items: components["schemas"]["PointsAdminAdjustmentBatchItem"][];
+    };
+    PointsAdminAdjustmentBatchItem: {
+      userId: string;
+      delta: string;
+      /** @description Available balance after the adjustment. */
+      balanceAfter: string | null;
+    };
+    PointsAdminAdjustmentBatchList: {
+      items: components["schemas"]["PointsAdminAdjustmentBatch"][];
     };
     AdminPointsPricingRule: {
       basePoints: string;
@@ -1985,6 +2638,8 @@ export interface components {
       categoryName: string;
       current: components["schemas"]["AdminPointsPricingVersion"];
       drafts: components["schemas"]["AdminPointsPricingVersion"][];
+      /** @description Version history newest first, including previously published versions. */
+      history: components["schemas"]["AdminPointsPricingVersion"][];
     };
     AdminPointsPricingRequest: {
       basePoints: string;
@@ -2082,6 +2737,12 @@ export interface components {
         "application/json": components["schemas"]["ErrorResponse"];
       };
     };
+    /** @description Operation failed or the service is not configured for it */
+    InternalError: {
+      content: {
+        "application/json": components["schemas"]["ErrorResponse"];
+      };
+    };
   };
   parameters: {
     Cursor?: string;
@@ -2090,6 +2751,7 @@ export interface components {
     TemplateId: string;
     TemplateVersionId: string;
     RunId: string;
+    PolicyVersionId: string;
   };
   requestBodies: never;
   headers: never;
@@ -2446,6 +3108,56 @@ export interface operations {
         };
       };
       401: components["responses"]["AuthenticationError"];
+    };
+  };
+  /** @description Updates the caller's display profile (username, full name, phone). Email is the login identifier and cannot be changed here. Blank values clear the field. */
+  updateCurrentUserProfile: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateProfileRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated identity */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CurrentUser"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      /** @description Username already taken */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Invalid profile field */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  /** @description Self-service password change. Requires the current password to confirm the caller; the new password follows the same strength rule as registration. Existing sessions are not revoked. */
+  changeCurrentUserPassword: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChangePasswordRequest"];
+      };
+    };
+    responses: {
+      /** @description Password changed */
+      204: {
+        content: never;
+      };
+      401: components["responses"]["AuthenticationError"];
+      /** @description Current password mismatch or weak new password */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   /** Read the authenticated user's security overview */
@@ -2848,6 +3560,54 @@ export interface operations {
       403: components["responses"]["ForbiddenError"];
     };
   };
+  getSimulatorCapitalAccount: {
+    responses: {
+      /** @description Capital account summary */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorCapitalSummary"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /** Current user's capital ledger (allocate / settle), newest first */
+  listSimulatorCapitalLedger: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+    };
+    responses: {
+      /** @description Capital ledger entries */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorCapitalLedgerList"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /** Account-level total-assets equity curve (cash from ledger + active session valuations) */
+  getSimulatorCapitalEquityCurve: {
+    parameters: {
+      query?: {
+        days?: number;
+      };
+    };
+    responses: {
+      /** @description Capital equity curve */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorCapitalEquityCurve"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
   listSimulatorSessions: {
     responses: {
       /** @description Simulator sessions */
@@ -2891,6 +3651,24 @@ export interface operations {
           "application/json": components["schemas"]["SimulatorSession"];
         };
       };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /** @description Deletes a session and its history. A session that is not yet stopped is stopped and settled first, returning its capital to the fund pool; ledger entries are kept for reconciliation. */
+  deleteSimulatorSession: {
+    parameters: {
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Deleted */
+      204: {
+        content: never;
+      };
+      400: components["responses"]["ValidationError"];
       401: components["responses"]["AuthenticationError"];
       403: components["responses"]["ForbiddenError"];
       404: components["responses"]["NotFoundError"];
@@ -3221,6 +3999,24 @@ export interface operations {
       404: components["responses"]["NotFoundError"];
     };
   };
+  /** Compile unsaved draft source (no strategy id; nothing is persisted) */
+  compileDraftStrategy: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StrategyCompileRequest"];
+      };
+    };
+    responses: {
+      /** @description Compile diagnostics for draft source */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyCompileResult"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+    };
+  };
   getStrategy: {
     parameters: {
       path: {
@@ -3277,11 +4073,24 @@ export interface operations {
       404: components["responses"]["NotFoundError"];
     };
   };
+  /** Categories visible to the signed-in user (public only; read-only) */
+  listUserStrategyCategories: {
+    responses: {
+      /** @description Visible strategy categories */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyCategoryList"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+    };
+  };
   listTemplates: {
     parameters: {
       query?: {
         q?: string;
         riskLevel?: string;
+        status?: "published" | "offline";
         cursor?: components["parameters"]["Cursor"];
         pageSize?: components["parameters"]["PageSize"];
       };
@@ -3291,16 +4100,6 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["PageTemplate"];
-        };
-      };
-    };
-  };
-  listTemplateTypes: {
-    responses: {
-      /** @description Active template types */
-      200: {
-        content: {
-          "application/json": components["schemas"]["TemplateType"][];
         };
       };
     };
@@ -3451,15 +4250,45 @@ export interface operations {
       };
     };
   };
+  /**
+   * Review queue by version status (summaries, without source code)
+   * @description Returns row summaries only. The full record (source code, parameter schema, SDK report) is fetched per version via the review detail path — carrying every pending version's source code in one list response gets heavy when the queue backs up.
+   */
   listAdminTemplateReviews: {
+    parameters: {
+      query?: {
+        /** @description reviewing is the pending queue (oldest first); other statuses are history (most recently decided first). */
+        status?: "reviewing" | "published" | "rejected" | "offline";
+      };
+    };
     responses: {
-      /** @description Pending template reviews */
+      /** @description Review queue summaries */
       200: {
         content: {
-          "application/json": components["schemas"]["TemplateReviewRecord"][];
+          "application/json": components["schemas"]["TemplateReviewSummary"][];
         };
       };
       403: components["responses"]["ForbiddenError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /** Full review record for one version (includes source code) */
+  getAdminTemplateReview: {
+    parameters: {
+      path: {
+        templateId: components["parameters"]["TemplateId"];
+        versionId: components["parameters"]["TemplateVersionId"];
+      };
+    };
+    responses: {
+      /** @description Full review record */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateReviewRecord"];
+        };
+      };
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
     };
   };
   approveAdminTemplate: {
@@ -3500,6 +4329,29 @@ export interface operations {
       };
     };
   };
+  offlineAdminTemplate: {
+    parameters: {
+      path: {
+        templateId: components["parameters"]["TemplateId"];
+        versionId: components["parameters"]["TemplateVersionId"];
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["TemplateOfflineRequest"];
+      };
+    };
+    responses: {
+      /** @description Offlined template version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateReviewRecord"];
+        };
+      };
+      403: components["responses"]["ForbiddenError"];
+      409: components["responses"]["ConflictError"];
+    };
+  };
   getAdminTemplatePolicy: {
     responses: {
       /** @description Current template policy */
@@ -3536,66 +4388,6 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["TemplatePolicy"];
-        };
-      };
-    };
-  };
-  listAdminTemplateTypes: {
-    responses: {
-      /** @description Template types */
-      200: {
-        content: {
-          "application/json": components["schemas"]["TemplateType"][];
-        };
-      };
-    };
-  };
-  createAdminTemplateType: {
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["TemplateTypeRequest"];
-      };
-    };
-    responses: {
-      /** @description Template type */
-      201: {
-        content: {
-          "application/json": components["schemas"]["TemplateType"];
-        };
-      };
-    };
-  };
-  updateAdminTemplateType: {
-    parameters: {
-      path: {
-        typeId: string;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["TemplateTypeRequest"];
-      };
-    };
-    responses: {
-      /** @description Updated template type */
-      200: {
-        content: {
-          "application/json": components["schemas"]["TemplateType"];
-        };
-      };
-    };
-  };
-  disableAdminTemplateType: {
-    parameters: {
-      path: {
-        typeId: string;
-      };
-    };
-    responses: {
-      /** @description Disabled template type */
-      200: {
-        content: {
-          "application/json": components["schemas"]["TemplateType"];
         };
       };
     };
@@ -4082,6 +4874,18 @@ export interface operations {
     };
   };
   listAdminDatasets: {
+    parameters: {
+      query?: {
+        q?: string;
+        datasetId?: string;
+        lifecycleStatus?: "registered" | "ready" | "blocked" | "withdrawn";
+        qualityStatus?: "ready" | "warning" | "blocked";
+        storageMode?: "immutable_table" | "current_view";
+        groupBy?: "dataset";
+        page?: number;
+        pageSize?: number;
+      };
+    };
     responses: {
       /** @description Dataset catalog */
       200: {
@@ -4089,6 +4893,7 @@ export interface operations {
           "application/json": components["schemas"]["AdminDatasetPage"];
         };
       };
+      400: components["responses"]["ValidationError"];
       401: components["responses"]["AuthenticationError"];
       403: components["responses"]["ForbiddenError"];
     };
@@ -4526,6 +5331,187 @@ export interface operations {
     };
   };
   /**
+   * Trigger a PostgreSQL backup immediately
+   * @description Runs pg_dump to the configured backup directory and records a snapshot. Executes synchronously and may take tens of seconds. Rejected with 409 while another backup operation is already running. Restoring a backup is a manual, offline procedure and is deliberately not exposed here.
+   */
+  runAdminBackup: {
+    responses: {
+      /** @description Backup operation result */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminBackupOperationResult"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      409: components["responses"]["ConflictError"];
+      500: components["responses"]["InternalError"];
+    };
+  };
+  /**
+   * Trigger a backup storage check immediately
+   * @description Checks free space on the backup volume and records the result.
+   */
+  runAdminBackupStorageCheck: {
+    responses: {
+      /** @description Storage check result */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminBackupOperationResult"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      409: components["responses"]["ConflictError"];
+      500: components["responses"]["InternalError"];
+    };
+  };
+  /**
+   * Trigger a recovery drill immediately
+   * @description Restores the latest successful backup into the temporary database helix_restore_verify and times it. Never touches the production database.
+   */
+  runAdminBackupRecoveryDrill: {
+    responses: {
+      /** @description Recovery drill result */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminBackupOperationResult"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      409: components["responses"]["ConflictError"];
+      500: components["responses"]["InternalError"];
+    };
+  };
+  /**
+   * Read the backup policy and its version history
+   * @description Returns the currently effective RPO/RTO/retention/owner values together with every stored version. Readable by anyone who can read the backup page; editing requires ADMIN_BACKUP_POLICY_MANAGE.
+   */
+  getAdminBackupPolicy: {
+    responses: {
+      /** @description Current backup policy plus version history */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminPolicySnapshot"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /**
+   * Save new backup policy values as a new version
+   * @description Validates the values, makes them effective immediately and appends a new version. Retention drives real backup-file deletion, so this is not a display-only setting.
+   */
+  saveAdminBackupPolicy: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminBackupPolicyRequest"];
+      };
+    };
+    responses: {
+      /** @description Newly created policy version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminPolicyVersion"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /**
+   * Re-apply a historical backup policy version
+   * @description Applies the selected version's values again and records it as a NEW version — history stays append-only, so you can see who rolled back to which version and when.
+   */
+  applyAdminBackupPolicyVersion: {
+    parameters: {
+      path: {
+        versionId: components["parameters"]["PolicyVersionId"];
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AdminActionReasonRequest"];
+      };
+    };
+    responses: {
+      /** @description Newly created policy version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminPolicyVersion"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
+   * Read the artifact lifecycle policy and its version history
+   * @description Returns the currently effective retention values and owner together with every stored version. Editing requires ADMIN_LIFECYCLE_POLICY_MANAGE.
+   */
+  getAdminLifecyclePolicy: {
+    responses: {
+      /** @description Current lifecycle policy plus version history */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminPolicySnapshot"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /**
+   * Save new artifact lifecycle policy values as a new version
+   * @description Validates the values, makes them effective immediately and appends a new version. These retention windows drive real artifact cleanup.
+   */
+  saveAdminLifecyclePolicy: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminLifecyclePolicyRequest"];
+      };
+    };
+    responses: {
+      /** @description Newly created policy version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminPolicyVersion"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /** Re-apply a historical artifact lifecycle policy version */
+  applyAdminLifecyclePolicyVersion: {
+    parameters: {
+      path: {
+        versionId: components["parameters"]["PolicyVersionId"];
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AdminActionReasonRequest"];
+      };
+    };
+    responses: {
+      /** @description Newly created policy version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminPolicyVersion"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
    * Read-only lifecycle cleanup status for administrators
    * @description Reads lifecycle cleanup projections populated by the operations pipeline. This endpoint never deletes artifacts or changes retention policy.
    */
@@ -4547,19 +5533,21 @@ export interface operations {
       };
     };
   };
-  adminGrantPoints: {
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AdminPointsGrantRequest"];
+  /** Recent points adjustment batches, newest first */
+  listAdminPointsAdjustments: {
+    parameters: {
+      query?: {
+        limit?: number;
       };
     };
     responses: {
-      /** @description Grant accepted */
-      202: {
+      /** @description Recent batches */
+      200: {
         content: {
-          "application/json": Record<string, never>;
+          "application/json": components["schemas"]["PointsAdminAdjustmentBatchList"];
         };
       };
+      401: components["responses"]["AuthenticationError"];
       403: components["responses"]["ForbiddenError"];
     };
   };
@@ -4737,8 +5725,14 @@ export interface operations {
     parameters: {
       query?: {
         limit?: number;
+        /** @description Rows to skip, newest-first ordering. */
+        offset?: number;
         action?: string;
         resourceType?: string;
+        /** @description Inclusive lower bound on occurredAt (ISO-8601). */
+        from?: string;
+        /** @description Inclusive upper bound on occurredAt (ISO-8601). */
+        to?: string;
       };
     };
     responses: {
@@ -4756,6 +5750,293 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+    };
+  };
+  /** Read-only JVM, OS and disk snapshot */
+  getAdminSystemMetrics: {
+    responses: {
+      /** @description System metrics snapshot */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminSystemMetrics"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /**
+   * Time-series and distribution aggregates over a rolling window
+   * @description Time-dimension aggregation and structural distribution only. Current-value snapshots live in /api/v1/admin/overview, per-row detail in audit-logs / points / users, per-run outputs in the backtest/factor endpoints, and machine metrics in /api/v1/admin/system/metrics.
+   */
+  getAdminAnalytics: {
+    parameters: {
+      query?: {
+        /** @description Rolling window length in UTC calendar days; values are clamped to 1..365. */
+        days?: number;
+      };
+    };
+    responses: {
+      /** @description Windowed trend and distribution aggregates */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminAnalytics"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      /** @description Analytics dependencies unavailable */
+      500: {
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  /**
+   * Paginated cross-user strategy list for administrators
+   * @description Read-only, platform-wide strategy list. Unlike /api/v1/strategies it is not owner-scoped. The categoryId filter matches direct assignments by default; set includeDescendants=true to also match descendant categories.
+   */
+  adminListStrategies: {
+    parameters: {
+      query?: {
+        q?: string;
+        status?: "draft" | "active" | "archived";
+        categoryId?: string;
+        includeDescendants?: boolean;
+        page?: number;
+        pageSize?: number;
+      };
+    };
+    responses: {
+      /** @description Strategy page */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminStrategyPage"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /**
+   * Read-only strategy detail, current version only
+   * @description Returns the current effective version's code and parameters only, never the full version history. Soft-deleted or missing strategies both return 404.
+   */
+  adminGetStrategy: {
+    parameters: {
+      path: {
+        strategyId: string;
+      };
+    };
+    responses: {
+      /** @description Strategy detail */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminStrategyDetail"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
+   * Flat strategy category list plus the tag universe
+   * @description Strategy taxonomy maintained by administrators. Distinct from member categories (/api/v1/admin/categories/{categoryId}/policy-publications), which are the entitlement/pricing axis.
+   */
+  adminListStrategyCategories: {
+    responses: {
+      /** @description Categories and tags */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyCategoryList"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /** Create a strategy category */
+  adminCreateStrategyCategory: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StrategyCategoryUpsertRequest"];
+      };
+    };
+    responses: {
+      /** @description Created category */
+      201: {
+        content: {
+          "application/json": components["schemas"]["StrategyCategory"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      409: components["responses"]["ConflictError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /** Strategy category aggregates and distribution */
+  adminStrategyCategoryStatistics: {
+    responses: {
+      /** @description Category statistics */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyCategoryStatistics"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
+  /** Read a single strategy category */
+  adminGetStrategyCategory: {
+    parameters: {
+      path: {
+        categoryId: string;
+      };
+    };
+    responses: {
+      /** @description Category */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyCategory"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /** Replace a strategy category (no partial patch) */
+  adminUpdateStrategyCategory: {
+    parameters: {
+      path: {
+        categoryId: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StrategyCategoryUpsertRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated category */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyCategory"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+      409: components["responses"]["ConflictError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /**
+   * Delete a strategy category
+   * @description Refused with 409 while the category still has children. Associated strategies are never deleted.
+   */
+  adminDeleteStrategyCategory: {
+    parameters: {
+      path: {
+        categoryId: string;
+      };
+    };
+    responses: {
+      /** @description Deleted */
+      204: {
+        content: never;
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+      409: components["responses"]["ConflictError"];
+    };
+  };
+  /** Strategies directly assigned to a category */
+  adminListCategoryStrategies: {
+    parameters: {
+      path: {
+        categoryId: string;
+      };
+    };
+    responses: {
+      /** @description Assigned strategies */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyOption"][];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /** Assign strategies to a category (idempotent) */
+  adminAssignCategoryStrategies: {
+    parameters: {
+      path: {
+        categoryId: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StrategyCategoryAssignRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated assignment list */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyOption"][];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /** Remove a strategy from a category */
+  adminUnassignCategoryStrategy: {
+    parameters: {
+      path: {
+        categoryId: string;
+        strategyId: string;
+      };
+    };
+    responses: {
+      /** @description Unassigned */
+      204: {
+        content: never;
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /** Cross-owner strategy search for the category picker */
+  adminSearchStrategyOptions: {
+    parameters: {
+      query?: {
+        /** @description Case-insensitive name substring; empty returns the most recently updated. */
+        query?: string;
+        limit?: number;
+      };
+    };
+    responses: {
+      /** @description Strategy options */
+      200: {
+        content: {
+          "application/json": components["schemas"]["StrategyOption"][];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
     };
   };
   /** Publish an existing member-category policy version */

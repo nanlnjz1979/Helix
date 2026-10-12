@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Collapse, Empty, Modal, Select, Space, Tabs, Tag, Timeline, Typography, message } from 'antd';
+import { Alert, Button, Card, Collapse, Empty, InputNumber, Modal, Select, Space, Tabs, Tag, Timeline, Tooltip, Typography, message, theme } from 'antd';
 import Table from '../components/SkeletonTable';
 import { ArrowLeftOutlined, PlayCircleOutlined, PauseCircleOutlined, PlusOutlined, ReloadOutlined, StepForwardOutlined, StopOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
@@ -117,7 +117,7 @@ function backtestLabel(run) {
   const name = snapshot.strategyName || run?.strategyName || '未命名策略';
   const range = snapshot.dateRange || {};
   const dates = range.start && range.end ? `${range.start} ~ ${range.end}` : '日期未知';
-  return `${name} · ${run.id} · ${dates}`;
+  return `${name} · ${run.runId} · ${dates}`;
 }
 
 function formatDateRange(range) {
@@ -128,22 +128,158 @@ function formatDateRange(range) {
 /** Dedupe auto-create when React Strict Mode remounts the effect. */
 const autoCreateInflight = new Map();
 
-function createSessionOnce(sourceBacktestRunId) {
-  let pending = autoCreateInflight.get(sourceBacktestRunId);
+function createSessionOnce(sourceBacktestRunId, initialCapital) {
+  const key = `${sourceBacktestRunId}:${initialCapital ?? ''}`;
+  let pending = autoCreateInflight.get(key);
   if (!pending) {
     pending = typedSimulatorClient.createSession({
       sourceBacktestRunId,
-      agreementVersion: SIM_AGREEMENT_VERSION
+      agreementVersion: SIM_AGREEMENT_VERSION,
+      ...(initialCapital ? { initialCapital } : {})
     }).finally(() => {
-      autoCreateInflight.delete(sourceBacktestRunId);
+      autoCreateInflight.delete(key);
     });
-    autoCreateInflight.set(sourceBacktestRunId, pending);
+    autoCreateInflight.set(key, pending);
   }
   return pending;
 }
 
 function StatusTag({ status }) {
   return <Tag color={STATUS_COLOR[status] || 'default'}>{statusLabel(status)}</Tag>;
+}
+
+/** 把小数比率格式化为带符号百分比；缺失时返回 '--'。 */
+function moneyPercent(rate, { signed = false } = {}) {
+  if (rate == null || rate === '') return '--';
+  const number = Number(rate);
+  if (!Number.isFinite(number)) return '--';
+  const sign = signed && number > 0 ? '+' : '';
+  return `${sign}${(number * 100).toFixed(2)}%`;
+}
+
+/** 按分配额正负决定盈亏文字颜色（涨绿跌红，与权益曲线同口径）。 */
+function pnlType(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return 'secondary';
+  return number > 0 ? 'success' : 'danger';
+}
+
+/**
+ * 横向占比条：把若干「占用/剩余」金额按比例拼成一条。
+ * 全部为 0 时退化为一段空槽，避免除零。
+ */
+function AllocationBar({ segments, height = 10, token }) {
+  const total = segments.reduce((sum, segment) => sum + Math.max(0, Number(segment.value) || 0), 0);
+  return (
+    <div
+      role="img"
+      aria-label={segments.map((segment) => `${segment.label} ${money(segment.value)}`).join('，')}
+      style={{
+        display: 'flex',
+        width: '100%',
+        height,
+        borderRadius: height / 2,
+        overflow: 'hidden',
+        background: token.colorFillSecondary
+      }}
+    >
+      {total > 0 ? segments.map((segment) => {
+        const ratio = (Math.max(0, Number(segment.value) || 0) / total) * 100;
+        if (ratio <= 0) return null;
+        return (
+          <Tooltip key={segment.label} title={`${segment.label} ${money(segment.value)}（${ratio.toFixed(1)}%）`}>
+            <span style={{ width: `${ratio}%`, background: segment.color, transition: 'width 200ms ease' }} />
+          </Tooltip>
+        );
+      }) : null}
+    </div>
+  );
+}
+
+/** 占比条图例：色块 + 名称 + 金额 + 百分比。 */
+function AllocationLegend({ segments }) {
+  const total = segments.reduce((sum, segment) => sum + Math.max(0, Number(segment.value) || 0), 0);
+  return (
+    <Space wrap size={16}>
+      {segments.map((segment) => {
+        const ratio = total > 0 ? (Math.max(0, Number(segment.value) || 0) / total) * 100 : 0;
+        return (
+          <Space key={segment.label} size={6}>
+            <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: segment.color }} />
+            <Text type="secondary">{segment.label}</Text>
+            <Text strong>{money(segment.value)}</Text>
+            <Text type="secondary">{ratio.toFixed(1)}%</Text>
+          </Space>
+        );
+      })}
+    </Space>
+  );
+}
+
+/** 账户总览卡片里的一格指标：小标签 + 大数值 + 可选副文本。 */
+function MetricBlock({ label, value, valueType, hint }) {
+  return (
+    <div style={{ minWidth: 140 }}>
+      <Text type="secondary" style={{ fontSize: 12 }}>{label}</Text>
+      <Title level={4} style={{ margin: '2px 0 0' }}>
+        <Text type={valueType || undefined} style={{ fontSize: 'inherit' }}>{value}</Text>
+      </Title>
+      {hint ? <Text type="secondary" style={{ fontSize: 12 }}>{hint}</Text> : null}
+    </div>
+  );
+}
+
+/**
+ * 资金账户总览：把虚拟资金池的占用与剩余讲清楚。
+ *
+ * <p>顶部四个指标回答「一共多少、赚了多少、还能用多少」；下方占比条与图例把
+ * 「已划拨 vs 可用余额」按初始资金的比例可视化，避免只看一串数字。</p>
+ */
+function CapitalOverview({ account, token }) {
+  const initialCapital = Number(account?.initialCapital) || 0;
+  const allocated = Number(account?.allocated) || 0;
+  const available = Number(account?.cashBalance) || 0;
+  const totalPnl = Number(account?.totalPnl);
+  const segments = [
+    { label: '已划拨', value: allocated, color: token.colorPrimary },
+    { label: '可用余额', value: available, color: token.colorSuccess }
+  ];
+  return (
+    <Card
+      title="资金账户"
+      extra={<Text type="secondary">模拟盘虚拟资金池，新建会话从这里划拨启动资金</Text>}
+    >
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space wrap size={48}>
+          <MetricBlock label="总资产" value={money(account?.totalAssets)} hint="可用余额 + 在仓市值" />
+          <MetricBlock
+            label="总收益"
+            value={`${moneyDelta(totalPnl) ?? '--'}`}
+            valueType={pnlType(totalPnl)}
+            hint={`收益率 ${moneyPercent(account?.totalReturnRate, { signed: true })}`}
+          />
+          <MetricBlock
+            label="可用余额"
+            value={money(available)}
+            hint={`占初始 ${initialCapital > 0 ? ((available / initialCapital) * 100).toFixed(1) : '0.0'}%`}
+          />
+          <MetricBlock
+            label="已划拨"
+            value={money(allocated)}
+            hint={`占初始 ${initialCapital > 0 ? ((allocated / initialCapital) * 100).toFixed(1) : '0.0'}%`}
+          />
+        </Space>
+        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          <AllocationBar segments={segments} token={token} />
+          <AllocationLegend segments={segments} />
+        </Space>
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          初始资金 {money(account?.initialCapital)} · 已实现盈亏 {moneyDelta(account?.realizedPnl) ?? '--'} ·
+          浮动盈亏 {moneyDelta(account?.unrealizedPnl) ?? '--'}
+        </Text>
+      </Space>
+    </Card>
+  );
 }
 
 export default function SimulatorSessions() {
@@ -156,6 +292,7 @@ export default function SimulatorSessions() {
 
 function SimulatorSessionList() {
   const navigate = useNavigate();
+  const { token } = theme.useToken();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -165,10 +302,46 @@ function SimulatorSessionList() {
   const [succeededRuns, setSucceededRuns] = useState([]);
   const [runsLoading, setRunsLoading] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState('');
+  // 资金账户：新建会话的启动资金从这里的可用余额划拨
+  const [capitalAccount, setCapitalAccount] = useState(null);
+  const [capitalAmount, setCapitalAmount] = useState(null);
+  // 资金流水（划拨/结算），用于对账
+  const [capitalLedger, setCapitalLedger] = useState([]);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
   const [selectedSessionIds, setSelectedSessionIds] = useState([]);
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
   const sourceBacktestRunId = searchParams.get('sourceBacktestRunId') || '';
+
+  const loadCapital = useCallback(async () => {
+    try {
+      setCapitalAccount(await typedSimulatorClient.getCapitalAccount());
+    } catch {
+      setCapitalAccount(null);
+    }
+  }, []);
+
+  const loadLedger = useCallback(async () => {
+    setLedgerLoading(true);
+    try {
+      const page = await typedSimulatorClient.getCapitalLedger(50);
+      setCapitalLedger(page?.items || []);
+    } catch {
+      setCapitalLedger([]);
+    } finally {
+      setLedgerLoading(false);
+    }
+  }, []);
+
+  // 打开创建弹窗时刷新余额，保证划拨前看到的是最新可用资金
+  useEffect(() => {
+    if (createOpen) loadCapital();
+  }, [createOpen, loadCapital]);
+
+  // 列表与账户总览共用同一份资金数据：进页面即加载，刷新时一起重取
+  useEffect(() => { loadCapital(); }, [loadCapital]);
+
+  useEffect(() => { loadLedger(); }, [loadLedger]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -185,6 +358,32 @@ function SimulatorSessionList() {
 
   useEffect(() => { load(); }, [load]);
 
+  // 列表、账户总览、流水三者口径同源，刷新时一起重取，避免出现「列表已更新但余额还是旧的」
+  const refresh = useCallback(() => {
+    load();
+    loadCapital();
+    loadLedger();
+  }, [load, loadCapital, loadLedger]);
+
+  // 会话在资金账户中的占用明细（划拨/市值/盈亏），按 sessionId 索引供列表列取用
+  const positionBySession = useMemo(() => new Map(
+    (capitalAccount?.sessions || []).map((position) => [position.sessionId, position])
+  ), [capitalAccount]);
+
+  const availableBalance = Number(capitalAccount?.cashBalance) || 0;
+  const initialCapitalNum = Number(capitalAccount?.initialCapital) || 0;
+  // 启动资金：显式填写优先；留空时沿用所选回测快照里的初始资金（与服务端回退口径一致）
+  const selectedRun = useMemo(
+    () => succeededRuns.find((run) => run.runId === selectedRunId) || null,
+    [succeededRuns, selectedRunId]
+  );
+  const backtestInitialCapital = useMemo(() => {
+    const value = Number(selectedRun?.requestSnapshot?.initialCapital);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }, [selectedRun]);
+  const effectiveCapital = capitalAmount != null ? Number(capitalAmount) : backtestInitialCapital;
+  const capitalTooLarge = effectiveCapital != null && effectiveCapital > availableBalance;
+
   const stopAutoCreate = useCallback(() => {
     setCreating(false);
     setSearchParams({});
@@ -195,10 +394,18 @@ function SimulatorSessionList() {
       message.warning('请选择一次成功回测');
       return;
     }
+    if (capitalAmount != null && capitalAmount <= 0) {
+      message.warning('启动资金必须大于 0');
+      return;
+    }
+    if (capitalTooLarge) {
+      message.warning(`启动资金不能超过可用余额 ${money(availableBalance)}`);
+      return;
+    }
     setCreating(true);
     setError('');
     try {
-      const session = await createSessionOnce(runId);
+      const session = await createSessionOnce(runId, capitalAmount);
       message.success('模拟会话已创建');
       setCreateOpen(false);
       setSelectedRunId('');
@@ -210,7 +417,7 @@ function SimulatorSessionList() {
     } finally {
       setCreating(false);
     }
-  }, [navigate, setSearchParams]);
+  }, [navigate, setSearchParams, capitalAmount, capitalTooLarge, availableBalance]);
 
   useEffect(() => {
     if (!sourceBacktestRunId) {
@@ -244,6 +451,7 @@ function SimulatorSessionList() {
   const openCreate = async () => {
     setCreateOpen(true);
     setSelectedRunId('');
+    setCapitalAmount(null);
     setRunsLoading(true);
     try {
       const page = await typedBacktestClient.listRuns({ status: 'succeeded', pageSize: 50 });
@@ -259,6 +467,9 @@ function SimulatorSessionList() {
   const selectedSessions = items.filter((item) => selectedSessionIds.includes(item.id));
   const pauseSessions = selectedSessions.filter((item) => item.status === 'RUNNING');
   const startSessions = selectedSessions.filter((item) => item.status === 'CREATED' || item.status === 'PAUSED');
+  const busySessions = selectedSessions.filter((item) => item.status !== 'STOPPED');
+  // 已删除会话的流水仍会保留用于对账，列表里已不存在，故不能再跳详情
+  const knownSessionIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
 
   const runBulkAction = async (action) => {
     const targets = action === 'pause' ? pauseSessions : startSessions;
@@ -279,13 +490,170 @@ function SimulatorSessionList() {
           : undefined
       }));
       const failed = results.filter((result) => result.status === 'rejected');
-      setBulkResult({ succeeded: results.length - failed.length, failed });
+      setBulkResult({ action: action === 'pause' ? '暂停' : '启动', succeeded: results.length - failed.length, failed });
       setSelectedSessionIds([]);
       await load();
     } finally {
       setBulkLoading(false);
     }
   };
+
+  /** 删除若干会话；未停止的会由后端先结算回收资金，失败按会话逐个回报。 */
+  const runDelete = async (sessionIds) => {
+    if (!sessionIds.length || sessionIds.length > 20 || bulkLoading) return;
+    setBulkLoading(true);
+    setBulkResult(null);
+    try {
+      const outcomes = await Promise.allSettled(
+        sessionIds.map((sessionId) => typedSimulatorClient.deleteSession(sessionId))
+      );
+      const results = outcomes.map((outcome, index) => ({
+        sessionId: sessionIds[index],
+        status: outcome.status,
+        error: outcome.status === 'rejected'
+          ? outcome.reason?.message || String(outcome.reason || '请求失败')
+          : undefined
+      }));
+      const failed = results.filter((result) => result.status === 'rejected');
+      setBulkResult({ action: '删除', succeeded: results.length - failed.length, failed });
+      setSelectedSessionIds((ids) => ids.filter((id) => !sessionIds.includes(id)));
+      await refresh();
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  const confirmDelete = (session) => {
+    Modal.confirm({
+      title: `删除会话「${session.sourceStrategyName || '未命名策略'}」？`,
+      content: session.status === 'STOPPED'
+        ? '会话已停止，删除会移除它的推进记录、成交、持仓与净值曲线，不可恢复。资金流水保留用于对账。'
+        : '该会话仍在占用资金：删除会先按当前市值停止并结算，把资金回收进资金池，再移除会话及其历史记录。不可恢复。',
+      okText: '确认删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => runDelete([session.id])
+    });
+  };
+
+  const confirmBulkDelete = () => {
+    if (!selectedSessionIds.length) return;
+    Modal.confirm({
+      title: `删除所选 ${selectedSessionIds.length} 个会话？`,
+      content: busySessions.length
+        ? `其中 ${busySessions.length} 个仍在占用资金，删除会先按当前市值停止并结算，把资金回收进资金池。历史记录一并移除，不可恢复。`
+        : '所选会话均已停止，删除会移除它们的历史记录，不可恢复。资金流水保留用于对账。',
+      okText: '确认删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => runDelete([...selectedSessionIds])
+    });
+  };
+
+  const createPanel = createOpen ? (
+    <Card
+      title="创建模拟会话"
+      extra={<Button size="small" onClick={() => setCreateOpen(false)}>收起</Button>}
+    >
+      <Paragraph type="secondary" style={{ marginBottom: 12 }}>
+        仅可绑定 succeeded 回测。创建后空仓起步，默认从回测结束日的下一交易日开始；
+        若该日行情尚未就绪，会话仍可创建，待数据更新后再「推进一天 / 推进到最新」。
+      </Paragraph>
+      <Alert
+        type="warning"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message="模拟不等于真实交易"
+        description="纸面撮合，不接券商，结果仅供研究。"
+      />
+      <Select
+        showSearch
+        optionFilterProp="label"
+        style={{ width: '100%' }}
+        placeholder={runsLoading ? '加载成功回测…' : '选择成功回测'}
+        loading={runsLoading}
+        value={selectedRunId || undefined}
+        onChange={setSelectedRunId}
+        options={succeededRuns.map((run) => ({ value: run.runId, label: backtestLabel(run) }))}
+        notFoundContent={runsLoading ? '加载中…' : '暂无成功回测，请先完成一次回测'}
+      />
+      <div style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
+          <Text>启动资金</Text>
+          {capitalAccount ? (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              可用 {money(availableBalance)} / 已划拨 {money(capitalAccount.allocated)} / 总额 {money(capitalAccount.initialCapital)}
+            </Text>
+          ) : null}
+        </div>
+        <InputNumber
+          style={{ width: '100%' }}
+          min={1}
+          step={100000}
+          status={capitalTooLarge ? 'error' : undefined}
+          placeholder={
+            backtestInitialCapital != null
+              ? `留空则沿用回测初始资金 ${money(backtestInitialCapital)}`
+              : '留空则沿用回测的初始资金'
+          }
+          value={capitalAmount}
+          onChange={setCapitalAmount}
+          formatter={(v) => (v == null || v === '' ? '' : `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ','))}
+          parser={(v) => (v ? Number(String(v).replace(/,/g, '')) : null)}
+        />
+        <Space wrap size={8} style={{ marginTop: 8 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>按可用余额填充</Text>
+          {[0.25, 0.5, 1].map((ratio) => (
+            <Button
+              key={ratio}
+              size="small"
+              disabled={availableBalance <= 0}
+              onClick={() => setCapitalAmount(Math.floor(availableBalance * ratio))}
+            >
+              {ratio * 100}%
+            </Button>
+          ))}
+          <Button size="small" onClick={() => setCapitalAmount(null)}>沿用回测资金</Button>
+        </Space>
+        <div style={{ marginTop: 12 }}>
+          {effectiveCapital != null ? (
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <AllocationBar
+                height={8}
+                token={token}
+                segments={[
+                  { label: '本次划拨', value: effectiveCapital, color: token.colorPrimary },
+                  { label: '划拨后可用', value: Math.max(0, availableBalance - effectiveCapital), color: token.colorSuccess }
+                ]}
+              />
+              <Text type={capitalTooLarge ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
+                本次划拨 {money(effectiveCapital)}
+                {initialCapitalNum > 0 ? `（占总额 ${((effectiveCapital / initialCapitalNum) * 100).toFixed(1)}%）` : ''}
+                {capitalTooLarge
+                  ? `，超出可用余额 ${money(availableBalance)}，请调小`
+                  : `，划拨后剩余可用 ${money(availableBalance - effectiveCapital)}`}
+              </Text>
+            </Space>
+          ) : (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              未填写金额，将沿用所选回测的初始资金
+            </Text>
+          )}
+        </div>
+      </div>
+      <Space style={{ marginTop: 16 }}>
+        <Button
+          type="primary"
+          loading={creating}
+          disabled={!selectedRunId || capitalTooLarge}
+          onClick={() => createFromBacktest(selectedRunId)}
+        >
+          创建并进入
+        </Button>
+        <Button onClick={() => setCreateOpen(false)}>取消</Button>
+      </Space>
+    </Card>
+  ) : null;
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -298,9 +666,10 @@ function SimulatorSessionList() {
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate} disabled={creating}>
             创建模拟会话
           </Button>
-          <Button onClick={load} icon={<ReloadOutlined />} loading={loading || creating}>刷新</Button>
+          <Button onClick={refresh} icon={<ReloadOutlined />} loading={loading || creating}>刷新</Button>
         </Space>
       </Space>
+      {createPanel}
       {creating && (
         <Alert
           type="info"
@@ -309,7 +678,8 @@ function SimulatorSessionList() {
           action={<Button size="small" onClick={stopAutoCreate}>取消</Button>}
         />
       )}
-      {error && <Alert type="error" showIcon message={error} action={<Button onClick={load}>重试</Button>} />}
+      {error && <Alert type="error" showIcon message={error} action={<Button onClick={refresh}>重试</Button>} />}
+      {capitalAccount ? <CapitalOverview account={capitalAccount} token={token} /> : null}
       {selectedSessionIds.length > 0 ? (
         <Space wrap aria-live="polite">
           <Text>已选择 {selectedSessionIds.length} 个会话</Text>
@@ -323,13 +693,16 @@ function SimulatorSessionList() {
               启动 {startSessions.length} 个
             </Button>
           ) : null}
+          <Button danger loading={bulkLoading} disabled={selectedSessionIds.length > 20} onClick={confirmBulkDelete}>
+            删除 {selectedSessionIds.length} 个
+          </Button>
         </Space>
       ) : null}
       {bulkResult ? (
         <Alert
           type={bulkResult.failed.length ? 'warning' : 'success'}
           showIcon
-          message={`${bulkResult.succeeded} 个成功，${bulkResult.failed.length} 个失败`}
+          message={`${bulkResult.action} ${bulkResult.succeeded} 个成功，${bulkResult.failed.length} 个失败`}
           description={bulkResult.failed.length ? (
             <ul style={{ margin: 0, paddingInlineStart: 20 }}>
               {bulkResult.failed.map((result) => (
@@ -355,9 +728,9 @@ function SimulatorSessionList() {
                 setSelectedSessionIds(keys);
                 setBulkResult(null);
               },
+              // 所有状态都可勾选：暂停/启动只对状态匹配的生效，删除则对所有生效
               getCheckboxProps: (row) => ({
-                disabled: !['CREATED', 'PAUSED', 'RUNNING'].includes(row.status)
-                  || (selectedSessionIds.length >= 20 && !selectedSessionIds.includes(row.id))
+                disabled: selectedSessionIds.length >= 20 && !selectedSessionIds.includes(row.id)
               })
             }}
             onRow={(row) => ({
@@ -391,58 +764,156 @@ function SimulatorSessionList() {
               {
                 title: '已推进至',
                 dataIndex: 'asofDate',
-                width: 140,
+                width: 130,
                 render: (value) => value || '尚未推进'
               },
               {
-                title: '现金',
-                dataIndex: 'cash',
+                title: '划拨资金',
+                key: 'allocated',
                 width: 140,
-                render: money
+                align: 'right',
+                render: (_, row) => money(positionBySession.get(row.id)?.allocated ?? row.initialCapital)
+              },
+              {
+                title: '在仓市值',
+                key: 'currentValue',
+                width: 150,
+                align: 'right',
+                render: (_, row) => {
+                  const position = positionBySession.get(row.id);
+                  if (!position || position.currentValue == null) return money(row.cash);
+                  if (position.valuationComplete) return money(position.currentValue);
+                  return (
+                    <Tooltip title="缺行情价，暂按启动资金近似，推进后自动校正">
+                      <Text type="warning">{money(position.currentValue)} ≈</Text>
+                    </Tooltip>
+                  );
+                }
+              },
+              {
+                title: '盈亏',
+                key: 'pnl',
+                width: 160,
+                align: 'right',
+                render: (_, row) => {
+                  const position = positionBySession.get(row.id);
+                  if (!position || position.pnl == null) return '--';
+                  const allocated = Number(position.allocated) || 0;
+                  const ratio = allocated > 0 ? Number(position.pnl) / allocated : null;
+                  return (
+                    <div>
+                      <Text type={pnlType(position.pnl)}>{moneyDelta(position.pnl) ?? '--'}</Text>
+                      {ratio != null ? (
+                        <div><Text type={pnlType(position.pnl)} style={{ fontSize: 12 }}>
+                          {moneyPercent(ratio, { signed: true })}
+                        </Text></div>
+                      ) : null}
+                    </div>
+                  );
+                }
               },
               {
                 title: '更新时间',
                 dataIndex: 'updatedAt',
-                width: 180,
+                width: 170,
                 render: (value) => value ? String(value).replace('T', ' ').slice(0, 19) : '—'
+              },
+              {
+                title: '操作',
+                key: 'actions',
+                width: 80,
+                render: (_, row) => (
+                  <Button
+                    type="link"
+                    size="small"
+                    danger
+                    style={{ paddingInline: 0 }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      confirmDelete(row);
+                    }}
+                  >
+                    删除
+                  </Button>
+                )
               }
             ]}
           />
         )}
       </Card>
-      <Modal
-        title="创建模拟会话"
-        open={createOpen}
-        onCancel={() => setCreateOpen(false)}
-        onOk={() => createFromBacktest(selectedRunId)}
-        okText="创建并进入"
-        confirmLoading={creating}
-        okButtonProps={{ disabled: !selectedRunId }}
-        destroyOnHidden
+      <Card
+        title="资金流水"
+        extra={<Text type="secondary">划拨 / 结算归还，用于对账</Text>}
+        loading={ledgerLoading && capitalLedger.length === 0}
       >
-        <Paragraph type="secondary" style={{ marginBottom: 12 }}>
-          仅可绑定 succeeded 回测。创建后空仓起步，默认从回测结束日的下一交易日开始；
-          若该日行情尚未就绪，会话仍可创建，待数据更新后再「推进一天 / 推进到最新」。
-        </Paragraph>
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 12 }}
-          message="模拟不等于真实交易"
-          description="纸面撮合，不接券商，结果仅供研究。"
-        />
-        <Select
-          showSearch
-          optionFilterProp="label"
-          style={{ width: '100%' }}
-          placeholder={runsLoading ? '加载成功回测…' : '选择成功回测'}
-          loading={runsLoading}
-          value={selectedRunId || undefined}
-          onChange={setSelectedRunId}
-          options={succeededRuns.map((run) => ({ value: run.id, label: backtestLabel(run) }))}
-          notFoundContent={runsLoading ? '加载中…' : '暂无成功回测，请先完成一次回测'}
-        />
-      </Modal>
+        {capitalLedger.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无资金流水" />
+        ) : (
+          <Table
+            rowKey="id"
+            dataSource={capitalLedger}
+            pagination={false}
+            size="small"
+            columns={[
+              {
+                title: '时间',
+                dataIndex: 'createdAt',
+                width: 180,
+                render: (value) => value ? String(value).replace('T', ' ').slice(0, 19) : '—'
+              },
+              {
+                title: '类型',
+                dataIndex: 'entryType',
+                width: 110,
+                render: (value) => (
+                  <Tag color={value === 'ALLOCATE' ? 'blue' : 'green'}>
+                    {value === 'ALLOCATE' ? '划拨' : value === 'SETTLE' ? '结算归还' : value}
+                  </Tag>
+                )
+              },
+              {
+                title: '会话',
+                dataIndex: 'sessionId',
+                render: (value) => {
+                  if (!value) return '—';
+                  // 已删除会话的流水仍保留用于对账，此时没有详情可跳
+                  if (!knownSessionIds.has(value)) {
+                    return (
+                      <Tooltip title="该会话不在当前列表中，可能已删除">
+                        <Text type="secondary"><code>{value}</code></Text>
+                      </Tooltip>
+                    );
+                  }
+                  return <Link to={`/sim/${encodeURIComponent(value)}`}><code>{value}</code></Link>;
+                }
+              },
+              {
+                title: '金额',
+                dataIndex: 'amount',
+                width: 150,
+                align: 'right',
+                render: (value, row) => {
+                  const signed = moneyDelta(row.entryType === 'ALLOCATE' ? -Number(value) : Number(value));
+                  return <Text type={row.entryType === 'ALLOCATE' ? 'secondary' : 'success'}>{signed ?? '--'}</Text>;
+                }
+              },
+              {
+                title: '余额',
+                dataIndex: 'cashBalanceAfter',
+                width: 150,
+                align: 'right',
+                render: money
+              },
+              {
+                title: '备注',
+                dataIndex: 'note',
+                width: 150,
+                render: (value) => value || '—'
+              }
+            ]}
+          />
+        )}
+      </Card>
     </Space>
   );
 }

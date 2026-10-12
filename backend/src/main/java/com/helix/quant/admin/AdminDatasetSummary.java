@@ -10,6 +10,7 @@ import java.util.Map;
  * <p>其中 {@code lifecycleStatus} 为生命周期状态（registered/ready/blocked/withdrawn），
  * {@code qualityStatus} 为质量状态（ready/warning/blocked）；{@code manifestJson} 等 JSON 字段为原始元数据。
  * 保留两个历史重载构造以兼容不含 storageMode/JSON 的旧调用点，缺省字段以 null 填充。
+ * {@code versionCount} 为同一数据集 id 的版本总数，仅在列表查询中填充。
  */
 public record AdminDatasetSummary(
         String id,
@@ -37,7 +38,8 @@ public record AdminDatasetSummary(
         LocalDate latestCompleteTradingDate,
         LocalDate commonBacktestEnd,
         Map<String, Object> pointInTime,
-        String storageMode) {
+        String storageMode,
+        Integer versionCount) {
     public AdminDatasetSummary(String id, String version, String manifestHash, String adjustmentMode,
                                LocalDate coverageStart, LocalDate coverageEnd, String qualityStatus,
                                String lifecycleStatus, String sourceProvider, String licenseType, String market,
@@ -49,7 +51,7 @@ public record AdminDatasetSummary(
         this(id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, lifecycleStatus,
                 sourceProvider, licenseType, market, frequency, timeZone, serviceStatus, generatedAt,
                 qualityReportRef, pointInTimeSupport, registeredAt, updatedAt, schemaVersion, manifestJson,
-                componentCoverage, latestCompleteTradingDate, commonBacktestEnd, pointInTime, null);
+                componentCoverage, latestCompleteTradingDate, commonBacktestEnd, pointInTime, null, null);
     }
 
     public AdminDatasetSummary(String id, String version, String manifestHash, String adjustmentMode,
@@ -60,6 +62,6 @@ public record AdminDatasetSummary(
                                OffsetDateTime updatedAt) {
         this(id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, lifecycleStatus,
                 sourceProvider, licenseType, market, frequency, timeZone, serviceStatus, generatedAt,
-                qualityReportRef, pointInTimeSupport, registeredAt, updatedAt, null, null, null, null, null, null, null);
+                qualityReportRef, pointInTimeSupport, registeredAt, updatedAt, null, null, null, null, null, null, null, null);
     }
 }

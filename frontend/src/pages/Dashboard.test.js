@@ -7,16 +7,24 @@ import Dashboard from './Dashboard';
 import {
   typedBacktestClient,
   typedDatasetClient,
+  typedEntitlementClient,
   typedFactorResearchClient,
   typedSimulatorClient,
   typedStrategyClient
 } from '../services/typedHelixApi';
 
+jest.mock('echarts-for-react', () => () => <div data-testid="capital-equity-chart" />);
+
 jest.mock('../services/typedHelixApi', () => ({
   typedBacktestClient: { listRuns: jest.fn() },
   typedDatasetClient: { listReady: jest.fn() },
+  typedEntitlementClient: { getPointsAccount: jest.fn() },
   typedFactorResearchClient: { listRuns: jest.fn() },
-  typedSimulatorClient: { listSessions: jest.fn() },
+  typedSimulatorClient: {
+    listSessions: jest.fn(),
+    getCapitalAccount: jest.fn(),
+    getCapitalEquityCurve: jest.fn()
+  },
   typedStrategyClient: { list: jest.fn() }
 }));
 
@@ -37,7 +45,30 @@ beforeEach(() => {
   typedSimulatorClient.listSessions.mockResolvedValue({ items: [{
     id: 'sim_9', status: 'RUNNING', sourceBacktestRunId: 'bt_42', sourceStrategyName: '动量轮动策略'
   }] });
+  typedSimulatorClient.getCapitalAccount.mockResolvedValue({
+    initialCapital: 10000000,
+    cashBalance: 10000000,
+    allocated: 800000,
+    activeValue: 899519.28,
+    realizedPnl: 0,
+    unrealizedPnl: 99519.28,
+    totalAssets: 10899519.28,
+    totalPnl: 899519.28,
+    totalReturnRate: 0.09,
+    sessions: []
+  });
+  typedSimulatorClient.getCapitalEquityCurve.mockResolvedValue({
+    days: 90,
+    initialCapital: 10000000,
+    points: [
+      { date: '2026-09-01', totalAssets: 10000000, cashBalance: 10000000, activeValue: 0 },
+      { date: '2026-10-09', totalAssets: 10899519.28, cashBalance: 10000000, activeValue: 899519.28 }
+    ]
+  });
   typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'strat_1', name: '动量轮动策略', status: 'active' }] });
+  typedEntitlementClient.getPointsAccount.mockResolvedValue({
+    currencyCode: 'POINT', availableBalance: 208, heldBalance: 2, expiredBalance: 0
+  });
 });
 
 test('shows live research tasks and links into the existing workflows', async () => {
@@ -47,6 +78,13 @@ test('shows live research tasks and links into the existing workflows', async ()
   expect((await screen.findAllByText('动量轮动策略')).length).toBeGreaterThan(0);
   expect(screen.getByText('研究任务 factor_7')).toBeInTheDocument();
   expect(screen.getByText('A股日线')).toBeInTheDocument();
+  expect(screen.getByText('模拟资金账户')).toBeInTheDocument();
+  expect(screen.getByText('总资产走势')).toBeInTheDocument();
+  expect(screen.getByText('近 90 日')).toBeInTheDocument();
+  expect(screen.getByTestId('capital-equity-chart')).toBeInTheDocument();
+  expect(screen.getByText('积分账户')).toBeInTheDocument();
+  expect(screen.getByText('可用积分')).toBeInTheDocument();
+  expect(screen.getByText('208')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /新建策略/ })).toHaveAttribute('href', '/strategy/create');
   expect(screen.getByRole('link', { name: /开始回测/ })).toHaveAttribute('href', '/backtest');
   expect(screen.queryByText('账户资产走势')).not.toBeInTheDocument();

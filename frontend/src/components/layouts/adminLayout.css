@@ -9,6 +9,21 @@
 }
 
 .admin-layout .ant-layout-sider { background: var(--admin-surface); border-right: 1px solid var(--admin-border); }
+/* 侧栏纵向排布：logo 固定、菜单占中间可滚动、底部固定「返回工作台」入口 */
+.admin-layout .ant-layout-sider-children { display: flex; flex-direction: column; }
+.admin-layout .ant-layout-sider-children > .ant-menu { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.admin-layout .ant-layout-sider-children > .admin-sider-logo,
+.admin-layout .ant-layout-sider-children > .admin-workspace-return { flex: 0 0 auto; }
+/* 返回工作台：与工作台侧栏底部的「管理后台」入口对称 */
+.admin-layout .admin-workspace-return {
+  display: flex; align-items: center; gap: 10px;
+  height: 40px; margin: 8px 12px 12px; padding: 0 12px;
+  border: 1px solid var(--admin-border); border-radius: 6px;
+  background: transparent; color: var(--admin-muted);
+  font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.admin-layout .admin-workspace-return:hover { color: var(--admin-text); border-color: var(--admin-text); }
+.admin-layout .ant-layout-sider-collapsed .admin-workspace-return { justify-content: center; margin: 8px; padding: 0; }
 .admin-layout .admin-sider-logo {
   height: 64px;
   margin: 0;
@@ -22,6 +37,8 @@
   white-space: nowrap;
 }
 .admin-layout .ant-menu { background: transparent; color: var(--admin-muted); }
+/* 二级分类标题：比可点击的子项更轻，读作分区标签而非入口 */
+.admin-layout .ant-menu-submenu-title { color: #8a969b; font-size: 12px; font-weight: 600; }
 .admin-layout .ant-menu-item-selected { color: #1677ff; background: #eaf4ff; }
 .admin-layout .admin-header { background: var(--admin-surface); border-bottom: 1px solid var(--admin-border); }
 .admin-layout .admin-content { margin: 20px 18px; padding: 24px; background: var(--admin-surface); color: var(--admin-text); border: 1px solid var(--admin-border); border-radius: 6px; }
@@ -36,6 +53,7 @@
 .admin-layout.admin-theme-dark .ant-layout-sider { background: #0e171a; }
 .admin-layout.admin-theme-dark .admin-sider-logo { color: var(--admin-text); }
 .admin-layout.admin-theme-dark .ant-menu { background: transparent; color: var(--admin-muted); }
+.admin-layout.admin-theme-dark .ant-menu-submenu-title { color: #687c80; }
 .admin-layout.admin-theme-dark .ant-menu-item-selected { color: #7de3c1; background: rgba(125, 227, 193, .12); }
 .admin-layout.admin-theme-dark .admin-header,.admin-layout.admin-theme-dark .admin-content { background: var(--admin-surface); border-color: var(--admin-border); }
 .admin-layout.admin-theme-dark .admin-content .ant-card,

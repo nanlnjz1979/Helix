@@ -43,11 +43,15 @@ public class AdminAlertService {
                     "近 24 小时有 " + overview.quality().warningResultsLast24h() + " 个结果包含质量告警。", "quality",
                     "打开对应回测的质量详情，确认数据覆盖和偏差告警。"));
         }
-        long unknownServices = overview.services().stream().filter(service -> "UNKNOWN".equals(service.status())).count();
+        // 只对「已接入心跳但这次拿不到状态」的服务告警；从未接入的（qwe-worker）一直是 UNKNOWN，
+        // 据此告警会变成一条永远消不掉的提示，反而让真告警被忽略。
+        long unknownServices = overview.services().stream()
+                .filter(service -> service.instrumented() && "UNKNOWN".equals(service.status()))
+                .count();
         if (unknownServices > 0) {
-            alerts.add(new AdminAlert.Item("DEPENDENCY_HEARTBEAT_UNKNOWN", "info", "依赖服务心跳未接入",
-                    unknownServices + " 个依赖服务当前无法提供心跳状态。", "services",
-                    "接入 Gateway/Worker 心跳后再启用可用性告警，不要将 UNKNOWN 当作 UP。"));
+            alerts.add(new AdminAlert.Item("DEPENDENCY_HEARTBEAT_UNKNOWN", "info", "依赖服务心跳异常",
+                    unknownServices + " 个已接入心跳的依赖服务当前无法提供状态。", "services",
+                    "检查 Gateway/Worker 的可用性与探测链路，不要将 UNKNOWN 当作 UP。"));
         }
         int critical = (int) alerts.stream().filter(item -> "critical".equals(item.severity())).count();
         int warning = (int) alerts.stream().filter(item -> "warning".equals(item.severity())).count();

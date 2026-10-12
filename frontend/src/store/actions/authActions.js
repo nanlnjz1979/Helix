@@ -75,47 +75,6 @@ export const loadUser = () => {
   };
 };
 
-// 修改密码请求
-export const changePasswordRequest = () => ({
-  type: 'CHANGE_PASSWORD_REQUEST'
-});
-
-// 修改密码成功
-export const changePasswordSuccess = () => ({
-  type: 'CHANGE_PASSWORD_SUCCESS'
-});
-
-// 修改密码失败
-export const changePasswordFailure = (error) => ({
-  type: 'CHANGE_PASSWORD_FAILURE',
-  payload: error
-});
-
-// 修改密码
-export const changePassword = (currentPassword, newPassword) => {
-  return async (dispatch) => {
-    dispatch(changePasswordRequest());
-    
-    try {
-      // 调用API修改密码
-      await authAPI.changePassword(currentPassword, newPassword);
-      
-      // 分发修改密码成功action
-      dispatch(changePasswordSuccess());
-      
-      // 显示成功消息
-      message.success('密码修改成功');
-    } catch (error) {
-      console.error('修改密码失败:', error);
-      // 分发修改密码失败action
-      dispatch(changePasswordFailure(error.message || '修改密码失败，请稍后再试'));
-      
-      // 抛出错误，让调用者可以处理
-      throw error;
-    }
-  };
-};
-
 // 登出
 export const logout = () => {
   return (dispatch) => {

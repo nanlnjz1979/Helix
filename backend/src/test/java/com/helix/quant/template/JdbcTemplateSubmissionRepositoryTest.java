@@ -57,7 +57,7 @@ class JdbcTemplateSubmissionRepositoryTest {
     }
 
     private static TemplateSubmissionRequest request() {
-        return new TemplateSubmissionRequest("模板", null, "type_momentum", List.of("trend"), "low", "python",
+        return new TemplateSubmissionRequest("模板", null, List.of("trend"), "low", "python",
                 "qwesdk", "2.1", "print(1)", Map.of(), new BigDecimal("5"));
     }
 

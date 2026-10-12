@@ -104,7 +104,7 @@ class AdminPointsPricingIntegrationTest {
         @Override
         public AdminPointsPricingSummary find(String categoryId) {
             return new AdminPointsPricingSummary(CATEGORY_ID, "STRATEGY_USER", "普通用户", current,
-                    new ArrayList<>(drafts.values()));
+                    new ArrayList<>(drafts.values()), List.of(current));
         }
 
         @Override

@@ -1,12 +1,12 @@
 import { typedStrategyClient } from './typedHelixApi';
 
-export async function compileStrategy(strategyId, code, { entryPoint = 'qwesdk_callback_v1', signal } = {}) {
+export async function compileDraft(code, { entryPoint = 'qwesdk_callback_v1', signal } = {}) {
   const timeout = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined;
   const signals = [signal, timeout].filter(Boolean);
   const combined = signals.length > 1 && typeof AbortSignal.any === 'function'
     ? AbortSignal.any(signals)
     : signals[0];
-  return typedStrategyClient.compile(strategyId, {
+  return typedStrategyClient.compileDraft({
     code: code || '',
     entryPoint
   }, combined);

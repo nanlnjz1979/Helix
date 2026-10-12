@@ -1,293 +1,229 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { Button, Modal, Form, Select, message, Typography, Tag, Card, Input } from 'antd';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Card, Descriptions, Drawer, Empty, Input, Select, Space, Tag, TreeSelect, Typography } from 'antd';
 import Table from '../components/SkeletonTable';
-import { EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
-import api from '../services/api';
-import { categoryAPI } from '../services/categoryAPI';
+import { EyeOutlined, ReloadOutlined } from '@ant-design/icons';
+import { typedAdminClient } from '../services/typedHelixApi';
+import { buildCategoryTree } from '../utils/categoryTree';
+import './AdminStrategies.css';
 
-const { Title } = Typography;
-const { TextArea } = Input;
-const { Option } = Select;
+const { Title, Text } = Typography;
 
-const AdminStrategies = () => {
-  const [strategies, setStrategies] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [isReviewModalVisible, setIsReviewModalVisible] = useState(false);
-  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
-  const [currentStrategy, setCurrentStrategy] = useState(null);
-  const [form] = Form.useForm();
-  const [deleteStrategyId, setDeleteStrategyId] = useState(null);
-  const [filterStatus, setFilterStatus] = useState('all');
+// 策略状态中文化（strategies.status 只有 draft/active/archived）。
+const STATUS_META = {
+  draft: { label: '草稿', color: 'default' },
+  active: { label: '启用', color: 'green' },
+  archived: { label: '已归档', color: 'orange' }
+};
+
+const statusTag = (status) => {
+  const meta = STATUS_META[status] || { label: status || '--', color: 'default' };
+  return <Tag color={meta.color}>{meta.label}</Tag>;
+};
+
+const formatDate = (value) => (value ? new Date(value).toLocaleString() : '--');
+
+// 收益率/回撤：null 显示 --，否则百分比两位小数，涨跌着色。
+const formatPercent = (value) => (value === null || value === undefined ? '--' : `${(value * 100).toFixed(2)}%`);
+const percentTone = (value) => {
+  if (value === null || value === undefined) return undefined;
+  return value >= 0 ? 'var(--st-up)' : 'var(--st-down)';
+};
+
+export default function AdminStrategies() {
   const [categories, setCategories] = useState([]);
-  const [loadingCategories, setLoadingCategories] = useState(false);
-  const navigate = useNavigate();
+  const [items, setItems] = useState([]);
+  const [state, setState] = useState({ loading: true, error: null });
+  const [pageInfo, setPageInfo] = useState({ total: 0, page: 1, pageSize: 50 });
+  const [query, setQuery] = useState({ q: '', status: undefined, categoryId: undefined, page: 1, pageSize: 50 });
+  const [qInput, setQInput] = useState('');
+  const [detail, setDetail] = useState({ open: false, loading: false, data: null, error: null });
+  // 请求序号：快速输入/切换筛选时忽略过期响应，避免旧结果覆盖新结果。
+  const requestSeq = useRef(0);
 
-  // 获取策略列表
-  const fetchStrategies = useCallback(async () => {
-    try {
-      setLoading(true);
-      const response = await api.get('/admin/strategies');
-      
-      let filteredStrategies = response.data.strategies || [];
-      if (filterStatus !== 'all') {
-        filteredStrategies = filteredStrategies.filter(
-          strategy => strategy.approved === (filterStatus === 'approved')
-        );
-      }
-      
-      setStrategies(filteredStrategies);
-    } catch (error) {
-      console.error('获取策略列表失败:', error);
-      message.error('获取策略列表失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [filterStatus]);
+  const load = useCallback((nextQuery) => {
+    const seq = ++requestSeq.current;
+    setState({ loading: true, error: null });
+    return typedAdminClient.listAdminStrategies({
+      q: nextQuery.q?.trim() || undefined,
+      status: nextQuery.status,
+      categoryId: nextQuery.categoryId,
+      includeDescendants: true,
+      page: nextQuery.page,
+      pageSize: nextQuery.pageSize
+    }).then((response) => {
+      if (seq !== requestSeq.current) return;
+      setItems(Array.isArray(response?.items) ? response.items : []);
+      setPageInfo({
+        total: response?.total ?? 0,
+        page: response?.page ?? nextQuery.page,
+        pageSize: response?.pageSize ?? nextQuery.pageSize
+      });
+      setState({ loading: false, error: null });
+    }).catch((error) => {
+      if (seq !== requestSeq.current) return;
+      setItems([]);
+      setState({ loading: false, error });
+    });
+  }, []);
 
-  // 获取策略分类数据
-  const fetchCategories = async () => {
-    setLoadingCategories(true);
-    try {
-      const data = await categoryAPI.getAllCategories();
-      // 确保返回的是数组
-      const categoriesList = Array.isArray(data.categories) ? data.categories : [];
-      setCategories(categoriesList);
-    } catch (error) {
-      console.error('获取策略分类失败:', error);
-      message.error('获取策略分类失败');
-      // 不使用默认分类作为后备，保持categories为空数组
-      setCategories([]);
-    } finally {
-      setLoadingCategories(false);
-    }
-  };
+  useEffect(() => { load(query); }, [load, query]);
 
   useEffect(() => {
-    fetchStrategies();
-    fetchCategories();
-  }, [filterStatus, fetchStrategies]);
+    typedAdminClient.listStrategyCategories()
+      .then((response) => setCategories(Array.isArray(response?.items) ? response.items : []))
+      .catch(() => setCategories([]));
+  }, []);
 
-  // 显示审核模态框
-  const showReviewModal = (strategy) => {
-    setCurrentStrategy(strategy);
-    form.setFieldsValue({
-      approved: strategy.approved,
-      comment: strategy.reviewComment || ''
-    });
-    setIsReviewModalVisible(true);
+  // 筛选/搜索变更后回到第 1 页。
+  const updateFilter = (patch) => setQuery((current) => ({ ...current, ...patch, page: 1 }));
+
+  const openDetail = (strategyId) => {
+    setDetail({ open: true, loading: true, data: null, error: null });
+    typedAdminClient.getAdminStrategy(strategyId)
+      .then((data) => setDetail({ open: true, loading: false, data, error: null }))
+      .catch((error) => setDetail({ open: true, loading: false, data: null, error }));
   };
 
-  // 处理审核提交
-  const handleReviewSubmit = async () => {
-    try {
-      const values = await form.validateFields();
-      
-      await api.put(`/admin/strategies/${currentStrategy._id}/review`, {
-        approved: values.approved,
-        comment: values.comment
-      });
-      
-      message.success('策略审核成功');
-      setIsReviewModalVisible(false);
-      fetchStrategies();
-    } catch (error) {
-      console.error('审核失败:', error);
-      message.error('审核失败');
-    }
-  };
-
-  // 显示删除确认模态框
-  const showDeleteConfirm = (strategyId) => {
-    setDeleteStrategyId(strategyId);
-    setIsDeleteModalVisible(true);
-  };
-
-  // 处理删除策略
-  const handleDelete = async () => {
-    try {
-      await api.delete(`/admin/strategies/${deleteStrategyId}`);
-      message.success('策略删除成功');
-      setIsDeleteModalVisible(false);
-      fetchStrategies();
-    } catch (error) {
-      console.error('删除策略失败:', error);
-      message.error('删除策略失败');
-    }
-  };
-
-  // 查看策略详情
-  const viewStrategyDetails = (strategyId) => {
-    navigate(`/strategy/${strategyId}`);
-  };
-
-  // 表格列配置
   const columns = [
+    { title: '策略名称', dataIndex: 'name', key: 'name' },
+    { title: '创建用户', dataIndex: 'ownerName', key: 'ownerName', render: (value) => value || '--' },
     {
-      title: '策略名称',
-      dataIndex: 'name',
-      key: 'name'
+      title: '策略分类', dataIndex: 'categories', key: 'categories',
+      render: (values) => (Array.isArray(values) && values.length
+        ? <Space size={[4, 4]} wrap>{values.map((category) => <Tag key={category.id}>{category.name}</Tag>)}</Space>
+        : <Text type="secondary">未分类</Text>)
+    },
+    { title: '状态', dataIndex: 'status', key: 'status', render: statusTag },
+    { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', render: formatDate },
+    {
+      title: '最近收益', dataIndex: 'lastTotalReturn', key: 'lastTotalReturn',
+      render: (value) => <span style={{ color: percentTone(value) }}>{formatPercent(value)}</span>
     },
     {
-      title: '创建用户',
-      dataIndex: 'user',
-      key: 'user',
-      render: user => user?.username || '未知用户'
+      title: '最近回撤', dataIndex: 'lastMaxDrawdown', key: 'lastMaxDrawdown',
+      render: (value) => <span style={{ color: percentTone(value) }}>{formatPercent(value)}</span>
     },
+    { title: '最后回测', dataIndex: 'lastBacktestAt', key: 'lastBacktestAt', render: formatDate },
     {
-      title: '策略类型',
-      dataIndex: 'type',
-      key: 'type',
-      filters: categories.map(category => ({
-        text: category.name,
-        value: category.name
-      })),
-      onFilter: (value, record) => record.type === value
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'status',
-      render: status => (
-        <Tag color={status === '已启用' ? 'green' : 'default'}>
-          {status}
-        </Tag>
-      )
-    },
-    {
-      title: '审核状态',
-      dataIndex: 'approved',
-      key: 'approved',
-      render: approved => (
-        <Tag color={approved ? 'green' : 'red'}>
-          {approved ? '已通过' : '待审核'}
-        </Tag>
-      )
-    },
-    {      title: '创建时间',      dataIndex: 'createdAt',      key: 'createdAt',      render: date => {        if (!date) return '-';        const dateObj = new Date(date);        return isNaN(dateObj.getTime()) ? '-' : dateObj.toLocaleString();      }    },
-    {
-      title: '操作',
-      key: 'action',
+      title: '操作', key: 'action',
       render: (_, record) => (
-        <>
-          <Button
-            type="link"
-            icon={<EyeOutlined />}
-            onClick={() => viewStrategyDetails(record._id)}
-          >
-            查看
-          </Button>
-          <Button
-            type="link"
-            icon={<EditOutlined />}
-            onClick={() => showReviewModal(record)}
-          >
-            审核
-          </Button>
-          <Button
-            type="link"
-            danger
-            icon={<DeleteOutlined />}
-            onClick={() => showDeleteConfirm(record._id)}
-          >
-            删除
-          </Button>
-        </>
+        <Button type="link" icon={<EyeOutlined />} onClick={() => openDetail(record.id)}>查看</Button>
       )
     }
   ];
 
+  const categoryTreeData = useMemo(() => buildCategoryTree(categories), [categories]);
+  const emptyHint = '暂无策略（管理员可查看全平台策略；如为空请确认策略是否已创建）';
+
   return (
-    <div>
-      <Title level={4}>策略管理</Title>
-      
-      <div style={{ marginBottom: 16 }}>
-        <Card>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <span style={{ marginRight: 16 }}>筛选：</span>
-            <Select
-              value={filterStatus}
-              onChange={setFilterStatus}
-              style={{ width: 150 }}
-            >
-              <Option value="all">全部策略</Option>
-              <Option value="approved">已审核</Option>
-              <Option value="pending">待审核</Option>
-            </Select>
-            <div style={{ marginLeft: 'auto' }}>
-              <TextArea rows={1} placeholder="搜索策略..." />
-            </div>
-          </div>
-        </Card>
+    <div className="admin-strategies-page">
+      <div className="st-head">
+        <div>
+          <Title level={4} style={{ margin: 0 }}>策略管理</Title>
+          <Text type="secondary">只读查看全平台策略（分类筛选含子分类）</Text>
+        </div>
+        <Button icon={<ReloadOutlined />} onClick={() => load(query)} loading={state.loading}>刷新</Button>
       </div>
 
-      <Table
-        columns={columns}
-        dataSource={strategies}
-        rowKey="_id"
-        loading={loading || loadingCategories}
-        pagination={{
-          pageSize: 10,
-          showSizeChanger: true,
-          showTotal: (total) => `共 ${total} 个策略`
-        }}
-      />
+      <Card style={{ marginBottom: 16 }}>
+        <Space wrap>
+          <TreeSelect
+            allowClear
+            treeDefaultExpandAll
+            showSearch
+            treeNodeFilterProp="title"
+            placeholder="策略分类（含子分类）"
+            style={{ width: 240 }}
+            value={query.categoryId}
+            onChange={(value) => updateFilter({ categoryId: value })}
+            treeData={categoryTreeData}
+          />
+          <Select
+            allowClear
+            placeholder="状态"
+            style={{ width: 140 }}
+            value={query.status}
+            onChange={(value) => updateFilter({ status: value })}
+            options={[
+              { value: 'draft', label: '草稿' },
+              { value: 'active', label: '启用' },
+              { value: 'archived', label: '已归档' }
+            ]}
+          />
+          <Input.Search
+            allowClear
+            placeholder="搜索策略名称"
+            style={{ width: 240 }}
+            value={qInput}
+            onChange={(event) => {
+              setQInput(event.target.value);
+              if (event.target.value === '') updateFilter({ q: '' });
+            }}
+            onSearch={(value) => updateFilter({ q: value })}
+          />
+        </Space>
+      </Card>
 
-      {/* 审核策略模态框 */}
-      <Modal
-        title={`审核策略：${currentStrategy?.name}`}
-        open={isReviewModalVisible}
-        onOk={handleReviewSubmit}
-        onCancel={() => setIsReviewModalVisible(false)}
-        width={600}
+      {state.error && (
+        <Card style={{ marginBottom: 16 }}>
+          <Text type="danger">策略列表加载失败：{state.error?.response?.data?.message || state.error.message || '请稍后重试'}</Text>
+          <Button style={{ marginLeft: 12 }} onClick={() => load(query)}>重试</Button>
+        </Card>
+      )}
+
+      <Card>
+        <Table
+          rowKey="id"
+          size="small"
+          loading={state.loading}
+          columns={columns}
+          dataSource={items}
+          pagination={{
+            current: pageInfo.page,
+            pageSize: pageInfo.pageSize,
+            total: pageInfo.total,
+            showSizeChanger: true,
+            pageSizeOptions: [20, 50, 100],
+            showTotal: (total) => `共 ${total} 个策略`
+          }}
+          onChange={(pagination) => setQuery((current) => ({ ...current, page: pagination.current, pageSize: pagination.pageSize }))}
+          locale={{ emptyText: emptyHint }}
+        />
+      </Card>
+
+      <Drawer
+        title={detail.data ? `策略详情：${detail.data.name}` : '策略详情'}
+        width={720}
+        open={detail.open}
+        onClose={() => setDetail({ open: false, loading: false, data: null, error: null })}
       >
-        {currentStrategy && (
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ fontWeight: 'bold', marginBottom: 8 }}>策略信息：</div>
-            <div>用户：{currentStrategy.user?.username}</div>
-            <div>类型：{currentStrategy.type}</div>
-            <div>状态：{currentStrategy.status}</div>
-          </div>
+        {detail.loading && <Text type="secondary">正在加载策略详情</Text>}
+        {detail.error && <Text type="danger">详情加载失败：{detail.error?.response?.data?.message || detail.error.message}</Text>}
+        {detail.data && (
+          <Descriptions column={1} size="small" bordered>
+            <Descriptions.Item label="策略 ID">{detail.data.id}</Descriptions.Item>
+            <Descriptions.Item label="创建用户">{detail.data.ownerName || detail.data.ownerId}</Descriptions.Item>
+            <Descriptions.Item label="状态">{statusTag(detail.data.status)}</Descriptions.Item>
+            <Descriptions.Item label="策略分类">
+              {detail.data.categories?.length
+                ? detail.data.categories.map((category) => <Tag key={category.id}>{category.name}</Tag>)
+                : <Text type="secondary">未分类</Text>}
+            </Descriptions.Item>
+            <Descriptions.Item label="创建时间">{formatDate(detail.data.createdAt)}</Descriptions.Item>
+            <Descriptions.Item label="更新时间">{formatDate(detail.data.updatedAt)}</Descriptions.Item>
+            <Descriptions.Item label="当前版本">
+              {detail.data.currentVersion ? `v${detail.data.currentVersion.versionNo}` : '--'}
+            </Descriptions.Item>
+            <Descriptions.Item label="版本参数">
+              <pre className="st-code">{JSON.stringify(detail.data.currentVersion?.parameters || {}, null, 2)}</pre>
+            </Descriptions.Item>
+            <Descriptions.Item label="策略代码">
+              <pre className="st-code">{detail.data.currentVersion?.code || '--'}</pre>
+            </Descriptions.Item>
+          </Descriptions>
         )}
-        
-        <Form
-          form={form}
-          layout="vertical"
-        >
-          <Form.Item
-            label="审核状态"
-            name="approved"
-            rules={[{ required: true, message: '请选择审核状态' }]}
-          >
-            <Select placeholder="请选择审核状态">
-              <Option value={true}>通过</Option>
-              <Option value={false}>不通过</Option>
-            </Select>
-          </Form.Item>
-          
-          <Form.Item
-            label="审核意见"
-            name="comment"
-          >
-            <TextArea rows={4} placeholder="请输入审核意见" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* 删除确认模态框 */}
-      <Modal
-        title="确认删除"
-        open={isDeleteModalVisible}
-        onOk={handleDelete}
-        onCancel={() => setIsDeleteModalVisible(false)}
-        okText="确认"
-        cancelText="取消"
-        okType="danger"
-      >
-        <p>确定要删除此策略吗？此操作不可撤销。</p>
-      </Modal>
+        {!detail.loading && !detail.error && !detail.data && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无详情" />}
+      </Drawer>
     </div>
   );
-};
-
-export default AdminStrategies;
+}

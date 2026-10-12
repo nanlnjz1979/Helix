@@ -57,7 +57,7 @@ public class AdminOverviewService {
                 List.of(
                         new AdminOverview.ServiceHealth("helix-api", "UP", null),
                         gatewayHealth(),
-                        new AdminOverview.ServiceHealth("qwe-worker", "UNKNOWN", "心跳数据尚未接入")));
+                        AdminOverview.ServiceHealth.notInstrumented("qwe-worker", "心跳数据尚未接入")));
     }
 
     /** 探测执行网关健康；未接入或异常时降级为 UNKNOWN，绝不抛出。 */
@@ -73,7 +73,7 @@ public class AdminOverviewService {
             }
         }
         return new AdminOverview.ServiceHealth(
-                "execution-gateway", summary.status(), summary.reason(), summary.queuedTasks(),
-                summary.runningTasks(), summary.failedTasksLast24h());
+                "execution-gateway", summary.status(), summary.reason(), true,
+                summary.queuedTasks(), summary.runningTasks(), summary.failedTasksLast24h());
     }
 }

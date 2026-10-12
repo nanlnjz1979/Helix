@@ -237,7 +237,6 @@ test('generates a strategy preview and saves it as a draft with factor-run prove
 
   await waitFor(() => expect(typedStrategyClient.create).toHaveBeenCalledWith(expect.objectContaining({
     name: '20 日动量组合',
-    strategyType: 'technical',
     code: expect.stringContaining('FACTOR_STRATEGY = {'),
     parameters: expect.objectContaining({
       strategyEntryPoint: 'qwesdk_script_v1',

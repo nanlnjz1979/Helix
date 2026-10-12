@@ -69,6 +69,6 @@ class AdminOverviewControllerTest {
                 new AdminOverview.Settlement(java.math.BigDecimal.valueOf(18.5), 1),
                 new AdminOverview.Quality(1, 4),
                 List.of(new AdminOverview.ServiceHealth("helix-api", "UP", null),
-                        new AdminOverview.ServiceHealth("execution-gateway", "UP", null, 2L, 1L, 4L)));
+                        new AdminOverview.ServiceHealth("execution-gateway", "UP", null, true, 2L, 1L, 4L)));
     }
 }

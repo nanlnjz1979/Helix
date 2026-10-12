@@ -113,3 +113,30 @@ test('shows the server validation message when saving a draft fails with 422', a
 
   expect(await screen.findByText('报价有效期必须为 1 至 86400 秒')).toBeInTheDocument();
 });
+
+test('lists version history and rolls back by reusing an old version as a new draft', async () => {
+  const latest = { ...current, policyVersionId: 'mcpv_2', versionNo: 2 };
+  const older = {
+    ...current, policyVersionId: 'mcpv_1', versionNo: 1,
+    rule: { ...current.rule, basePoints: '9.0000' }, effectiveAt: '2026-08-01T10:00:00Z'
+  };
+  typedAdminClient.getPointsPricing.mockResolvedValue([{
+    categoryId: 'cat_user', categoryCode: 'STRATEGY_USER', categoryName: '普通用户',
+    current: latest, drafts: [], history: [latest, older]
+  }]);
+  renderPage();
+
+  expect(await screen.findByText('版本历史')).toBeInTheDocument();
+  expect(screen.getByText('v1')).toBeInTheDocument();
+  expect(screen.getByText('当前生效')).toBeInTheDocument();
+
+  // 以旧版本为模板：表单被填成那一版的值，理由也预填好，接着保存草稿即可完成回滚
+  await userEvent.click(screen.getAllByRole('button', { name: '以此版本新建草稿' })[1]);
+  await waitFor(() => expect(screen.getByLabelText('基础积分')).toHaveValue('9.0000'));
+  expect(screen.getByLabelText('调整理由')).toHaveValue('回滚到 v1');
+});
+
+test('shows an empty state when a category has no version history', async () => {
+  renderPage();
+  expect(await screen.findByText('暂无版本记录')).toBeInTheDocument();
+});

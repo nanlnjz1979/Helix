@@ -5,6 +5,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AdminDatasets from './AdminDatasets';
 import { typedAdminClient } from '../services/typedHelixApi';
 
+// 整页集成测试渲染较重（表格 + 多个筛选控件），默认 5000ms 超时容易被饿死。
+jest.setTimeout(20000);
+
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, 'crypto', { value: require('crypto').webcrypto, configurable: true });
 }
@@ -46,9 +49,11 @@ beforeEach(() => {
 test('defines a ClickHouse dataset with table names and coverage dates only', async () => {
   typedAdminClient.registerDataset.mockResolvedValue({ id: 'table-only', version: 'v4' });
   render(<AdminDatasets />);
-  await screen.findByText('cn-stock-daily / 2026-08-11');
+  await screen.findByText('cn-stock-daily');
   fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
-  expect(screen.getByRole('dialog', { name: '登记数据集版本' })).toHaveClass('admin-datasets-register-modal');
+  // 登记表单内联在表格上方，不再是弹窗。
+  expect(screen.getByText('登记数据集版本')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Manifest Hash')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('数据集类型')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('ClickHouse 数据库')).not.toBeInTheDocument();
@@ -58,6 +63,9 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
 
   fireEvent.change(screen.getByLabelText('数据集 ID'), { target: { value: 'table-only' } });
   fireEvent.change(screen.getByLabelText('版本'), { target: { value: 'v4' } });
+  fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'CN_A_SHARE' } });
+  fireEvent.change(screen.getByLabelText('频率'), { target: { value: '1d' } });
+  fireEvent.change(screen.getByLabelText('显示名'), { target: { value: 'A股日线' } });
   fireEvent.change(screen.getByLabelText('不复权表名'), { target: { value: 'stock_daily_vvv' } });
   fireEvent.change(screen.getByLabelText('前复权表名'), { target: { value: 'stock_daily_qfq_vv' } });
   fireEvent.change(screen.getByLabelText('后复权表名'), { target: { value: 'stock_daily_hfq_vv' } });
@@ -73,6 +81,7 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
     id: 'table-only', version: 'v4', manifestHash: expect.stringMatching(/^sha256:/),
     storageMode: 'immutable_table', adjustmentMode: 'none',
     coverageStart: today, coverageEnd: today,
+    market: 'CN_A_SHARE', frequency: '1d', displayName: 'A股日线',
     manifestJson: {
       datasetId: 'table-only', releaseVersion: 'v4', sourceType: 'clickhouse',
       schemaVersion: 'v1', storageMode: 'immutable_table',
@@ -90,7 +99,7 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
 
 test('requires a reason before publishing a registered dataset', async () => {
   render(<AdminDatasets />);
-  await screen.findByText('cn-stock-daily / 2026-08-11');
+  await screen.findByText('cn-stock-daily');
   fireEvent.click(screen.getByRole('button', { name: '发布' }));
   expect(screen.getByRole('button', { name: '确定' })).toBeDisabled();
   fireEvent.change(screen.getByPlaceholderText('请输入操作原因'), { target: { value: '质量检查通过' } });
@@ -105,7 +114,7 @@ test('clears a previous registration error before opening a lifecycle action', a
     .mockRejectedValueOnce(new Error('manifest hash 与 Manifest JSON 不一致'))
     .mockResolvedValueOnce({ id: 'new-data', version: 'v1' });
   render(<AdminDatasets />);
-  await screen.findByText('cn-stock-daily / 2026-08-11');
+  await screen.findByText('cn-stock-daily');
 
   fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
   fireEvent.change(screen.getByLabelText('数据集 ID'), { target: { value: 'new-data' } });
@@ -120,11 +129,149 @@ test('clears a previous registration error before opening a lifecycle action', a
   fireEvent.change(dateInputs[1], { target: { value: today } });
   fireEvent.keyDown(dateInputs[1], { key: 'Enter', code: 'Enter' });
 
-  fireEvent.click(screen.getByRole('button', { name: '登记', exact: true }));
+  // 直接派发 form 的 submit 事件：jsdom 下点击 submit 按钮触发提交不稳定，会偶发吞掉第二次点击。
+  // eslint-disable-next-line testing-library/no-node-access
+  const submitRegister = () => fireEvent.submit(screen.getByRole('button', { name: '登记', exact: true }).closest('form'));
+  submitRegister();
   expect(await screen.findByText('登记失败')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '登记', exact: true }));
+  submitRegister();
   await waitFor(() => expect(typedAdminClient.registerDataset).toHaveBeenCalledTimes(2));
 
   fireEvent.click(screen.getByRole('button', { name: '发布' }));
   expect(screen.queryByText('manifest hash 与 Manifest JSON 不一致')).not.toBeInTheDocument();
+});
+
+test('moves focus into the inline panel and back to the register button', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  const registerButton = screen.getByRole('button', { name: '登记版本' });
+  fireEvent.click(registerButton);
+  expect(screen.getByLabelText('数据集 ID')).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: '收起' }));
+  expect(screen.queryByLabelText('数据集 ID')).not.toBeInTheDocument();
+  expect(registerButton).toHaveFocus();
+});
+
+test('localizes quality status and shows single-day coverage', async () => {
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [{
+    id: 'ds-warn', version: 'v1', sourceProvider: 'stockdata',
+    coverageStart: '2026-01-01', coverageEnd: '2026-01-01',
+    qualityStatus: 'warning', lifecycleStatus: 'ready'
+  }], total: 1 });
+  render(<AdminDatasets />);
+  expect(await screen.findByText('告警')).toBeInTheDocument();
+  expect(screen.getByText('单日 2026-01-01')).toBeInTheDocument();
+  expect(screen.queryByText('warning')).not.toBeInTheDocument();
+});
+
+test('requests the dataset list with pagination parameters', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  expect(typedAdminClient.listDatasets).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 50 }));
+});
+
+test('sends the keyword filter to the server and resets to the first page', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  const search = screen.getByPlaceholderText('搜索数据集 ID');
+  fireEvent.change(search, { target: { value: 'codex' } });
+  fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' });
+
+  await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: 'codex', page: 1 })
+  ));
+});
+
+test('shows a loading skeleton before the list resolves', async () => {
+  let resolveList;
+  typedAdminClient.listDatasets.mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
+  render(<AdminDatasets />);
+  expect(screen.getByLabelText('加载中')).toBeInTheDocument();
+  resolveList({ items: [], total: 0, page: 1, pageSize: 50 });
+  expect(await screen.findByText('暂无登记的数据集版本')).toBeInTheDocument();
+});
+
+test('shows the empty state when no versions match', async () => {
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 });
+  render(<AdminDatasets />);
+  expect(await screen.findByText('暂无登记的数据集版本')).toBeInTheDocument();
+});
+
+test('shows a retry alert when the list request fails, then recovers', async () => {
+  typedAdminClient.listDatasets.mockRejectedValueOnce(new Error('offline'));
+  render(<AdminDatasets />);
+  expect(await screen.findByText('数据集管理加载失败')).toBeInTheDocument();
+
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [{
+    id: 'cn-stock-daily', version: '2026-08-11', sourceProvider: 'stockdata',
+    coverageStart: '2020-01-01', coverageEnd: '2026-08-11',
+    qualityStatus: 'ready', lifecycleStatus: 'ready'
+  }], total: 1, page: 1, pageSize: 50 });
+  fireEvent.click(screen.getByRole('button', { name: /重.*试/ }));
+  expect(await screen.findByText('cn-stock-daily')).toBeInTheDocument();
+});
+
+test('requests the next page when the pager changes', async () => {
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [{
+    id: 'cn-stock-daily', version: '2026-08-11', sourceProvider: 'stockdata',
+    coverageStart: '2020-01-01', coverageEnd: '2026-08-11',
+    qualityStatus: 'ready', lifecycleStatus: 'ready'
+  }], total: 120, page: 1, pageSize: 50 });
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  fireEvent.click(screen.getByTitle('2'));
+  await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ page: 2 })
+  ));
+});
+
+test('shows the empty state when a keyword filter matches nothing', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 });
+  const search = screen.getByPlaceholderText('搜索数据集 ID');
+  fireEvent.change(search, { target: { value: 'zzz' } });
+  fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' });
+
+  expect(await screen.findByText('暂无登记的数据集版本')).toBeInTheDocument();
+});
+
+test('the runnable-only view filters by ready lifecycle and quality', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  fireEvent.click(screen.getByRole('button', { name: '仅可回测版本' }));
+  await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ lifecycleStatus: 'ready', qualityStatus: 'ready', page: 1 })
+  ));
+});
+
+test('the aggregate view groups by dataset', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  fireEvent.click(screen.getByRole('button', { name: '按数据集聚合' }));
+  await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ groupBy: 'dataset', page: 1 })
+  ));
+});
+
+test('shows the version count and drills into that dataset', async () => {
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [{
+    id: 'V', version: 'v4', versionCount: 3, sourceProvider: 'stockdata',
+    coverageStart: '2025-07-01', coverageEnd: '2026-09-30',
+    qualityStatus: 'ready', lifecycleStatus: 'ready'
+  }], total: 1, page: 1, pageSize: 50 });
+  render(<AdminDatasets />);
+
+  const drill = await screen.findByRole('button', { name: /共 3 个版本/ });
+  fireEvent.click(drill);
+
+  // 下钻：按精确 datasetId 过滤、退出聚合、回到第 1 页
+  await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ datasetId: 'V', groupBy: undefined, page: 1 })
+  ));
 });

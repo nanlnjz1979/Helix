@@ -20,7 +20,12 @@ jest.mock('echarts-for-react', () => {
       .filter(Boolean)
       .map(({ id }) => id);
     React.useEffect(() => {
-      onChartReady?.({ group: undefined });
+      // 贴近真实 ECharts 实例：选中日高亮、方向键平移会用到 dispatchAction / getOption。
+      onChartReady?.({
+        group: undefined,
+        dispatchAction: jest.fn(),
+        getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] })
+      });
     }, [onChartReady]);
     return (
       <div

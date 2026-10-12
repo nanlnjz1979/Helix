@@ -38,4 +38,10 @@ public class AdminOverviewExceptionHandler {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ErrorResponse("ADMIN_AUDIT_LOG_UNAVAILABLE", exception.getMessage(), UUID.randomUUID().toString()));
     }
+
+    @ExceptionHandler(AdminAnalyticsUnavailableException.class)
+    ResponseEntity<ErrorResponse> analyticsUnavailable(AdminAnalyticsUnavailableException exception) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ErrorResponse("ADMIN_ANALYTICS_UNAVAILABLE", exception.getMessage(), UUID.randomUUID().toString()));
+    }
 }

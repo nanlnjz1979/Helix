@@ -6,8 +6,7 @@ const initialState = {
   token: null,
   loading: false,
   error: null,
-  registering: false,
-  changingPassword: false
+  registering: false
 };
 
 const authReducer = (state = initialState, action) => {
@@ -86,23 +85,6 @@ const authReducer = (state = initialState, action) => {
         user: null,
         token: null,
         loading: false,
-        error: action.payload
-      };
-    case 'CHANGE_PASSWORD_REQUEST':
-      return {
-        ...state,
-        changingPassword: true,
-        error: null
-      };
-    case 'CHANGE_PASSWORD_SUCCESS':
-      return {
-        ...state,
-        changingPassword: false
-      };
-    case 'CHANGE_PASSWORD_FAILURE':
-      return {
-        ...state,
-        changingPassword: false,
         error: action.payload
       };
     case 'UPDATE_USER_PROFILE':

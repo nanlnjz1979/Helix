@@ -150,6 +150,17 @@ public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository 
                 .stream().findFirst();
     }
 
+    @Override
+    public java.util.Optional<BigDecimal> findLatestEquityTotalValue(String sessionId) {
+        return jdbc.query("""
+                SELECT total_value FROM simulator_equity_curve
+                WHERE session_id = ?
+                ORDER BY trade_date DESC
+                LIMIT 1
+                """, (rs, rowNum) -> rs.getBigDecimal("total_value"), sessionId)
+                .stream().findFirst();
+    }
+
     // raw_json 仅用于落库归档，查询时不反序列化，统一回填空 Map
     private org.springframework.jdbc.core.RowMapper<SimulatorTradeWrite> tradeMapper() {
         return (rs, rowNum) -> new SimulatorTradeWrite(

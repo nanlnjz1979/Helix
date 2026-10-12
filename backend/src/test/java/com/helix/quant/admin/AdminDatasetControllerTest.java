@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,7 +32,7 @@ class AdminDatasetControllerTest {
 
     @Test
     void listRequiresAdminDatasetReadPermission() throws Exception {
-        when(service.list()).thenReturn(new AdminDatasetPage(List.of(), 0));
+        when(service.list(any(AdminDatasetQuery.class))).thenReturn(new AdminDatasetPage(List.of(), 0, 1, 50));
 
         mockMvc.perform(get("/api/v1/admin/datasets")
                         .principal(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
@@ -39,7 +40,7 @@ class AdminDatasetControllerTest {
                 .andExpect(status().isOk());
 
         verify(permissions).requirePermission("admin", "ADMIN_DATA_READ");
-        verify(service).list();
+        verify(service).list(any(AdminDatasetQuery.class));
     }
 
     @Test

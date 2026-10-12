@@ -163,22 +163,6 @@ export const authAPI = {
       console.error('[AUTH API] 注册失败:', error);
       throw error;
     }
-  },
-  
-  // 修改密码
-  changePassword: async (currentPassword, newPassword) => {
-    console.log('[AUTH API] 执行修改密码操作');
-    try {
-      const response = await api.post('/auth/change-password', {
-        currentPassword,
-        newPassword
-      });
-      console.log('[AUTH API] 修改密码成功，响应数据:', response.data);
-      return response.data;
-    } catch (error) {
-      console.error('[AUTH API] 修改密码失败:', error);
-      throw error;
-    }
   }
 };
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AdminUsers from './AdminUsers';
 import { typedAdminClient } from '../services/typedHelixApi';
@@ -17,8 +17,8 @@ jest.mock('../services/typedHelixApi', () => ({
 }));
 
 const user = {
-  id: 'usr_2', email: 'alice@example.com', status: 'active', role: 'USER', mfaEnabled: false,
-  activeSessionCount: 2, createdAt: '2026-08-16T00:00:00Z', lastActiveAt: '2026-08-17T01:02:03Z'
+  id: 'usr_2', email: 'alice@example.com', status: 'active', role: 'USER', roleName: '一般用户', mfaEnabled: false,
+  activeSessionCount: 2, loginCount: 7, createdAt: '2026-08-16T00:00:00Z', lastActiveAt: '2026-08-17T01:02:03Z'
 };
 
 const detail = { ...user, devices: [], recentAudits: [] };
@@ -38,14 +38,32 @@ beforeEach(() => {
 });
 
 test('loads only the versioned user summary fields', async () => {
-  renderPage();
+  const { container } = renderPage();
   expect(await screen.findByText('alice@example.com')).toBeInTheDocument();
+  expect(container.querySelector('.ant-table-wrapper .ant-table-small')).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: '活跃会话' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: '人员类别' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: '可用积分' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: '登录次数' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: '最后登录' })).toBeInTheDocument();
-  expect(screen.getByText(new Date(user.lastActiveAt).toLocaleString())).toBeInTheDocument();
+  const visibleDates = Array.from(container.querySelectorAll('.admin-users-date'));
+  expect(visibleDates).toHaveLength(2);
+  expect(visibleDates.every(date => /^\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2}$/.test(date.textContent))).toBe(true);
   expect(screen.queryByText('账户余额')).not.toBeInTheDocument();
-  expect(typedAdminClient.listUsers).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 50 }));
+  expect(typedAdminClient.listUsers).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 20 }));
+});
+
+test('keeps user actions on one row with accessible labels', async () => {
+  renderPage();
+  await screen.findByText('alice@example.com');
+
+  const actions = screen.getByRole('group', { name: '用户操作' });
+  expect(actions).not.toHaveStyle('flex-wrap: wrap');
+  expect(within(actions).getByRole('button', { name: '查看详情' })).toBeInTheDocument();
+  expect(within(actions).getByRole('button', { name: '撤销会话' })).toBeInTheDocument();
+  expect(within(actions).getByRole('button', { name: '发起密码重置' })).toBeInTheDocument();
+  expect(within(actions).getByRole('button', { name: '重置 MFA' })).toBeInTheDocument();
+  expect(within(actions).getByRole('switch', { name: 'alice@example.com 状态' })).toBeInTheDocument();
 });
 
 test('navigates cursor pages with previous and next controls', async () => {
@@ -64,7 +82,7 @@ test('navigates cursor pages with previous and next controls', async () => {
   fireEvent.click(nextPageButton);
 
   await waitFor(() => expect(typedAdminClient.listUsers).toHaveBeenLastCalledWith(
-    expect.objectContaining({ cursor: 'cursor-2', pageSize: 50 })
+    expect.objectContaining({ cursor: 'cursor-2', pageSize: 20 })
   ));
   expect(await screen.findByText(/第 2 页/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /下一页/ })).toBeDisabled();
@@ -73,7 +91,7 @@ test('navigates cursor pages with previous and next controls', async () => {
   await waitFor(() => expect(previousPageButton).not.toBeDisabled());
   fireEvent.click(previousPageButton);
   await waitFor(() => expect(typedAdminClient.listUsers).toHaveBeenLastCalledWith(
-    expect.objectContaining({ cursor: undefined, pageSize: 50 })
+    expect.objectContaining({ cursor: undefined, pageSize: 20 })
   ));
   expect(await screen.findByText(/第 1 页/)).toBeInTheDocument();
 });
@@ -127,8 +145,8 @@ test('resets MFA with a required reason and refreshes without exposing MFA mater
   expect(screen.queryByText(/secret|恢复码|验证码/i)).not.toBeInTheDocument();
 });
 
-test('shows the STRATEGY_USER category as 一般用户', async () => {
-  const generalUser = { ...user, role: 'STRATEGY_USER' };
+test('renders the category name the server sends instead of mapping the code locally', async () => {
+  const generalUser = { ...user, role: 'STRATEGY_USER', roleName: '量化研究员标准版' };
   typedAdminClient.listUsers.mockResolvedValue({
     items: [generalUser],
     page: { nextCursor: null, hasNext: false }
@@ -136,7 +154,7 @@ test('shows the STRATEGY_USER category as 一般用户', async () => {
 
   renderPage();
 
-  expect(await screen.findByText('一般用户')).toBeInTheDocument();
+  expect(await screen.findByText('量化研究员标准版')).toBeInTheDocument();
 });
 
 test('labels the member category filter as 人员类别', () => {

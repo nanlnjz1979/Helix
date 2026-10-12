@@ -610,3 +610,58 @@
   .agent-confirmation { align-items: stretch; flex-direction: column; }
   .investigation-form-actions label { min-width: 0; }
 }
+
+/* ── 夜间模式 ─────────────────────────────────────── */
+.workspace-theme-dark .test-agent-page {
+  color: #EDF5F3;
+  background: #0B1114;
+}
+
+.workspace-theme-dark .test-agent-controls select,
+.workspace-theme-dark .investigation-form-actions select,
+.workspace-theme-dark .suite-copy strong,
+.workspace-theme-dark .agent-summary-list dd { color: #EDF5F3; }
+
+.workspace-theme-dark .test-agent-eyebrow,
+.workspace-theme-dark .test-agent-subtitle,
+.workspace-theme-dark .test-agent-controls label,
+.workspace-theme-dark .investigation-form-actions label,
+.workspace-theme-dark .agent-secondary-button,
+.workspace-theme-dark .agent-run-id,
+.workspace-theme-dark .suite-copy span,
+.workspace-theme-dark .suite-marker,
+.workspace-theme-dark .suite-status,
+.workspace-theme-dark .agent-summary-list dt,
+.workspace-theme-dark .agent-report-note,
+.workspace-theme-dark .log-count,
+.workspace-theme-dark .agent-empty-state,
+.workspace-theme-dark .text-action { color: #9AACAE; }
+
+.workspace-theme-dark .agent-status,
+.workspace-theme-dark .test-agent-controls,
+.workspace-theme-dark .agent-panel,
+.workspace-theme-dark .investigation-workbench {
+  background: #111A1E;
+  border-color: #26353A;
+}
+
+.workspace-theme-dark .test-agent-controls select,
+.workspace-theme-dark .agent-secondary-button,
+.workspace-theme-dark .investigation-form-actions select {
+  background: #0B1114;
+  border-color: #26353A;
+}
+
+.workspace-theme-dark .agent-panel-heading,
+.workspace-theme-dark .agent-mode-tabs { border-bottom-color: #26353A; }
+
+.workspace-theme-dark .suite-row,
+.workspace-theme-dark .agent-summary-list div { border-bottom-color: #1F2C31; }
+
+.workspace-theme-dark .agent-alert {
+  border-color: #5C2B2B;
+  background: #2A1618;
+  color: #ff7875;
+}
+
+.workspace-theme-dark .agent-mode-tabs button.is-active { color: #69b1ff; }

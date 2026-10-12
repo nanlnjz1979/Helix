@@ -1,0 +1,45 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Helix 前端",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm start",
+      "cwd": "${workspaceFolder}/frontend",
+      "env": {
+        "HOST": "127.0.0.1",
+        "PORT": "3002",
+        "BROWSER": "none",
+        "VITE_HELIX_JAVA_API_TARGET": "http://127.0.0.1:8082",
+        "HELIX_JAVA_API_TARGET": "http://127.0.0.1:8082"
+      }
+    },
+    {
+      "name": "Helix 后端（Java）",
+      "type": "java",
+      "request": "launch",
+      "mainClass": "com.helix.quant.HelixApplication",
+      "projectName": "helix-api",
+      "cwd": "${workspaceFolder}/backend",
+      "env": {
+        "HELIX_API_PORT": "8082",
+        "HELIX_DB_URL": "jdbc:postgresql://127.0.0.1:5432/helix",
+        "HELIX_DB_USERNAME": "helix",
+        "HELIX_DB_PASSWORD": "helix",
+        "HELIX_DEV_USER_HEADER_ENABLED": "true",
+        "HELIX_EXECUTION_GATEWAY_ENABLED": "true",
+        "HELIX_EXECUTION_GATEWAY_URL": "http://127.0.0.1:8090",
+        "HELIX_EXECUTION_GATEWAY_SIGNING_SECRET": "change-me-in-local-only-internal-secret",
+        "HELIX_INTERNAL_SIGNING_SECRET": "change-me-in-local-only-internal-secret",
+        "HELIX_ADMIN_BOOTSTRAP_ENABLED": "false",
+        "HELIX_ADMIN_BOOTSTRAP_RESET": "false",
+        "HELIX_E2E_ADMIN_EMAIL": "",
+        "HELIX_E2E_ADMIN_PASSWORD": "",
+        "HELIX_ADMIN_BOOTSTRAP_RESET_NONCE": "",
+        "JAVA_HOME": "/Users/nan/Library/Java/JavaVirtualMachines/temurin-21/Contents/Home",
+        "PATH": "/Users/nan/Library/Java/JavaVirtualMachines/temurin-21/Contents/Home/bin:${env:PATH}"
+      }
+    }
+  ]
+}

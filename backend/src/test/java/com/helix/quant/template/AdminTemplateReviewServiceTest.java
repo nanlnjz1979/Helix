@@ -50,6 +50,42 @@ class AdminTemplateReviewServiceTest {
         verify(repository).reject("admin", review, "代码需要补充风险说明");
     }
 
+    @Test
+    void listsReviewingQueueWhenNoStatusGiven() {
+        TemplateReviewRepository repository = mock(TemplateReviewRepository.class);
+        when(repository.findByStatus("reviewing")).thenReturn(List.of());
+
+        new AdminTemplateReviewService(repository, mock(TemplatePointsService.class)).listByStatus(null);
+        new AdminTemplateReviewService(repository, mock(TemplatePointsService.class)).listByStatus("  ");
+
+        verify(repository, times(2)).findByStatus("reviewing");
+    }
+
+    @Test
+    void acceptsHistoryStatusesAndNormalizesCase() {
+        TemplateReviewRepository repository = mock(TemplateReviewRepository.class);
+        when(repository.findByStatus(anyString())).thenReturn(List.of());
+
+        AdminTemplateReviewService service = new AdminTemplateReviewService(repository, mock(TemplatePointsService.class));
+        service.listByStatus("rejected");
+        service.listByStatus("  Published ");
+        service.listByStatus("offline");
+
+        verify(repository).findByStatus("rejected");
+        verify(repository).findByStatus("published");
+        verify(repository).findByStatus("offline");
+    }
+
+    @Test
+    void refusesAnUnknownQueueStatus() {
+        TemplateReviewRepository repository = mock(TemplateReviewRepository.class);
+
+        assertThatThrownBy(() -> new AdminTemplateReviewService(repository, mock(TemplatePointsService.class))
+                .listByStatus("draft"))
+                .isInstanceOf(TemplateValidationException.class);
+        verifyNoInteractions(repository);
+    }
+
     private static TemplateReviewRecord review(String status) {
         return new TemplateReviewRecord("tpl_1", "tplv_1", "author", "模板", 1, status,
                 new BigDecimal("10"), null);

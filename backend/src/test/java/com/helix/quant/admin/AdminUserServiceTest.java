@@ -130,7 +130,7 @@ class AdminUserServiceTest {
     }
 
     private static AdminUserDetail detail(String id, String email, String status, String role) {
-        return new AdminUserDetail(id, email, status, role, false, 2, CREATED, CREATED,
-                List.of(), List.of());
+        return new AdminUserDetail(id, email, status, role, null, false, 2, 5, CREATED, CREATED,
+                null, null, List.of(), List.of());
     }
 }

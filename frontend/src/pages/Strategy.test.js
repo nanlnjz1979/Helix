@@ -20,7 +20,7 @@ describe('Strategy workspace', () => {
         id: 'st_1',
         name: '均线策略',
         description: '趋势策略',
-        strategyType: '技术指标',
+        categories: [{ id: 'sc_trend', name: '趋势跟踪' }],
         status: 'draft',
         currentVersionId: 'sv_1',
         updatedAt: '2026-08-15T10:00:00Z'
@@ -31,7 +31,7 @@ describe('Strategy workspace', () => {
     render(<MemoryRouter><Strategy /></MemoryRouter>);
 
     expect(await screen.findByText('均线策略')).toBeInTheDocument();
-    expect(screen.getByText('技术指标')).toBeInTheDocument();
+    expect(screen.getByText('趋势跟踪')).toBeInTheDocument();
     expect(screen.getByText(/2026/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /编辑$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /运行回测$/ })).toBeInTheDocument();
