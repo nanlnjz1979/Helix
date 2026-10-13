@@ -124,6 +124,7 @@ export default function BacktestRunDetail() {
     page: { nextCursor: null, hasNext: false, pageSize: 50, total: 0 }
   });
   const [logLoading, setLogLoading] = useState(true);
+  const [appendingLogs, setAppendingLogs] = useState(false);
   const [logError, setLogError] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const runRequestSequence = useRef(0);
@@ -180,6 +181,8 @@ export default function BacktestRunDetail() {
     const requestId = logRequestSequence.current + 1;
     logRequestSequence.current = requestId;
     setLogLoading(true);
+    // 追加下一页时不卸载已有列表，避免页面高度骤降导致滚动位置跳回顶部。
+    setAppendingLogs(Boolean(append));
     setLogError('');
     try {
       const response = await typedBacktestClient.getLogs(runId, {
@@ -197,7 +200,10 @@ export default function BacktestRunDetail() {
         if (!append) setLogPage({ items: [], page: { nextCursor: null, hasNext: false, pageSize: 50, total: 0 } });
       }
     } finally {
-      if (requestId === logRequestSequence.current) setLogLoading(false);
+      if (requestId === logRequestSequence.current) {
+        setLogLoading(false);
+        setAppendingLogs(false);
+      }
     }
   }, [runId]);
 
@@ -405,7 +411,7 @@ export default function BacktestRunDetail() {
         <Alert type="error" showIcon message="回测未成功" description={run.errorMessage || run.errorCode || '执行器未返回可用结果。'} />
       ) : null}
       <Card title="运行日志" extra={<Button icon={<ReloadOutlined />} onClick={() => loadLogs()} loading={logLoading}>刷新日志</Button>}>
-        {logLoading && <Text type="secondary">日志加载中...</Text>}
+        {logLoading && !appendingLogs && <Text type="secondary">日志加载中...</Text>}
         {!logLoading && logError && (
           <Alert
             type="error"
@@ -416,7 +422,7 @@ export default function BacktestRunDetail() {
           />
         )}
         {!logLoading && !logError && logPage.items.length === 0 && <Empty description="暂无运行日志" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-        {!logLoading && !logError && logPage.items.length > 0 && (
+        {logPage.items.length > 0 && !(logLoading && !appendingLogs) && (
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
             {logPage.items.map((entry) => (
               <div key={entry.sequence} className="backtest-log-entry">
@@ -433,7 +439,7 @@ export default function BacktestRunDetail() {
           </Space>
         )}
         {!logLoading && !logError && logPage.page?.hasNext && (
-          <Button style={{ marginTop: 12 }} onClick={() => loadLogs(logPage.page.nextCursor, true)}>
+          <Button style={{ marginTop: 12 }} loading={appendingLogs} onClick={() => loadLogs(logPage.page.nextCursor, true)}>
             加载下一页日志
           </Button>
         )}
