@@ -1293,13 +1293,10 @@ export default function BacktestResultSummary() {
             </div>
           </section>
           <div className="result-pnl-board">
-            <p className="result-pnl-legend">
-              <span className="result-pnl-swatch up" aria-hidden="true" />盈利 /
-              <span className="result-pnl-swatch down" aria-hidden="true" />亏损：格子面积 = 该股成交额，颜色越浓盈亏越大；点击格子或榜单查看该股成交明细。
-              {pnlTruncated && ' 成交笔数较多，本图仅统计前 4000 笔。'}
-            </p>
             <PnlRankList title="盈利 Top5" tone="up" rows={pnlGainers} onSelect={handlePnlSelect} />
             <PnlRankList title="亏损 Top5" tone="down" rows={pnlLosers} onSelect={handlePnlSelect} />
+            {/* 图例已去掉，但截断提示要留：格子面积和颜色都只按前 4000 笔算，没这行数字会被当成全量。 */}
+            {pnlTruncated && <p className="result-pnl-note">成交笔数较多，本图仅统计前 4000 笔。</p>}
           </div>
         </section>
       )}

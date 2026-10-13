@@ -100,10 +100,8 @@
 .result-pnl-status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:180px;color:var(--rs-muted);font-size:13px}
 .result-pnl-treemap{min-height:360px}
 .result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--rs-surface);border:1px solid var(--rs-line)}
-.result-pnl-legend{margin:0;color:var(--rs-muted);font-size:12px;line-height:1.7}
-.result-pnl-swatch{display:inline-block;width:9px;height:9px;margin:0 4px;border-radius:2px;vertical-align:middle}
-.result-pnl-swatch.up{background:var(--rs-up)}
-.result-pnl-swatch.down{background:var(--rs-down)}
+/* 只在统计被截断时出现（图例已按反馈去掉）。 */
+.result-pnl-note{margin:0;color:var(--rs-muted);font-size:12px;line-height:1.6}
 .result-pnl-rank{display:flex;flex-direction:column;gap:6px;min-width:0}
 .result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--rs-muted)}
 .result-pnl-rank-empty{margin:0;font-size:12px;color:var(--rs-muted)}
