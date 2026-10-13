@@ -121,7 +121,7 @@ env.update({
     "HELIX_BACKUP_PG_DUMP": str(Path(helix) / "scripts" / "pg" / "pg_dump"),
     "HELIX_BACKUP_PG_RESTORE": str(Path(helix) / "scripts" / "pg" / "pg_restore"),
     "HELIX_BACKUP_PSQL": str(Path(helix) / "scripts" / "pg" / "psql"),
-    "QWESDK_CLICKHOUSE_PASSWORD": "",
+    "QWESDK_CLICKHOUSE_PASSWORD": "123456",
     "QWESDK_CLICKHOUSE_URL": "http://host.docker.internal:8123",
     "QWESDK_CLICKHOUSE_USER": "default",
     "QWESDK_CONTAINER_NAME": "qwesdk-worker",
