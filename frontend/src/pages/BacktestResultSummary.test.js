@@ -13,6 +13,8 @@ jest.mock('echarts-for-react', () => {
   return function MockChart({ onChartReady, onEvents, option, style }) {
     const dates = option?.xAxis?.data || [];
     const isReturnCandle = option?.series?.some(({ type }) => type === 'candlestick');
+    const treemapSeries = option?.series?.find(({ type }) => type === 'treemap');
+    const treemapItems = treemapSeries?.data || [];
     const zoomTypes = (Array.isArray(option?.dataZoom) ? option.dataZoom : [option?.dataZoom])
       .filter(Boolean)
       .map(({ type }) => type);
@@ -29,17 +31,24 @@ jest.mock('echarts-for-react', () => {
     }, [onChartReady]);
     return (
       <div
-        data-testid="result-chart"
+        // treemap 用独立 testid，避免和收益 K 线抢同一个 getByTestId。
+        data-testid={treemapSeries ? 'result-treemap' : 'result-chart'}
         data-chart-height={style?.height}
         data-chart-dates={JSON.stringify(dates)}
         data-zoom-types={JSON.stringify(zoomTypes)}
         data-zoom-ids={JSON.stringify(zoomIds)}
+        data-treemap-symbols={JSON.stringify(treemapItems.map((item) => item.name))}
         style={style}
       >
         {isReturnCandle && <span data-testid="return-candle-axis-label">{option.yAxis.axisLabel.formatter(0.05)}</span>}
         {typeof onEvents?.click === 'function' && dates.map((date) => (
           <button key={date} type="button" onClick={() => onEvents.click({ name: date })}>
             {`K线 ${date}`}
+          </button>
+        ))}
+        {treemapSeries && typeof onEvents?.click === 'function' && treemapItems.map((item) => (
+          <button key={item.name} type="button" onClick={() => onEvents.click({ name: item.name })}>
+            {`格子 ${item.name}`}
           </button>
         ))}
       </div>
@@ -773,4 +782,91 @@ test('isolates quality loading failure and allows retry', async () => {
   expect(await screen.findByText('质量报告加载失败')).toBeInTheDocument();
   screen.getByRole('button', { name: '重试质量报告' }).click();
   expect(await screen.findByText('通过')).toBeInTheDocument();
+});
+
+// 聚合口径：每只票「净现金流累加 = 最终盈亏」——回测结束引擎会强制平仓，持仓必归零，
+// 所以不需要成本基础，也不能只算已实现。这里顺带验证第二页的成交也计入。
+function pnlTradesMock(pagesByCursor) {
+  return (_runId, query) => {
+    if (query?.pageSize !== 100) {
+      return Promise.resolve({ items: [], nextCursor: null, hasNext: false });
+    }
+    return Promise.resolve(pagesByCursor[query?.cursor || 'first']);
+  };
+}
+
+test('aggregates per-symbol pnl across every trade page into a treemap and Top5 lists', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockImplementation(pnlTradesMock({
+    first: {
+      items: [
+        { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000 },
+        { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000 },
+        { tradeId: 't3', symbol: '000001', name: '平安银行', side: 'buy', netCashFlow: -50000, grossAmount: 50000 }
+      ],
+      nextCursor: 'c1',
+      hasNext: true
+    },
+    c1: {
+      items: [
+        { tradeId: 't4', symbol: '000001', name: '平安银行', side: 'sell', netCashFlow: 20000, grossAmount: 20000 },
+        { tradeId: 't5', symbol: '300750', name: '宁德时代', side: 'buy', netCashFlow: -80000, grossAmount: 80000 },
+        { tradeId: 't6', symbol: '300750', name: '宁德时代', side: 'sell', netCashFlow: 60000, grossAmount: 60000 }
+      ],
+      nextCursor: null,
+      hasNext: false
+    }
+  }));
+
+  renderPage();
+
+  const panel = await screen.findByTestId('result-pnl-panel');
+  // 按盈亏降序：600519 +30,000 / 300750 -20,000 / 000001 -30,000（第二页的票也计入）。
+  expect(JSON.parse(screen.getByTestId('result-treemap').getAttribute('data-treemap-symbols')))
+    .toEqual(['600519', '300750', '000001']);
+  expect(typedBacktestClient.getTrades).toHaveBeenCalledWith(
+    'bt_1', expect.objectContaining({ pageSize: 100 }), undefined
+  );
+
+  const rankLists = panel.querySelectorAll('.result-pnl-rank');
+  expect(rankLists[0].textContent).toContain('600519');
+  expect(rankLists[0].textContent).toContain('30,000');
+  expect(rankLists[1].textContent).toContain('000001');
+  expect(rankLists[1].textContent).toContain('-30,000');
+  expect(rankLists[1].textContent).toContain('300750');
+  expect(rankLists[1].textContent).toContain('-20,000');
+});
+
+test('clicking a pnl treemap cell filters the trade list by that symbol', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockImplementation(pnlTradesMock({
+    first: {
+      items: [
+        { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000 },
+        { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000 }
+      ],
+      nextCursor: null,
+      hasNext: false
+    }
+  }));
+
+  renderPage();
+
+  await screen.findByTestId('result-pnl-panel');
+  await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
+
+  await waitFor(() => expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
+    'bt_1', expect.objectContaining({ symbol: '600519', pageSize: 20 }), undefined
+  ));
+  expect(screen.getByLabelText('交易标的')).toHaveValue('600519');
 });

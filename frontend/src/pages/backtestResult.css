@@ -68,7 +68,7 @@
 .result-metric-group dd.down{color:var(--rs-down)}
 .result-fold .ant-card{border-color:var(--rs-line);border-radius:0;box-shadow:none}
 @container (max-width:920px){
-  .result-analysis-layout{grid-template-columns:minmax(0,1fr)}
+  .result-analysis-layout,.result-pnl-layout{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:720px){
   .result-heading{grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
@@ -93,3 +93,25 @@
   --rs-up:#ff7875;
   --rs-down:#73d13d;
 }
+
+/* ── 个股盈亏分布（③.5 区块）──────────────────────── */
+/* 左 treemap / 右 Top5 榜单：沿用两栏分析区的 1.85fr / 1fr 节奏。 */
+.result-pnl-layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
+.result-pnl-status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:180px;color:var(--rs-muted);font-size:13px}
+.result-pnl-treemap{min-height:360px}
+.result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--rs-surface);border:1px solid var(--rs-line)}
+.result-pnl-legend{margin:0;color:var(--rs-muted);font-size:12px;line-height:1.7}
+.result-pnl-swatch{display:inline-block;width:9px;height:9px;margin:0 4px;border-radius:2px;vertical-align:middle}
+.result-pnl-swatch.up{background:var(--rs-up)}
+.result-pnl-swatch.down{background:var(--rs-down)}
+.result-pnl-rank{display:flex;flex-direction:column;gap:6px;min-width:0}
+.result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--rs-muted)}
+.result-pnl-rank-empty{margin:0;font-size:12px;color:var(--rs-muted)}
+.result-pnl-rank-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.result-pnl-rank-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
+.result-pnl-rank-item:hover,.result-pnl-rank-item:focus-visible{border-color:var(--rs-line);background:var(--rs-surface)}
+.result-pnl-rank-symbol{font-variant-numeric:tabular-nums;color:var(--rs-ink)}
+.result-pnl-rank-name{overflow:hidden;font-size:12px;color:var(--rs-muted);text-overflow:ellipsis;white-space:nowrap}
+.result-pnl-rank-value{font-weight:600;font-variant-numeric:tabular-nums}
+.result-pnl-rank--up .result-pnl-rank-value{color:var(--rs-up)}
+.result-pnl-rank--down .result-pnl-rank-value{color:var(--rs-down)}

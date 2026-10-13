@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Spin, Tabs, Tag, Tooltip, Typography } from 'antd';
 import Table from '../components/SkeletonTable';
 import dayjs from 'dayjs';
 import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DownloadOutlined, DoubleLeftOutlined, DoubleRightOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import * as echarts from 'echarts';
 import ReactECharts, { type EChartsReactProps } from 'echarts-for-react';
 import type { EChartsType } from 'echarts';
 import { useNavigate, useParams } from 'react-router-dom';
+import useThemePreference from '../theme/useThemePreference';
 import './backtestResult.css';
 import {
   BillingPending,
@@ -147,6 +148,13 @@ type QualityState = components['schemas']['BacktestQualityReport'];
 type QualityAlert = components['schemas']['BacktestQualityAlert'];
 type DetailTabKey = 'overview' | 'trades' | 'positions';
 const TRADE_PAGE_SIZE = 20;
+// 个股盈亏聚合按 /trades 的最大页长拉，减少串行翻页次数；页数上限兜住极端高频策略。
+const PNL_PAGE_SIZE = 100;
+const PNL_MAX_PAGES = 40;
+/** 单只标的在本次回测里的盈亏贡献：净现金流累加即盈亏（回测结束强制平仓，持仓必归零）。 */
+type PnlRow = { symbol: string; name: string; pnl: number; turnover: number; tradeCount: number };
+/** treemap 数据项：节点名用代码，中文名另存 nameLabel 供 tooltip 使用。 */
+type PnlTreemapDatum = { name: string; nameLabel: string; value: number; pnl: number; turnover: number; tradeCount: number };
 
 function ResultPagination({
   currentPage,
@@ -182,6 +190,35 @@ function ResultPagination({
   );
 }
 
+/** 盈亏 Top5 榜单：与 treemap 同区，补上小格子读不出的精确金额；点行同样跳到该股成交明细。 */
+function PnlRankList({ title, tone, rows, onSelect }: {
+  title: string;
+  tone: 'up' | 'down';
+  rows: PnlRow[];
+  onSelect: (symbol: string) => void;
+}) {
+  return (
+    <div className={`result-pnl-rank result-pnl-rank--${tone}`}>
+      <h4 className="result-pnl-rank-title">{title}</h4>
+      {rows.length === 0 ? (
+        <p className="result-pnl-rank-empty">无</p>
+      ) : (
+        <ol className="result-pnl-rank-list">
+          {rows.map((row) => (
+            <li key={row.symbol}>
+              <button type="button" className="result-pnl-rank-item" onClick={() => onSelect(row.symbol)}>
+                <span className="result-pnl-rank-symbol">{row.symbol}</span>
+                <span className="result-pnl-rank-name">{row.name || '--'}</span>
+                <span className="result-pnl-rank-value">{numberOrDash(row.pnl, 0)}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function currentDevelopmentUserId(): string | undefined {
   try {
     const raw = window.localStorage.getItem('user');
@@ -214,6 +251,37 @@ function shortHash(value: string | null | undefined): string {
 function signedTone(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(Number(value)) || Number(value) === 0) return '';
   return Number(value) > 0 ? 'up' : 'down';
+}
+
+/** 色块上的文字色：取对比度更高的一侧。0.179 是「白字 / 纯黑字」对比度相等的分界点；
+ *  用纯黑而非深灰，才能把最差对比度顶到 4.5:1（WCAG AA）以上——色块中间调最容易糊。 */
+function readableInk(rgb: number[]): string {
+  const [r, g, b] = rgb.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
+}
+
+/**
+ * 个股盈亏色块：红=盈利、绿=亏损（与 --rs-up / --rs-down 同源）。
+ * 深浅按 |盈亏| 的**分位数** rank(0..1) 映射而非线性极值——否则一只极端票会把
+ * 其余格子全压成一片浅色。最弱也留 0.45 强度，保证每格都能看出红/绿方向。
+ */
+function pnlCellStyle(pnl: number, rank: number, dark: boolean): { color: string; ink: string } {
+  const base = pnl >= 0
+    ? (dark ? [255, 120, 117] : [199, 54, 47])
+    : (dark ? [115, 209, 61] : [31, 122, 77]);
+  const background = dark ? [17, 26, 30] : [255, 255, 255];
+  const strength = 0.45 + 0.55 * Math.min(1, Math.max(0, rank));
+  const rgb = base.map((channel, index) => Math.round(background[index] + (channel - background[index]) * strength));
+  return { color: `rgb(${rgb.join(',')})`, ink: readableInk(rgb) };
+}
+
+/** 按 |盈亏| 升序给出每只票的分位（0 最弱、1 最强），供色阶取深浅。 */
+function pnlRanks(rows: PnlRow[]): Map<string, number> {
+  const ordered = [...rows].sort((a, b) => Math.abs(a.pnl) - Math.abs(b.pnl));
+  return new Map(ordered.map((row, index) => [row.symbol, ordered.length > 1 ? index / (ordered.length - 1) : 1]));
 }
 
 function MetricLabel({ label, note, placement = 'top' }: { label: string; note: string; placement?: 'top' | 'topLeft' }) {
@@ -336,6 +404,13 @@ export default function BacktestResultSummary() {
   const [billing, setBilling] = useState<BillingState | null>(null);
   const [usage, setUsage] = useState<UsageState | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTabKey>('trades');
+  const [pnlRows, setPnlRows] = useState<PnlRow[] | null>(null);
+  const [pnlLoading, setPnlLoading] = useState(false);
+  const [pnlTruncated, setPnlTruncated] = useState(false);
+  const pnlCache = useRef<Map<string, PnlRow[]>>(new Map());
+  const pnlLoadingRef = useRef<string | null>(null);
+  const { theme } = useThemePreference();
+  const darkTheme = theme === 'dark';
   const [tradePage, setTradePage] = useState<TradePageState | null>(null);
   const [tradePageNumber, setTradePageNumber] = useState(1);
   const [tradeLoading, setTradeLoading] = useState(false);
@@ -501,9 +576,11 @@ export default function BacktestResultSummary() {
     }
   }, [runId]);
 
-  const loadTrades = useCallback(async (page = 1) => {
+  const loadTrades = useCallback(async (page = 1, symbolOverride?: string) => {
     if (!runId) return;
     const requestRunId = runId;
+    // symbolOverride 让「点 treemap 格子跳明细」能在 setTradeSymbol 生效前就用新标的查询。
+    const symbol = symbolOverride ?? tradeSymbol;
     const cursor = page > 1 ? tradeCursors.current[page - 1] : null;
     if (page > 1 && !cursor) return;
     setTradeLoading(true);
@@ -511,7 +588,7 @@ export default function BacktestResultSummary() {
       const nextTradePage = await typedBacktestClient.getTrades(runId, {
         cursor: cursor || undefined,
         pageSize: TRADE_PAGE_SIZE,
-        symbol: tradeSymbol || undefined,
+        symbol: symbol || undefined,
         side: tradeSide || undefined,
         date: tradeDate || undefined
       }, currentDevelopmentUserId());
@@ -588,6 +665,89 @@ export default function BacktestResultSummary() {
   // 重建会把 dataZoom 缩放重置。用 ref 取最新的 loadPositions，处理器就不随它变。
   const loadPositionsRef = useRef(loadPositions);
   loadPositionsRef.current = loadPositions;
+
+  // 点 treemap 格子 → 切到交易明细并按标的筛选；同样用 ref 固定处理器身份。
+  const loadTradesRef = useRef(loadTrades);
+  loadTradesRef.current = loadTrades;
+
+  /**
+   * 汇总每只标的的盈亏贡献。
+   *
+   * 口径：回测结束时引擎会强制平仓（close_positions_on_finish=True），每只票持仓必归零，
+   * 所以「该票所有成交的 netCashFlow 累加」就等于它的最终盈亏（已含佣金/印花税/过户费），
+   * 不需要成本基础。`/trades` 是游标分页且每页上限 100，只能串行翻页拉全量；结果按 runId 缓存。
+   */
+  const loadPnlBySymbol = useCallback(async () => {
+    if (!runId) return;
+    const requestRunId = runId;
+    const cached = pnlCache.current.get(requestRunId);
+    if (cached) {
+      setPnlRows(cached);
+      return;
+    }
+    if (pnlLoadingRef.current === requestRunId) return;
+    pnlLoadingRef.current = requestRunId;
+    setPnlLoading(true);
+    try {
+      const bySymbol = new Map<string, PnlRow>();
+      let cursor: string | undefined;
+      let truncated = false;
+      for (let page = 0; page < PNL_MAX_PAGES; page += 1) {
+        const chunk = await typedBacktestClient.getTrades(requestRunId, { cursor, pageSize: PNL_PAGE_SIZE }, currentDevelopmentUserId());
+        if (activeRunIdRef.current !== requestRunId) return;
+        for (const trade of chunk?.items || []) {
+          if (!trade?.symbol) continue;
+          const row = bySymbol.get(trade.symbol) || { symbol: trade.symbol, name: '', pnl: 0, turnover: 0, tradeCount: 0 };
+          row.pnl += Number(trade.netCashFlow || 0);
+          row.turnover += Math.abs(Number(trade.grossAmount || 0));
+          row.tradeCount += 1;
+          if (!row.name && trade.name) row.name = trade.name;
+          bySymbol.set(trade.symbol, row);
+        }
+        const nextCursor = chunk?.nextCursor || undefined;
+        if (!chunk?.hasNext || !nextCursor) break;
+        cursor = nextCursor;
+        if (page === PNL_MAX_PAGES - 1) truncated = true;
+      }
+      const rows = [...bySymbol.values()].sort((a, b) => b.pnl - a.pnl);
+      pnlCache.current.set(requestRunId, rows);
+      if (activeRunIdRef.current === requestRunId) {
+        setPnlRows(rows);
+        setPnlTruncated(truncated);
+      }
+    } catch {
+      // 个股盈亏只是补充视图：失败时静默隐藏该区块，不打断主结果。
+      if (activeRunIdRef.current === requestRunId) setPnlRows([]);
+    } finally {
+      pnlLoadingRef.current = null;
+      if (activeRunIdRef.current === requestRunId) setPnlLoading(false);
+    }
+  }, [runId]);
+
+  // 切换回测时先清掉上一份聚合，避免短暂显示别的任务的图。
+  useEffect(() => {
+    setPnlRows(null);
+    setPnlTruncated(false);
+  }, [runId]);
+
+  // 必须排在下面「交易明细」那个 effect 之前：同一轮提交里先发出聚合请求，
+  // 后续 tab 的请求才是最后一次调用，不会打乱既有的 getTrades 调用断言。
+  useEffect(() => {
+    if (result?.status === 'succeeded') void loadPnlBySymbol();
+  }, [loadPnlBySymbol, result?.status]);
+
+  const handlePnlSelect = useCallback((symbol: string) => {
+    if (!symbol) return;
+    setTradeSymbol(symbol);
+    setDetailTab('trades');
+    void loadTradesRef.current(1, symbol);
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    detailSectionRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+  }, []);
+
+  const pnlChartEvents = useMemo(() => ({
+    click: (params: { name?: unknown }) => handlePnlSelect(String(params?.name || ''))
+  }), [handlePnlSelect]);
 
   useEffect(() => {
     if (detailTab === 'trades' && result?.status === 'succeeded') loadTrades();
@@ -720,6 +880,68 @@ export default function BacktestResultSummary() {
   }, []);
 
   const returnChartEvents = useMemo(() => ({ click: handleCandleClick }), [handleCandleClick]);
+
+  const pnlGainers = useMemo(() => (pnlRows || []).filter((row) => row.pnl > 0).slice(0, 5), [pnlRows]);
+  const pnlLosers = useMemo(
+    () => [...(pnlRows || [])].filter((row) => row.pnl < 0).sort((a, b) => a.pnl - b.pnl).slice(0, 5),
+    [pnlRows]
+  );
+  const pnlTreemapOption = useMemo(() => {
+    const rows = pnlRows || [];
+    const ranks = pnlRanks(rows);
+    const totalTurnover = rows.reduce((sum, row) => sum + Math.max(row.turnover, 0), 0);
+    return {
+      animation: false,
+      tooltip: {
+        formatter: (params: { data?: PnlTreemapDatum }) => {
+          const datum = params?.data;
+          if (!datum) return '';
+          return [
+            `${datum.name} ${datum.nameLabel || ''}`.trim(),
+            `盈亏：${numberOrDash(datum.pnl)}`,
+            `成交额：${numberOrDash(datum.turnover, 0)}`,
+            `成交笔数：${datum.tradeCount}`
+          ].join('<br/>');
+        }
+      },
+      series: [{
+        type: 'treemap',
+        roam: false,
+        nodeClick: false,
+        breadcrumb: { show: false },
+        top: 4,
+        left: 4,
+        right: 4,
+        bottom: 4,
+        itemStyle: { borderWidth: 1, gapWidth: 1, borderColor: darkTheme ? '#0B1114' : '#FFFFFF' },
+        upperLabel: { show: false },
+        label: {
+          show: true,
+          fontSize: 11,
+          lineHeight: 14,
+          overflow: 'truncate',
+          formatter: (params: { data?: PnlTreemapDatum }) => (
+            params?.data ? `${params.data.name}\n${numberOrDash(params.data.pnl, 0)}` : ''
+          )
+        },
+        data: rows.map((row) => {
+          const style = pnlCellStyle(row.pnl, ranks.get(row.symbol) ?? 0, darkTheme);
+          const share = totalTurnover > 0 ? Math.max(row.turnover, 0) / totalTurnover : 0;
+          return {
+            name: row.symbol,
+            nameLabel: row.name,
+            value: Math.max(row.turnover, 1),
+            pnl: row.pnl,
+            turnover: row.turnover,
+            tradeCount: row.tradeCount,
+            itemStyle: { color: style.color },
+            // 面积占比过小的格子不写字，否则文字会糊成一片。
+            label: { show: share >= 0.02, color: style.ink }
+          };
+        })
+      }]
+    };
+  }, [darkTheme, pnlRows]);
 
   if (loading) return <Card loading title="回测结果" />;
   if (error) return <Card title="回测结果"><Alert type="error" showIcon message="结果加载失败" description={error} action={<Button icon={<ReloadOutlined />} onClick={loadResult}>重试</Button>} /></Card>;
@@ -1014,6 +1236,30 @@ export default function BacktestResultSummary() {
           <Tabs activeKey={detailTab} onChange={(activeKey) => setDetailTab(activeKey as DetailTabKey)} items={detailTabs} />
         </section>
       </div>
+      {pnlLoading && !pnlRows && (
+        <section className="result-stage result-pnl-status" aria-label="个股盈亏分布">
+          <Spin size="small" />
+          <span>正在汇总个股盈亏…</span>
+        </section>
+      )}
+      {pnlRows && pnlRows.length > 0 && (
+        <section className="result-pnl-layout" aria-label="个股盈亏分布" data-testid="result-pnl-panel">
+          <section className="result-stage result-pnl-treemap" aria-label="个股盈亏分布图">
+            <div data-testid="result-pnl-chart">
+              <ResponsiveECharts option={pnlTreemapOption} onEvents={pnlChartEvents} style={{ height: '100%', minHeight: 360 }} />
+            </div>
+          </section>
+          <div className="result-pnl-board">
+            <p className="result-pnl-legend">
+              <span className="result-pnl-swatch up" aria-hidden="true" />盈利 /
+              <span className="result-pnl-swatch down" aria-hidden="true" />亏损：格子面积 = 该股成交额，颜色越浓盈亏越大；点击格子或榜单查看该股成交明细。
+              {pnlTruncated && ' 成交笔数较多，本图仅统计前 4000 笔。'}
+            </p>
+            <PnlRankList title="盈利 Top5" tone="up" rows={pnlGainers} onSelect={handlePnlSelect} />
+            <PnlRankList title="亏损 Top5" tone="down" rows={pnlLosers} onSelect={handlePnlSelect} />
+          </div>
+        </section>
+      )}
       <section className="result-figures" aria-label="核心指标">
         <ResultFigure label="收益率" value={percentOrDash(summary.totalReturn)} note="表示策略在本次回测期间整体增长或缩水的比例。正数表示资产增长，负数表示资产减少。它反映的是这段历史表现，不代表未来结果。" tone={signedTone(summary.totalReturn)} />
         <ResultFigure label="年化收益" value={percentOrDash(summary.annualizedReturn)} note="把本次回测的表现换成一年的参考水平，方便比较不同长度的回测。回测时间较短时，这个数容易被放大，不代表未来一年一定能达到。" tone={signedTone(summary.annualizedReturn)} />
