@@ -805,8 +805,8 @@ test('aggregates per-symbol pnl across every trade page into a treemap and Top5 
   typedBacktestClient.getTrades.mockImplementation(pnlTradesMock({
     first: {
       items: [
-        { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000 },
-        { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000 },
+        { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000, executedAt: '2026-03-04T02:15:00Z' },
+        { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000, executedAt: '2026-08-21T06:40:00Z' },
         { tradeId: 't3', symbol: '000001', name: '平安银行', side: 'buy', netCashFlow: -50000, grossAmount: 50000 }
       ],
       nextCursor: 'c1',
@@ -836,8 +836,16 @@ test('aggregates per-symbol pnl across every trade page into a treemap and Top5 
   const rankLists = panel.querySelectorAll('.result-pnl-rank');
   expect(rankLists[0].textContent).toContain('600519');
   expect(rankLists[0].textContent).toContain('30,000');
+  // 收益率 = 盈亏 ÷ 买入金额（30,000 ÷ 100,000）。
+  expect(rankLists[0].textContent).toContain('30.00%');
+  // 成交额 · 笔数：230,000 = 买 100,000 + 卖 130,000。
+  expect(rankLists[0].textContent).toContain('230,000 · 2 笔');
+  // 持有区间走行 tooltip，不占列宽。
+  expect(rankLists[0].querySelector('.result-pnl-rank-item').getAttribute('title'))
+    .toBe('持有区间：2026-03-04 → 2026-08-21（170 天）');
   expect(rankLists[1].textContent).toContain('000001');
   expect(rankLists[1].textContent).toContain('-30,000');
+  expect(rankLists[1].textContent).toContain('-60.00%');
   expect(rankLists[1].textContent).toContain('300750');
   expect(rankLists[1].textContent).toContain('-20,000');
 });

@@ -152,9 +152,20 @@ const TRADE_PAGE_SIZE = 20;
 const PNL_PAGE_SIZE = 100;
 const PNL_MAX_PAGES = 40;
 /** 单只标的在本次回测里的盈亏贡献：净现金流累加即盈亏（回测结束强制平仓，持仓必归零）。 */
-type PnlRow = { symbol: string; name: string; pnl: number; turnover: number; tradeCount: number };
+type PnlRow = {
+  symbol: string;
+  name: string;
+  pnl: number;
+  /** 成交额（买+卖），用作 treemap 面积。 */
+  turnover: number;
+  /** 买入金额合计，用来算收益率。 */
+  buyAmount: number;
+  tradeCount: number;
+  firstAt?: string;
+  lastAt?: string;
+};
 /** treemap 数据项：节点名用代码，中文名另存 nameLabel 供 tooltip 使用。 */
-type PnlTreemapDatum = { name: string; nameLabel: string; value: number; pnl: number; turnover: number; tradeCount: number };
+type PnlTreemapDatum = { name: string; nameLabel: string; value: number; pnl: number; turnover: number; tradeCount: number; returnRate: number | null };
 
 function ResultPagination({
   currentPage,
@@ -206,9 +217,17 @@ function PnlRankList({ title, tone, rows, onSelect }: {
         <ol className="result-pnl-rank-list">
           {rows.map((row) => (
             <li key={row.symbol}>
-              <button type="button" className="result-pnl-rank-item" onClick={() => onSelect(row.symbol)}>
+              <button
+                type="button"
+                className="result-pnl-rank-item"
+                title={`持有区间：${pnlHoldingRange(row)}`}
+                onClick={() => onSelect(row.symbol)}
+              >
                 <span className="result-pnl-rank-symbol">{row.symbol}</span>
-                <span className="result-pnl-rank-name">{row.name || '--'}</span>
+                {/* 名称要 worker 从数据集带出来才有；缺了就留空占位，保证各行的数字列对齐。 */}
+                <span className="result-pnl-rank-name">{row.name || ''}</span>
+                <span className="result-pnl-rank-return">{percentOrDash(pnlReturnRate(row))}</span>
+                <span className="result-pnl-rank-meta">{numberOrDash(row.turnover, 0)} · {row.tradeCount} 笔</span>
                 <span className="result-pnl-rank-value">{numberOrDash(row.pnl, 0)}</span>
               </button>
             </li>
@@ -282,6 +301,21 @@ function pnlCellStyle(pnl: number, rank: number, dark: boolean): { color: string
 function pnlRanks(rows: PnlRow[]): Map<string, number> {
   const ordered = [...rows].sort((a, b) => Math.abs(a.pnl) - Math.abs(b.pnl));
   return new Map(ordered.map((row, index) => [row.symbol, ordered.length > 1 ? index / (ordered.length - 1) : 1]));
+}
+
+/** 收益率 = 盈亏 ÷ 买入金额；没有买入金额（数据缺失）时返回 null 而不是 0。 */
+function pnlReturnRate(row: PnlRow): number | null {
+  return row.buyAmount > 0 ? row.pnl / row.buyAmount : null;
+}
+
+/** 持有区间：首次买入到末次卖出的日期与自然日跨度，用于行 tooltip。 */
+function pnlHoldingRange(row: PnlRow): string {
+  if (!row.firstAt || !row.lastAt) return '--';
+  const first = new Date(row.firstAt);
+  const last = new Date(row.lastAt);
+  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return '--';
+  const days = Math.max(0, Math.round((last.getTime() - first.getTime()) / 86_400_000));
+  return `${row.firstAt.slice(0, 10)} → ${row.lastAt.slice(0, 10)}（${days} 天）`;
 }
 
 function MetricLabel({ label, note, placement = 'top' }: { label: string; note: string; placement?: 'top' | 'topLeft' }) {
@@ -697,11 +731,20 @@ export default function BacktestResultSummary() {
         if (activeRunIdRef.current !== requestRunId) return;
         for (const trade of chunk?.items || []) {
           if (!trade?.symbol) continue;
-          const row = bySymbol.get(trade.symbol) || { symbol: trade.symbol, name: '', pnl: 0, turnover: 0, tradeCount: 0 };
+          const row = bySymbol.get(trade.symbol) || {
+            symbol: trade.symbol, name: '', pnl: 0, turnover: 0, buyAmount: 0, tradeCount: 0
+          };
+          const gross = Math.abs(Number(trade.grossAmount || 0));
           row.pnl += Number(trade.netCashFlow || 0);
-          row.turnover += Math.abs(Number(trade.grossAmount || 0));
+          row.turnover += gross;
+          if (trade.side === 'buy') row.buyAmount += gross;
           row.tradeCount += 1;
           if (!row.name && trade.name) row.name = trade.name;
+          // 成交时间都是同一格式的 UTC ISO 串，字典序即时间序。
+          if (trade.executedAt) {
+            if (!row.firstAt || trade.executedAt < row.firstAt) row.firstAt = trade.executedAt;
+            if (!row.lastAt || trade.executedAt > row.lastAt) row.lastAt = trade.executedAt;
+          }
           bySymbol.set(trade.symbol, row);
         }
         const nextCursor = chunk?.nextCursor || undefined;
@@ -899,6 +942,7 @@ export default function BacktestResultSummary() {
           return [
             `${datum.name} ${datum.nameLabel || ''}`.trim(),
             `盈亏：${numberOrDash(datum.pnl)}`,
+            `收益率：${percentOrDash(datum.returnRate)}`,
             `成交额：${numberOrDash(datum.turnover, 0)}`,
             `成交笔数：${datum.tradeCount}`
           ].join('<br/>');
@@ -934,6 +978,7 @@ export default function BacktestResultSummary() {
             pnl: row.pnl,
             turnover: row.turnover,
             tradeCount: row.tradeCount,
+            returnRate: pnlReturnRate(row),
             itemStyle: { color: style.color },
             // 面积占比过小的格子不写字，否则文字会糊成一片。
             label: { show: share >= 0.02, color: style.ink }
