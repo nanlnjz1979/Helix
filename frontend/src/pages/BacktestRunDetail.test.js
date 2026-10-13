@@ -219,7 +219,7 @@ test('shows stored backtest metrics on the run detail page', async () => {
   expect(screen.getByRole('button', { name: '查看结果' })).toBeInTheDocument();
 });
 
-test('renders structured logs and loads the next page with its cursor', async () => {
+test('renders structured logs and loads the next page via infinite scroll', async () => {
   typedBacktestClient.getRun.mockResolvedValue({
     runId: 'bt_1', status: 'succeeded', progress: 100, currentStage: '已完成'
   });
@@ -233,14 +233,26 @@ test('renders structured logs and loads the next page with its cursor', async ()
       page: { nextCursor: null, hasNext: false, pageSize: 50, total: 2 }
     });
 
+  // 无限滚动：哨兵进入视口时触发下一页加载。jsdom 默认不实现 IntersectionObserver，
+  // 这里在挂载前注入一个同步回调桩，让「相交」可控。
+  const callbacks = [];
+  global.IntersectionObserver = class {
+    constructor(cb) { callbacks.push(cb); }
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  };
+
   renderPage();
 
   expect(await screen.findByText('数据加载完成')).toBeInTheDocument();
   expect(screen.getByText('已提交，等待 Worker')).toHaveClass('backtest-log-stage');
-  await userEvent.click(screen.getByRole('button', { name: '加载下一页日志' }));
+  // 触发哨兵相交，让组件自动加载下一页
+  callbacks.forEach((cb) => cb([{ isIntersecting: true }]));
 
   expect(await screen.findByText('执行失败')).toBeInTheDocument();
   expect(typedBacktestClient.getLogs).toHaveBeenLastCalledWith('bt_1', { cursor: '7', limit: 50 }, undefined);
+  global.IntersectionObserver = undefined;
 });
 
 test('shows the trading-day stage and elapsed time while a run is executing', async () => {
@@ -290,8 +302,9 @@ test('keeps the refresh button idle and leaves logs alone during a background po
 
   renderPage();
 
-  const refresh = await screen.findByRole('button', { name: /刷新$/ });
-  await waitFor(() => expect(refresh).not.toHaveClass('ant-btn-loading'));
+  // 日志卡片的「刷新」按钮：现在运行状态卡也有刷新，用 getAllByRole 再取日志那个。
+  const refreshButtons = await screen.findAllByRole('button', { name: /刷新$/ });
+  await waitFor(() => refreshButtons.forEach((btn) => expect(btn).not.toHaveClass('ant-btn-loading')));
   const logsBefore = typedBacktestClient.getLogs.mock.calls.length;
   const runsBefore = typedBacktestClient.getRun.mock.calls.length;
   await waitFor(() => {
@@ -299,7 +312,7 @@ test('keeps the refresh button idle and leaves logs alone during a background po
   }, { timeout: 4000 });
 
   expect(typedBacktestClient.getLogs.mock.calls.length).toBe(logsBefore);
-  expect(refresh).not.toHaveClass('ant-btn-loading');
+  refreshButtons.forEach((btn) => expect(btn).not.toHaveClass('ant-btn-loading'));
 });
 
 test('isolates log loading failures and retries without losing run status', async () => {
@@ -314,7 +327,7 @@ test('isolates log loading failures and retries without losing run status', asyn
 
   expect(await screen.findByText('运行策略')).toBeInTheDocument();
   expect(await screen.findByText('日志加载失败')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: '重试日志' }));
+  await userEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
   expect(await screen.findByText('暂无运行日志')).toBeInTheDocument();
   expect(screen.getByText('42%')).toBeInTheDocument();
 });

@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Empty, Progress, Space, Tag, Typography } from 'antd';
-import { ArrowLeftOutlined, ReloadOutlined, StopOutlined, RedoOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Descriptions, Empty, Input, Progress, Select, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
+import {
+  ArrowLeftOutlined, ReloadOutlined, StopOutlined, RedoOutlined,
+  CopyOutlined, DownloadOutlined, VerticalAlignBottomOutlined
+} from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { typedBacktestClient } from '../services/typedHelixApi';
 import { BACKTEST_TERMINAL_STATUSES, useBacktestEventStream } from '../hooks/useBacktestEventStream';
@@ -126,6 +129,13 @@ export default function BacktestRunDetail() {
   const [logLoading, setLogLoading] = useState(true);
   const [appendingLogs, setAppendingLogs] = useState(false);
   const [logError, setLogError] = useState('');
+  // 日志浏览：筛选 / 搜索 / 折叠重复 / 换行开关。
+  const [logLevelFilter, setLogLevelFilter] = useState();
+  const [logKeyword, setLogKeyword] = useState('');
+  const [logRegex, setLogRegex] = useState(false);
+  const [wrapLines, setWrapLines] = useState(true);
+  const [collapsedGroups, setCollapsedGroups] = useState({});
+  const [showDownloadedToast, setShowDownloadedToast] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const runRequestSequence = useRef(0);
   const logRequestSequence = useRef(0);
@@ -206,6 +216,22 @@ export default function BacktestRunDetail() {
       }
     }
   }, [runId]);
+
+  // 无限滚动：哨兵进入视口时自动加载下一页。追加过程中不再触发，避免重复请求。
+  const sentinelRef = useRef(null);
+  const hasNextPage = Boolean(logPage.page?.hasNext);
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      const [entry] = entries;
+      if (!entry?.isIntersecting) return;
+      if (appendingLogs || !hasNextPage) return;
+      loadLogs(logPage.page?.nextCursor, true);
+    }, { rootMargin: '240px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [appendingLogs, hasNextPage, loadLogs, logPage.page?.nextCursor]);
 
   useEffect(() => {
     loadLogs();
@@ -299,6 +325,115 @@ export default function BacktestRunDetail() {
     onTerminal: handleStreamTerminal,
     onError: handleStreamError
   });
+
+  // 日志过滤：按级别 + 关键字（支持正则）。正则非法时回退为字面量匹配，避免页面崩。
+  const keywordMatcher = useMemo(() => {
+    const kw = logKeyword.trim();
+    if (!kw) return null;
+    if (logRegex) {
+      try { return { regex: new RegExp(kw, 'i'), literal: null }; }
+      catch { return { regex: null, literal: kw.toLowerCase() }; }
+    }
+    return { regex: null, literal: kw.toLowerCase() };
+  }, [logKeyword, logRegex]);
+
+  const matchEntry = useCallback((entry) => {
+    if (logLevelFilter && entry.level !== logLevelFilter) return false;
+    const m = keywordMatcher;
+    if (!m) return true;
+    const text = String(entry.message || '').toLowerCase();
+    if (m.regex) return m.regex.test(String(entry.message || ''));
+    return text.includes(m.literal);
+  }, [keywordMatcher, logLevelFilter]);
+
+  // 连续相同 message 折叠成一组：同一行连续出现就归到 first.sequence，count = 连续条数。
+  const collapsedRows = useMemo(() => {
+    const rows = [];
+    logPage.items.forEach((entry) => {
+      const prev = rows[rows.length - 1];
+      if (prev && prev.message === entry.message && prev.level === entry.level && prev.stage === entry.stage) {
+        prev.count += 1;
+        prev.lastSequence = entry.sequence;
+        prev.lastOccurredAt = entry.occurredAt;
+        return;
+      }
+      rows.push({ ...entry, count: 1, first: entry, lastSequence: entry.sequence, lastOccurredAt: entry.occurredAt });
+    });
+    return rows;
+  }, [logPage.items]);
+
+  const filteredRows = useMemo(
+    () => collapsedRows.filter((row) => matchEntry(row.first)),
+    [collapsedRows, matchEntry]
+  );
+
+  // 高亮命中关键字（字面量分段；正则不逐段拆，整段标黄）。
+  const renderHighlighted = useCallback((text) => {
+    const value = String(text || '');
+    const m = keywordMatcher;
+    if (!m) return value;
+    if (m.regex) {
+      const parts = value.split(m.regex);
+      const matches = value.match(m.regex) || [];
+      const out = [];
+      parts.forEach((part, i) => {
+        out.push(part);
+        if (i < matches.length) out.push(<mark key={i} className="backtest-log-hit">{matches[i]}</mark>);
+      });
+      return out;
+    }
+    const lower = value.toLowerCase();
+    const needle = m.literal;
+    const out = [];
+    let i = 0;
+    while (i < value.length) {
+      const idx = lower.indexOf(needle, i);
+      if (idx < 0) { out.push(value.slice(i)); break; }
+      if (idx > i) out.push(value.slice(i, idx));
+      out.push(<mark key={i} className="backtest-log-hit">{value.slice(idx, idx + needle.length)}</mark>);
+      i = idx + needle.length;
+    }
+    return out;
+  }, [keywordMatcher]);
+
+  // 复制 / 下载：导出「当前筛选后」的文本（一行一条），便于贴给别人或存档。
+  const buildLogText = useCallback(() => filteredRows.map((row) => {
+    const head = `${row.level}\t${STAGE_LABELS[row.stage] || row.stage || '--'}\t`;
+    const tail = row.count > 1 ? `\t(×${row.count})` : '';
+    return `${head}${row.message}${tail}`;
+  }).join('\n'), [filteredRows]);
+
+  const copyLogs = useCallback(async () => {
+    const text = buildLogText();
+    try {
+      await navigator.clipboard.writeText(text);
+      message.success(`已复制 ${filteredRows.length} 行`);
+    } catch {
+      message.error('复制失败：浏览器未授权剪贴板');
+    }
+  }, [buildLogText, filteredRows.length]);
+
+  const downloadLogs = useCallback(() => {
+    const text = buildLogText();
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${runId || 'backtest'}.log`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    setShowDownloadedToast(true);
+    setTimeout(() => setShowDownloadedToast(false), 2000);
+  }, [buildLogText, runId]);
+
+  const logBodyRef = useRef(null);
+  const scrollToLatest = useCallback(() => {
+    const el = logBodyRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, []);
 
   const statusLabel = useMemo(() => STATUS_LABELS[run?.status] || run?.status || '未知', [run]);
   const headline = stageText(run);
@@ -410,39 +545,100 @@ export default function BacktestRunDetail() {
       {run?.status === 'failed' || run?.status === 'timed_out' ? (
         <Alert type="error" showIcon message="回测未成功" description={run.errorMessage || run.errorCode || '执行器未返回可用结果。'} />
       ) : null}
-      <Card title="运行日志" extra={<Button icon={<ReloadOutlined />} onClick={() => loadLogs()} loading={logLoading}>刷新日志</Button>}>
-        {logLoading && !appendingLogs && <Text type="secondary">日志加载中...</Text>}
-        {!logLoading && logError && (
-          <Alert
-            type="error"
-            showIcon
-            message="日志加载失败"
-            description={logError}
-            action={<Button onClick={() => loadLogs()}>重试日志</Button>}
-          />
-        )}
-        {!logLoading && !logError && logPage.items.length === 0 && <Empty description="暂无运行日志" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-        {logPage.items.length > 0 && !(logLoading && !appendingLogs) && (
-          <Space direction="vertical" size={8} style={{ width: '100%' }}>
-            {logPage.items.map((entry) => (
-              <div key={entry.sequence} className="backtest-log-entry">
-                <Tag className="backtest-log-level" color={entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : 'blue'}>{entry.level}</Tag>
-                <Text className="backtest-log-stage" type="secondary" title={STAGE_LABELS[entry.stage] || entry.stage || '--'}>
-                  {STAGE_LABELS[entry.stage] || entry.stage || '--'}
-                </Text>
-                <Text className="backtest-log-message">{entry.message}</Text>
-                <Text className="backtest-log-time" type="secondary">
-                  #{entry.sequence}{entry.occurredAt ? ` · ${formatTime(entry.occurredAt)}` : ''}
-                </Text>
-              </div>
-            ))}
+      <Card
+        title="运行日志"
+        extra={(
+          <Space size={6} wrap>
+            <Tooltip title="复制当前筛选结果"><Button size="small" icon={<CopyOutlined />} onClick={copyLogs}>复制</Button></Tooltip>
+            <Tooltip title="下载当前筛选结果为 .log"><Button size="small" icon={<DownloadOutlined />} onClick={downloadLogs}>下载</Button></Tooltip>
+            {showDownloadedToast && <Text type="success" style={{ fontSize: 12 }}>已下载</Text>}
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => loadLogs()} loading={logLoading}>刷新</Button>
           </Space>
         )}
-        {!logLoading && !logError && logPage.page?.hasNext && (
-          <Button style={{ marginTop: 12 }} loading={appendingLogs} onClick={() => loadLogs(logPage.page.nextCursor, true)}>
-            加载下一页日志
-          </Button>
-        )}
+      >
+        <div className="backtest-log-toolbar">
+          <Select
+            allowClear
+            size="small"
+            placeholder="级别"
+            style={{ width: 110 }}
+            value={logLevelFilter}
+            onChange={setLogLevelFilter}
+            options={[{ value: 'info', label: 'info' }, { value: 'warning', label: 'warning' }, { value: 'error', label: 'error' }]}
+          />
+          <Input.Search
+            size="small"
+            allowClear
+            style={{ width: 220 }}
+            placeholder="搜索关键字"
+            value={logKeyword}
+            onChange={(e) => setLogKeyword(e.target.value)}
+          />
+          <Tooltip title={logRegex ? '当前为正则匹配' : '当前为字面量匹配'}>
+            <Space size={4}>
+              <Text type="secondary" style={{ fontSize: 12 }}>正则</Text>
+              <Switch size="small" checked={logRegex} onChange={setLogRegex} />
+            </Space>
+          </Tooltip>
+          <Tooltip title={wrapLines ? '长行换行显示' : '长行横向滚动'}>
+            <Space size={4}>
+              <Text type="secondary" style={{ fontSize: 12 }}>换行</Text>
+              <Switch size="small" checked={wrapLines} onChange={setWrapLines} />
+            </Space>
+          </Tooltip>
+          <Button size="small" icon={<VerticalAlignBottomOutlined />} onClick={scrollToLatest}>最新</Button>
+        </div>
+        <div className={`backtest-log-body${wrapLines ? '' : ' nowrap'}`} ref={logBodyRef}>
+          {logLoading && !appendingLogs && <Text type="secondary">日志加载中...</Text>}
+          {!logLoading && logError && (
+            <Alert
+              type="error"
+              showIcon
+              message="日志加载失败"
+              description={logError}
+              action={<Button onClick={() => loadLogs()}>重试</Button>}
+            />
+          )}
+          {!logLoading && !logError && logPage.items.length === 0 && <Empty description="暂无运行日志" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+          {logPage.items.length > 0 && !(logLoading && !appendingLogs) && filteredRows.length === 0 && (
+            <Empty description="没有匹配的日志" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          )}
+          {logPage.items.length > 0 && !(logLoading && !appendingLogs) && filteredRows.length > 0 && (
+            filteredRows.map((row) => {
+              const key = row.first.sequence;
+              const collapsed = row.count > 1 && collapsedGroups[key];
+              return (
+                <div key={key} className="backtest-log-entry">
+                  <Tag className="backtest-log-level" color={row.level === 'error' ? 'error' : row.level === 'warning' ? 'warning' : 'blue'}>{row.level}</Tag>
+                  <Text className="backtest-log-stage" type="secondary" title={STAGE_LABELS[row.stage] || row.stage || '--'}>
+                    {STAGE_LABELS[row.stage] || row.stage || '--'}
+                  </Text>
+                  <Text className="backtest-log-message">{renderHighlighted(row.message)}</Text>
+                  <Text className="backtest-log-time" type="secondary">
+                    {row.count > 1 ? (
+                      <Button type="link" size="small" className="backtest-log-collapse" onClick={() => setCollapsedGroups((c) => ({ ...c, [key]: !c[key] }))}>
+                        {collapsed ? `展开 ×${row.count}` : `折叠 ×${row.count}`}
+                      </Button>
+                    ) : null}
+                    {`#${row.first.sequence}`}
+                    {row.count > 1 ? `–#${row.lastSequence}` : ''}
+                    {row.first.occurredAt ? ` · ${formatTime(row.first.occurredAt)}` : ''}
+                  </Text>
+                  {row.count > 1 && collapsed ? (
+                    <Text className="backtest-log-repeats" type="secondary">
+                      以下 {row.count} 行相同，最近一次 #{row.lastSequence}{row.lastOccurredAt ? ` · ${formatTime(row.lastOccurredAt)}` : ''}
+                    </Text>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+          <div ref={sentinelRef} className="backtest-log-sentinel" />
+          {appendingLogs && <Text type="secondary">正在加载更多...</Text>}
+          {!logLoading && !logError && !logPage.page?.hasNext && logPage.items.length > 0 && (
+            <Text type="secondary" className="backtest-log-end">已到底部，共 {filteredRows.length} 条匹配</Text>
+          )}
+        </div>
       </Card>
       {run?.status === 'cancelling' && <Text type="secondary">取消请求已提交，执行器确认后任务才会进入“已取消”。</Text>}
     </Space>

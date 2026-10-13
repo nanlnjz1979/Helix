@@ -1,9 +1,39 @@
+/* 运行日志面板：筛选栏置顶、正文等宽可滚动、命中高亮、连续重复折叠。 */
+
+.backtest-log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 0;
+  background: inherit;
+}
+
+.backtest-log-body {
+  max-height: 520px;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+/* 不换行模式：长行横向滚动，行内不软折，便于对齐看数字。 */
+.backtest-log-body.nowrap .backtest-log-message {
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
 .backtest-log-entry {
   display: grid;
   grid-template-columns: 56px minmax(164px, 190px) minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px 12px;
   width: 100%;
+  /* 等宽：日志里的数字/股票代码对齐了才好读。 */
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .backtest-log-level {
@@ -21,11 +51,44 @@
 .backtest-log-message {
   min-width: 0;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .backtest-log-time {
   white-space: nowrap;
   text-align: right;
+}
+
+/* 折叠组里那条「以下 N 行相同」的提示，独占一行。 */
+.backtest-log-repeats {
+  grid-column: 1 / -1;
+  font-style: italic;
+}
+
+.backtest-log-collapse.ant-btn-link {
+  padding: 0;
+  height: auto;
+  font-size: 12px;
+}
+
+/* 命中关键字高亮：用浅黄底，暗色下也保证可读。 */
+.backtest-log-hit {
+  background: rgba(250, 219, 95, 0.55);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* 哨兵：无限滚动的触发点，不可见但需要占位参与布局。 */
+.backtest-log-sentinel {
+  height: 1px;
+  margin-top: 8px;
+}
+
+.backtest-log-end {
+  display: block;
+  text-align: center;
+  padding: 12px 0;
 }
 
 @media (max-width: 640px) {
