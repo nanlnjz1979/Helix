@@ -5,8 +5,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import BacktestCreate, {
-  buildBacktestRequest, formatStrategyParameters, normalizeDateRangeForDataset
+  buildBacktestRequest, normalizeDateRangeForDataset
 } from './BacktestCreate';
+import { collectStrategyParameters, initialStrategyParamValues, parseStrategyParams } from '../utils/strategyParams';
 import { typedBacktestClient, typedDatasetClient, typedStrategyClient } from '../services/typedHelixApi';
 
 jest.mock('../services/typedHelixApi', () => ({
@@ -101,8 +102,9 @@ test('builds an automatic-universe request without client symbols or points', ()
 });
 
 test('parses strategy parameters from the raw textarea string', () => {
-  // 表单里这个字段始终是字符串（TextArea 的 value 就是它），解析必须放到提交这一步；
-  // 之前是在 onChange 里把解析后的对象写回同一个字段，界面就变成了 "[object Object]"。
+  // 页面现在用表单收集参数，但 buildBacktestRequest 仍保留字符串分支（防御性 + 便于
+  // 将来加「直接编辑 JSON」入口）；解析必须放在提交这一步，否则 TextArea 的 value
+  // 会变成对象、界面显示 "[object Object]"。
   const request = buildBacktestRequest({
     strategyVersionId: 'sv_1',
     parameters: '{"beforeStartDays": 400}',
@@ -196,20 +198,53 @@ test('keeps a manually chosen entry point when the strategy declaration cannot b
   expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
 });
 
-test('formatStrategyParameters drops the entry point and renders nothing when empty', () => {
-  // 入口契约在页面上有独立的下拉框，不该再出现在参数框里。
-  expect(formatStrategyParameters({ beforeStartDays: 400, strategyEntryPoint: 'qwesdk_script_v1' }))
-    .toBe('{\n  "beforeStartDays": 400\n}');
-  // 只剩入口契约时等于没有可填参数，返回空串让占位符显示出来。
-  expect(formatStrategyParameters({ strategyEntryPoint: 'qwesdk_callback_v1' })).toBe('');
-  expect(formatStrategyParameters(null)).toBe('');
-  expect(formatStrategyParameters([1, 2])).toBe('');
+const sampleCode = [
+  'class StrategyParams:',
+  '    def __init__(self):',
+  '        self.window = 20 # 突破窗口',
+  '        self.maxUnits = 4 # 最多持有单位数',
+  '        self.enforceCap = True # 是否按市值复核上限',
+  "        self.pool = 'hs300' # 股票池"
+].join('\n');
+
+test('parseStrategyParams reads declarations, descriptions and types', () => {
+  expect(parseStrategyParams(sampleCode)).toEqual([
+    { name: 'window', value: 20, description: '突破窗口', type: 'number' },
+    { name: 'maxUnits', value: 4, description: '最多持有单位数', type: 'number' },
+    { name: 'enforceCap', value: true, description: '是否按市值复核上限', type: 'boolean' },
+    { name: 'pool', value: 'hs300', description: '股票池', type: 'string' }
+  ]);
+  // 没有 # 描述的行不算参数：描述就是表单标签，缺了没法展示。
+  expect(parseStrategyParams('class StrategyParams:\n    def __init__(self):\n        self.window = 20\n')).toEqual([]);
+  expect(parseStrategyParams('')).toEqual([]);
 });
 
-test('prefills the parameters box from the selected strategy', async () => {
+test('initialStrategyParamValues prefers saved values and coerces types', () => {
+  const parsed = parseStrategyParams(sampleCode);
+  expect(initialStrategyParamValues(parsed, { window: '30', enforceCap: 'true', strategyEntryPoint: 'x' }))
+    .toEqual({ window: 30, maxUnits: 4, enforceCap: true, pool: 'hs300' });
+  expect(initialStrategyParamValues(parsed, null)).toEqual({ window: 20, maxUnits: 4, enforceCap: true, pool: 'hs300' });
+});
+
+test('collectStrategyParameters keeps extra keys and drops the entry point', () => {
+  const parsed = parseStrategyParams(sampleCode);
+  const collected = collectStrategyParameters(
+    parsed,
+    { window: 30, maxUnits: 4, enforceCap: true, pool: 'hs300' },
+    { window: 20, factorBacktest: { id: 'fr_1' }, strategyEntryPoint: 'qwesdk_script_v1' }
+  );
+  // 不属于 StrategyParams 的键（factorBacktest）必须保留；入口契约交给独立下拉框，不在这里出现。
+  expect(collected).toEqual({ factorBacktest: { id: 'fr_1' }, window: 30, maxUnits: 4, enforceCap: true, pool: 'hs300' });
+  expect(collected).not.toHaveProperty('strategyEntryPoint');
+});
+
+test('prefills the parameter form from the selected strategy code', async () => {
   typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_1', name: '均线策略' }] });
   typedStrategyClient.listVersions.mockResolvedValue({ items: [{ id: 'sv_1', versionNo: 1, codeHash: 'sha256:a', status: 'published' }] });
-  typedStrategyClient.get.mockResolvedValue({ parameters: { beforeStartDays: 400, strategyEntryPoint: 'qwesdk_script_v1' } });
+  typedStrategyClient.get.mockResolvedValue({
+    code: sampleCode,
+    parameters: { maxUnits: 6, strategyEntryPoint: 'qwesdk_script_v1' }
+  });
 
   render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
   await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
@@ -217,15 +252,19 @@ test('prefills the parameters box from the selected strategy', async () => {
   fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
   fireEvent.click(await screen.findByText('均线策略', { selector: '.ant-select-item-option-content' }));
 
-  const textarea = screen.getByPlaceholderText('{"window": 20}');
-  await waitFor(() => expect(textarea).toHaveValue('{\n  "beforeStartDays": 400\n}'));
-  expect(textarea.value).not.toContain('strategyEntryPoint');
+  // 按代码里的 StrategyParams 渲染成带描述的字段；保存过的值（maxUnits=6）优先于代码默认值（4）。
+  const maxUnits = await screen.findByLabelText(/maxUnits · 最多持有单位数/);
+  expect(maxUnits.value).toBe('6');
+  expect(screen.getByLabelText(/window · 突破窗口/).value).toBe('20');
+  expect(screen.getByLabelText(/pool · 股票池/).value).toBe('hs300');
+  // 入口契约由独立下拉框负责，不该出现在参数表单里。
+  expect(screen.queryByText(/strategyEntryPoint/)).not.toBeInTheDocument();
 });
 
 test('keeps edited parameters when the same strategy is resolved again', async () => {
   typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_1', name: '均线策略' }] });
   typedStrategyClient.listVersions.mockResolvedValue({ items: [{ id: 'sv_1', versionNo: 1, codeHash: 'sha256:a', status: 'published' }] });
-  typedStrategyClient.get.mockResolvedValue({ parameters: { beforeStartDays: 400 } });
+  typedStrategyClient.get.mockResolvedValue({ code: sampleCode, parameters: {} });
   // 首次数据集目录失败 → 出现「重试目录」；重试后成功，会把同一个策略再解析一次。
   typedDatasetClient.listReady.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [] });
 
@@ -235,15 +274,15 @@ test('keeps edited parameters when the same strategy is resolved again', async (
     </MemoryRouter>
   );
 
-  const textarea = await screen.findByPlaceholderText('{"window": 20}');
-  await waitFor(() => expect(textarea).toHaveValue('{\n  "beforeStartDays": 400\n}'));
+  const pool = await screen.findByLabelText(/pool · 股票池/);
+  await waitFor(() => expect(pool.value).toBe('hs300'));
 
-  fireEvent.change(textarea, { target: { value: '{"beforeStartDays": 800}' } });
+  fireEvent.change(pool, { target: { value: 'zz500' } });
   fireEvent.click(screen.getByRole('button', { name: /重试目录/ }));
 
   // 同一策略被再次解析时不能覆盖用户已经改过的内容
   await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledTimes(2));
-  expect(textarea).toHaveValue('{"beforeStartDays": 800}');
+  expect(pool.value).toBe('zz500');
 });
 
 test('clamps a backtest date range to the selected dataset coverage', () => {

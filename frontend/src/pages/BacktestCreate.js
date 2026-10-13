@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, DatePicker, Form, Input, InputNumber, Select, Space, message } from 'antd';
+import { Alert, Button, DatePicker, Form, Input, InputNumber, Select, Space, Switch, message } from 'antd';
 import { ArrowLeftOutlined, CalculatorOutlined, PlayCircleOutlined, ReloadOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -8,6 +8,7 @@ import {
   typedDatasetClient,
   typedStrategyClient
 } from '../services/typedHelixApi';
+import { collectStrategyParameters, initialStrategyParamValues, parseStrategyParams } from '../utils/strategyParams';
 import './backtestCreate.css';
 
 const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
@@ -32,20 +33,6 @@ function datasetVersionChoiceLabel(dataset) {
     ? `${dataset.coverageStart} 至 ${dataset.coverageEnd}`
     : '';
   return [`版本 ${dataset.version}`, coverage].filter(Boolean).join(' · ');
-}
-
-/**
- * 把策略里保存的参数转成「策略参数」框里的文本。
- *
- * 去掉 strategyEntryPoint：页面上有独立的「策略运行方式」下拉框管它，
- * 同一件事在两处出现只会让人不知道以哪个为准。
- * 没有可填的参数时返回空串，让占位符显示出来，而不是塞一个 '{}' 让人以为要改。
- */
-export function formatStrategyParameters(parameters) {
-  const source = parameters && typeof parameters === 'object' && !Array.isArray(parameters) ? parameters : {};
-  const rest = { ...source };
-  delete rest.strategyEntryPoint;
-  return Object.keys(rest).length > 0 ? JSON.stringify(rest, null, 2) : '';
 }
 
 export function buildBacktestRequest(values, dataset) {
@@ -150,6 +137,10 @@ export default function BacktestCreate() {
   const strategyEntryPointRequest = useRef(0);
   // 记录「参数框已经为哪个策略回填过」，避免同一策略被重复解析时覆盖用户改过的内容。
   const strategyParametersPrefilledFor = useRef(null);
+  // 从选中策略的代码解析出的 StrategyParams 声明；saved 是策略保存的原始 parameters，
+  // 用来保留不属于 StrategyParams 的键（如 factorBacktest 元数据）。
+  const [strategyParams, setStrategyParams] = useState([]);
+  const [savedStrategyParameters, setSavedStrategyParameters] = useState({});
 
   const loadStrategyEntryPoint = useCallback(async (strategyId) => {
     const requestId = ++strategyEntryPointRequest.current;
@@ -158,7 +149,8 @@ export default function BacktestCreate() {
     // 策略声明之后才覆盖；读不到就保持当前选择不动。
     if (!strategyId) {
       form.setFieldValue('strategyEntryPoint', 'qwesdk_callback_v1');
-      form.setFieldValue('parameters', '');
+      setStrategyParams([]);
+      setSavedStrategyParameters({});
       strategyParametersPrefilledFor.current = null;
       return;
     }
@@ -171,14 +163,21 @@ export default function BacktestCreate() {
           ? 'qwesdk_script_v1'
           : 'qwesdk_callback_v1'
       );
-      // 回填策略里保存的参数，省掉每次跑回测都要手敲一遍。只在该策略第一次解析时回填：
-      // 重新取目录会把同一个策略再解析一次，那时用户可能已经改过框里的内容，不能覆盖。
+      // 参数表单从代码里的 StrategyParams 解析：保存过的值优先，代码里的默认值兜底。
+      const parsed = parseStrategyParams(strategy?.code);
+      setStrategyParams(parsed);
+      setSavedStrategyParameters(strategy?.parameters || {});
+      // 只在该策略第一次解析时回填：重新取目录会把同一个策略再解析一次，那时用户可能已经改过表单。
       if (strategyParametersPrefilledFor.current !== strategyId) {
         strategyParametersPrefilledFor.current = strategyId;
-        form.setFieldValue('parameters', formatStrategyParameters(strategy?.parameters));
+        form.setFieldValue('strategyParams', initialStrategyParamValues(parsed, strategy?.parameters));
       }
     } catch {
-      // 读不到策略声明时保持用户当前的选择，不要退回默认值。
+      // 读不到策略声明时保持用户手选的入口不动，但参数列表必须清空——否则会显示上一个策略的参数。
+      if (requestId === strategyEntryPointRequest.current) {
+        setStrategyParams([]);
+        setSavedStrategyParameters({});
+      }
     }
   }, [form]);
 
@@ -274,6 +273,12 @@ export default function BacktestCreate() {
     ? selectedStrategyVersions.length > 0
     : runnableVersions.length > 0;
 
+  // 参数控件绑在表单的 strategyParams 下；提交前与策略保存的其它参数合成最终的 parameters。
+  const withStrategyParameters = useCallback((values) => ({
+    ...values,
+    parameters: collectStrategyParameters(strategyParams, values?.strategyParams, savedStrategyParameters)
+  }), [savedStrategyParameters, strategyParams]);
+
   const handleQuote = async () => {
     let values;
     try {
@@ -287,7 +292,7 @@ export default function BacktestCreate() {
     try {
       const dataset = datasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
       if (!dataset) throw new Error('请选择有效的数据集版本');
-      request = buildBacktestRequest(values, dataset);
+      request = buildBacktestRequest(withStrategyParameters(values), dataset);
     } catch (error) {
       setQuoteError(null);
       setPointsError('请先补全回测输入后获取报价');
@@ -331,9 +336,9 @@ export default function BacktestCreate() {
     }
     let request;
     try {
-      request = buildBacktestRequest(values, dataset);
+      request = buildBacktestRequest(withStrategyParameters(values), dataset);
     } catch (error) {
-      message.error(error.message || '策略参数必须是合法 JSON 对象');
+      message.error(error.message || '策略参数不合法');
       return;
     }
     setSubmitError(null);
@@ -516,12 +521,29 @@ export default function BacktestCreate() {
 
           <section className="bt-create-section">
             <h2>策略参数</h2>
-            <p className="bt-create-hint">可选。填写 JSON 对象，例如 {'{"window": 20}'}。</p>
-            {/* 不要在 onChange 里把解析后的对象写回这个字段：TextArea 的 value 就是它，
-                一旦变成对象，React 会把它渲染成 "[object Object]"。保持字符串，提交时再解析。 */}
-            <Form.Item name="parameters" className="bt-span-2">
-              <Input.TextArea rows={3} placeholder='{"window": 20}' />
-            </Form.Item>
+            <p className="bt-create-hint">
+              {strategyParams.length > 0
+                ? '参数从策略代码中的 StrategyParams 自动解析；不改动就沿用代码里的默认值。'
+                : '当前策略没有声明 StrategyParams，无需填写参数。'}
+            </p>
+            {strategyParams.length > 0 && (
+              <div className="bt-params-grid">
+                {strategyParams.map((parameter) => (
+                  <Form.Item
+                    key={parameter.name}
+                    name={['strategyParams', parameter.name]}
+                    label={parameter.description ? `${parameter.name} · ${parameter.description}` : parameter.name}
+                    valuePropName={parameter.type === 'boolean' ? 'checked' : 'value'}
+                  >
+                    {parameter.type === 'number'
+                      ? <InputNumber style={{ width: '100%' }} />
+                      : parameter.type === 'boolean'
+                        ? <Switch />
+                        : <Input />}
+                  </Form.Item>
+                ))}
+              </div>
+            )}
           </section>
 
           <div className="bt-create-actions">

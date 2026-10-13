@@ -101,6 +101,16 @@
   grid-column: 1 / -1;
 }
 
+/* 策略参数：与策略编辑器的「参数配置」同一节奏——固定两列铺满，
+   描述文字长了也不会把标签挤变形。 */
+.bt-params-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  width: 100%;
+  min-width: 0;
+}
+
 .bt-create-sheet .ant-form-item {
   margin-bottom: 12px;
 }
@@ -291,6 +301,10 @@
 @media (max-width: 720px) {
   .bt-create-grid .bt-span-2 {
     grid-column: auto;
+  }
+
+  .bt-params-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .bt-create-actions {

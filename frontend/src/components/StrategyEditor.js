@@ -16,6 +16,7 @@ import {
 import Editor from '@monaco-editor/react';
 import { useNavigate } from 'react-router-dom';
 import { typedStrategyClient, typedStrategyCategoryClient } from '../services/typedHelixApi';
+import { parseStrategyParams } from '../utils/strategyParams';
 import { compileArtifact as toCompileArtifact, compileLogLines, compileDraft } from '../services/strategyCompile';
 import { buildCategoryTree } from '../utils/categoryTree';
 import useThemePreference from '../theme/useThemePreference';
@@ -84,34 +85,9 @@ const StrategyEditor = ({ mode = 'edit', strategyId }) => {
 
   const categoryTreeData = useMemo(() => buildCategoryTree(categories), [categories]);
 
-  // 从代码中解析参数（简化解析器，与模板页一致模式）
+  // 参数解析规则与回测创建页共用（utils/strategyParams），免得两处各写一套正则慢慢跑偏。
   const parseParamsFromCode = (codeStr) => {
-    const params = [];
-    const paramClassRegex = /class\s+StrategyParams[\s\S]*?def\s+__init__\(self\):([\s\S]*?)(?=\n\S|$)/;
-    const match = (codeStr || '').match(paramClassRegex);
-    if (match && match[1]) {
-      const lines = match[1].split('\n');
-      lines.forEach(line => {
-        const paramRegex = /self\.(\w+)\s*=\s*([^#]+)\s*#\s*(.+)/;
-        const m = line.match(paramRegex);
-        if (m) {
-          const [, name, valueRaw, description] = m;
-          let parsedValue;
-          const v = (valueRaw || '').trim();
-          if (v === 'true') parsedValue = true;
-          else if (v === 'false') parsedValue = false;
-          else if (!isNaN(v)) parsedValue = Number(v);
-          else parsedValue = v.replace(/'/g, '');
-          params.push({
-            name,
-            value: parsedValue,
-            description,
-            type: typeof parsedValue
-          });
-        }
-      });
-    }
-    setParsedParams(params);
+    setParsedParams(parseStrategyParams(codeStr));
   };
 
   // 编辑模式加载现有策略（新建模式直接空表单 + 空代码）。
