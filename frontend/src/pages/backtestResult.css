@@ -68,7 +68,7 @@
 .result-metric-group dd.down{color:var(--rs-down)}
 .result-fold .ant-card{border-color:var(--rs-line);border-radius:0;box-shadow:none}
 @container (max-width:920px){
-  .result-analysis-layout,.result-pnl-layout{grid-template-columns:minmax(0,1fr)}
+  .result-analysis-layout{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:720px){
   .result-heading{grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
@@ -108,13 +108,17 @@
 .result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--rs-muted)}
 .result-pnl-rank-empty{margin:0;font-size:12px;color:var(--rs-muted)}
 .result-pnl-rank-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
-/* 五列：代码 / 名称（弹性，可能为空）/ 收益率 / 成交额·笔数 / 盈亏。 */
-.result-pnl-rank-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
+/* 四列：代码（弹性）/ 收益率 / 成交额·笔数 / 盈亏。代码列吸走余量，数字列靠右对齐。 */
+.result-pnl-rank-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
 .result-pnl-rank-item:hover,.result-pnl-rank-item:focus-visible{border-color:var(--rs-line);background:var(--rs-surface)}
-.result-pnl-rank-symbol{font-variant-numeric:tabular-nums;color:var(--rs-ink)}
-.result-pnl-rank-name{overflow:hidden;font-size:12px;color:var(--rs-muted);text-overflow:ellipsis;white-space:nowrap}
+.result-pnl-rank-symbol{overflow:hidden;font-variant-numeric:tabular-nums;color:var(--rs-ink);text-overflow:ellipsis;white-space:nowrap}
 .result-pnl-rank-return,.result-pnl-rank-meta{font-size:12px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums}
 .result-pnl-rank-return{color:var(--rs-ink)}
 .result-pnl-rank-value{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .result-pnl-rank--up .result-pnl-rank-value,.result-pnl-rank--up .result-pnl-rank-return{color:var(--rs-up)}
 .result-pnl-rank--down .result-pnl-rank-value,.result-pnl-rank--down .result-pnl-rank-return{color:var(--rs-down)}
+
+/* 容器查询必须排在基础规则之后：同优先级下后写的胜，写在前面的那份会被上面的两栏定义盖掉。 */
+@container (max-width:920px){
+  .result-pnl-layout{grid-template-columns:minmax(0,1fr)}
+}

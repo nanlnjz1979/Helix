@@ -224,8 +224,6 @@ function PnlRankList({ title, tone, rows, onSelect }: {
                 onClick={() => onSelect(row.symbol)}
               >
                 <span className="result-pnl-rank-symbol">{row.symbol}</span>
-                {/* 名称要 worker 从数据集带出来才有；缺了就留空占位，保证各行的数字列对齐。 */}
-                <span className="result-pnl-rank-name">{row.name || ''}</span>
                 <span className="result-pnl-rank-return">{percentOrDash(pnlReturnRate(row))}</span>
                 <span className="result-pnl-rank-meta">{numberOrDash(row.turnover, 0)} · {row.tradeCount} 笔</span>
                 <span className="result-pnl-rank-value">{numberOrDash(row.pnl, 0)}</span>
