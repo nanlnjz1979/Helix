@@ -226,6 +226,7 @@ function PnlRankList({ title, tone, rows, onSelect }: {
                 <span className="result-pnl-rank-symbol">{row.symbol}</span>
                 <span className="result-pnl-rank-return">{percentOrDash(pnlReturnRate(row))}</span>
                 <span className="result-pnl-rank-meta">{numberOrDash(row.turnover, 0)} · {row.tradeCount} 笔</span>
+                <span className="result-pnl-rank-hold">{pnlHoldingDaysLabel(row)}</span>
                 <span className="result-pnl-rank-value">{numberOrDash(row.pnl, 0)}</span>
               </button>
             </li>
@@ -306,14 +307,28 @@ function pnlReturnRate(row: PnlRow): number | null {
   return row.buyAmount > 0 ? row.pnl / row.buyAmount : null;
 }
 
-/** 持有区间：首次买入到末次卖出的日期与自然日跨度，用于行 tooltip。 */
+/** 持有天数：首次买入到末次卖出的自然日跨度；缺时间戳时返回 null。 */
+function pnlHoldingDays(row: PnlRow): number | null {
+  const { firstAt, lastAt } = row;
+  if (!firstAt || !lastAt) return null;
+  const first = Date.parse(firstAt);
+  const last = Date.parse(lastAt);
+  if (Number.isNaN(first) || Number.isNaN(last)) return null;
+  return Math.max(0, Math.round((last - first) / 86_400_000));
+}
+
+/** 榜单列里的持有天数；拿不到就占位，不假装是 0 天。 */
+function pnlHoldingDaysLabel(row: PnlRow): string {
+  const days = pnlHoldingDays(row);
+  return days === null ? '--' : `${days} 天`;
+}
+
+/** 持有区间：首末成交日期 + 自然日跨度，用于行 tooltip（比列里多给具体日期）。 */
 function pnlHoldingRange(row: PnlRow): string {
-  if (!row.firstAt || !row.lastAt) return '--';
-  const first = new Date(row.firstAt);
-  const last = new Date(row.lastAt);
-  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return '--';
-  const days = Math.max(0, Math.round((last.getTime() - first.getTime()) / 86_400_000));
-  return `${row.firstAt.slice(0, 10)} → ${row.lastAt.slice(0, 10)}（${days} 天）`;
+  const { firstAt, lastAt } = row;
+  const days = pnlHoldingDays(row);
+  if (days === null || !firstAt || !lastAt) return '--';
+  return `${firstAt.slice(0, 10)} → ${lastAt.slice(0, 10)}（${days} 天）`;
 }
 
 function MetricLabel({ label, note, placement = 'top' }: { label: string; note: string; placement?: 'top' | 'topLeft' }) {

@@ -95,8 +95,9 @@
 }
 
 /* ── 个股盈亏分布（③.5 区块）──────────────────────── */
-/* 左 treemap / 右 Top5 榜单：沿用两栏分析区的 1.85fr / 1fr 节奏。 */
-.result-pnl-layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
+/* 左 treemap / 右 Top5 榜单。榜单列多而窄，给它的比例要小于分析区的 1.85fr，
+   否则每行中间会空出一大块（代码和数字之间没有内容可撑）。 */
+.result-pnl-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
 .result-pnl-status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:180px;color:var(--rs-muted);font-size:13px}
 .result-pnl-treemap{min-height:360px}
 .result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--rs-surface);border:1px solid var(--rs-line)}
@@ -106,11 +107,11 @@
 .result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--rs-muted)}
 .result-pnl-rank-empty{margin:0;font-size:12px;color:var(--rs-muted)}
 .result-pnl-rank-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
-/* 四列：代码（弹性）/ 收益率 / 成交额·笔数 / 盈亏。代码列吸走余量，数字列靠右对齐。 */
-.result-pnl-rank-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
+/* 五列：代码（弹性）/ 收益率 / 成交额·笔数 / 持有天数 / 盈亏。代码列吸走余量，数字列靠右对齐。 */
+.result-pnl-rank-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
 .result-pnl-rank-item:hover,.result-pnl-rank-item:focus-visible{border-color:var(--rs-line);background:var(--rs-surface)}
 .result-pnl-rank-symbol{overflow:hidden;font-variant-numeric:tabular-nums;color:var(--rs-ink);text-overflow:ellipsis;white-space:nowrap}
-.result-pnl-rank-return,.result-pnl-rank-meta{font-size:12px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums}
+.result-pnl-rank-return,.result-pnl-rank-meta,.result-pnl-rank-hold{font-size:12px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums}
 .result-pnl-rank-return{color:var(--rs-ink)}
 .result-pnl-rank-value{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .result-pnl-rank--up .result-pnl-rank-value,.result-pnl-rank--up .result-pnl-rank-return{color:var(--rs-up)}
@@ -119,4 +120,6 @@
 /* 容器查询必须排在基础规则之后：同优先级下后写的胜，写在前面的那份会被上面的两栏定义盖掉。 */
 @container (max-width:920px){
   .result-pnl-layout{grid-template-columns:minmax(0,1fr)}
+  /* 单栏时榜单会占满整行，把行宽封顶，免得代码和数字之间又被拉开一大块。 */
+  .result-pnl-rank-item{max-width:520px}
 }

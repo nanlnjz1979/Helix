@@ -840,7 +840,8 @@ test('aggregates per-symbol pnl across every trade page into a treemap and Top5 
   expect(rankLists[0].textContent).toContain('30.00%');
   // 成交额 · 笔数：230,000 = 买 100,000 + 卖 130,000。
   expect(rankLists[0].textContent).toContain('230,000 · 2 笔');
-  // 持有区间走行 tooltip，不占列宽。
+  // 持有天数进列，具体日期走行 tooltip。
+  expect(rankLists[0].textContent).toContain('170 天');
   expect(rankLists[0].querySelector('.result-pnl-rank-item').getAttribute('title'))
     .toBe('持有区间：2026-03-04 → 2026-08-21（170 天）');
   expect(rankLists[1].textContent).toContain('000001');
