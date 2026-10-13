@@ -211,7 +211,7 @@ test('shows stored backtest metrics on the run detail page', async () => {
   renderPage();
 
   expect(await screen.findByText('总收益')).toBeInTheDocument();
-  expect(screen.getByText('1000')).toBeInTheDocument();
+  expect(screen.getByText('1000.00')).toBeInTheDocument();
   expect(screen.getByText('1.00%')).toBeInTheDocument();
   expect(screen.getByText('年化收益')).toBeInTheDocument();
   expect(screen.getByText('2.00%')).toBeInTheDocument();

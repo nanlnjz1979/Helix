@@ -544,7 +544,7 @@ export default function BacktestRunDetail() {
       {storedResult?.summary && (
         <Card title="回测结果">
           <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }}>
-            <Descriptions.Item label="总收益">{storedResult.summary.totalPnl ?? '--'}</Descriptions.Item>
+            <Descriptions.Item label="总收益">{numberOrDash(storedResult.summary.totalPnl)}</Descriptions.Item>
             <Descriptions.Item label="收益率">{percentOrDash(storedResult.summary.totalReturn)}</Descriptions.Item>
             <Descriptions.Item label="年化收益">{percentOrDash(storedResult.summary.annualizedReturn)}</Descriptions.Item>
             <Descriptions.Item label="最大回撤">{percentOrDash(storedResult.summary.maxDrawdown)}</Descriptions.Item>
