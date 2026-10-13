@@ -575,13 +575,13 @@ export default function BacktestRunDetail() {
             onChange={(e) => setLogKeyword(e.target.value)}
           />
           <Tooltip title={logRegex ? '当前为正则匹配' : '当前为字面量匹配'}>
-            <Space size={4}>
+            <Space size={8}>
               <Text type="secondary" style={{ fontSize: 12 }}>正则</Text>
               <Switch size="small" checked={logRegex} onChange={setLogRegex} />
             </Space>
           </Tooltip>
           <Tooltip title={wrapLines ? '长行换行显示' : '长行横向滚动'}>
-            <Space size={4}>
+            <Space size={8}>
               <Text type="secondary" style={{ fontSize: 12 }}>换行</Text>
               <Switch size="small" checked={wrapLines} onChange={setWrapLines} />
             </Space>

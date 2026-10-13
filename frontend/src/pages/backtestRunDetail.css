@@ -4,12 +4,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  /* 控件之间拉开距离，避免一排筛选器挤在一起看不清边界。 */
+  gap: 12px 22px;
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 10px 0;
-  margin-bottom: 6px;
+  padding: 12px 0;
+  margin-bottom: 10px;
   border-bottom: 1px solid rgba(128, 128, 128, 0.18);
   background: inherit;
 }
