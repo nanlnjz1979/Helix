@@ -4,18 +4,24 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 8px 0;
+  padding: 10px 0;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
   background: inherit;
 }
 
 .backtest-log-body {
   max-height: 520px;
   overflow: auto;
-  padding: 4px 0;
+  /* 条目间留出呼吸感：原先用 Space 包裹，重写后改由这里统一控制行距。 */
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 2px;
 }
 
 /* 不换行模式：长行横向滚动，行内不软折，便于对齐看数字。 */
@@ -28,12 +34,13 @@
   display: grid;
   grid-template-columns: 56px minmax(164px, 190px) minmax(0, 1fr) auto;
   align-items: start;
-  gap: 8px 12px;
+  gap: 6px 14px;
   width: 100%;
   /* 等宽：日志里的数字/股票代码对齐了才好读。 */
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 4px 0;
 }
 
 .backtest-log-level {
