@@ -95,34 +95,38 @@
 }
 
 /* ── 个股盈亏分布（③.5 区块）──────────────────────── */
-/* 左 treemap / 右 Top5 榜单。榜单列多而窄，给它的比例要小于分析区的 1.85fr，
-   否则每行中间会空出一大块（代码和数字之间没有内容可撑）。
-   右栏给下限 460px：纯 fr 比例在中等宽度下会把右栏压到放不下整行，
-   `auto` 列会挤掉代码列（代码消失、盈亏被裁）。宽度不够时让 treemap 让位。 */
-.result-pnl-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(460px,1fr);gap:16px;align-items:stretch;min-width:0}
+/* 左 treemap / 右 Top5 榜单。列宽必须跟上面的 .result-analysis-layout 一致，
+   两栏（成交明细表 / 盈亏榜）的左右边缘才会对齐。 */
+.result-pnl-layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
 .result-pnl-status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:180px;color:var(--rs-muted);font-size:13px}
 .result-pnl-treemap{min-height:360px}
-.result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--rs-surface);border:1px solid var(--rs-line)}
+.result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--rs-surface);border:1px solid var(--rs-line);container-type:inline-size}
 /* 只在统计被截断时出现（图例已按反馈去掉）。 */
 .result-pnl-note{margin:0;color:var(--rs-muted);font-size:12px;line-height:1.6}
 .result-pnl-rank{display:flex;flex-direction:column;gap:6px;min-width:0}
 .result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--rs-muted)}
 .result-pnl-rank-empty{margin:0;font-size:12px;color:var(--rs-muted)}
 .result-pnl-rank-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
-/* 五列：代码 / 收益率 / 成交额·笔数 / 持有天数 / 盈亏。代码列吸走余量、数字列靠右；
-   代码列带 56px 下限，任何情况下都不会被后面的 auto 列挤成 0（那样代码会整个消失）。 */
-.result-pnl-rank-item{display:grid;grid-template-columns:minmax(56px,1fr) auto auto auto auto;align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
+/* 五列等分：跟上面「成交明细」表的列距节奏一致，把面板宽度铺满，不再出现
+   「代码—数字」之间一个孤立的大空档。min-content 兜底，任何一列都不会被压到
+   放不下内容（之前用 minmax(0,1fr) 时代码列会被挤成 0，整列代码消失）。 */
+.result-pnl-rank-item{display:grid;grid-template-columns:repeat(5,minmax(min-content,1fr));align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
 .result-pnl-rank-item:hover,.result-pnl-rank-item:focus-visible{border-color:var(--rs-line);background:var(--rs-surface)}
 .result-pnl-rank-symbol{overflow:hidden;font-variant-numeric:tabular-nums;color:var(--rs-ink);text-overflow:ellipsis;white-space:nowrap}
-.result-pnl-rank-return,.result-pnl-rank-meta,.result-pnl-rank-hold{font-size:12px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums}
+.result-pnl-rank-return,.result-pnl-rank-meta,.result-pnl-rank-hold{font-size:12px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums;text-align:right}
 .result-pnl-rank-return{color:var(--rs-ink)}
-.result-pnl-rank-value{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.result-pnl-rank-value{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .result-pnl-rank--up .result-pnl-rank-value,.result-pnl-rank--up .result-pnl-rank-return{color:var(--rs-up)}
 .result-pnl-rank--down .result-pnl-rank-value,.result-pnl-rank--down .result-pnl-rank-return{color:var(--rs-down)}
 
 /* 容器查询必须排在基础规则之后：同优先级下后写的胜，写在前面的那份会被上面的两栏定义盖掉。 */
 @container (max-width:920px){
   .result-pnl-layout{grid-template-columns:minmax(0,1fr)}
-  /* 单栏时榜单会占满整行，把行宽封顶，免得代码和数字之间又被拉开一大块。 */
-  .result-pnl-rank-item{max-width:520px}
+}
+
+/* 榜单面板自己也是容器：右栏变窄（920–1150 那一段）时五列放不下，
+   先撤掉持有天数（具体日期仍在行 tooltip 里），免得最右边的盈亏被裁掉。 */
+@container (max-width:430px){
+  .result-pnl-rank-hold{display:none}
+  .result-pnl-rank-item{grid-template-columns:repeat(4,minmax(min-content,1fr))}
 }
