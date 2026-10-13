@@ -63,6 +63,8 @@ test('shows running status and requests cooperative cancellation', async () => {
   expect(await screen.findByText('运行策略')).toBeInTheDocument();
   expect(screen.getByText('42%')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /取消回测/ }));
+  // 取消是不可逆操作，先弹二次确认再真正请求。
+  await userEvent.click(await screen.findByRole('button', { name: '确定取消' }));
 
   await waitFor(() => expect(typedBacktestClient.cancelRun).toHaveBeenCalledWith('bt_1', undefined));
   expect(await screen.findByText('取消处理中')).toBeInTheDocument();
@@ -95,6 +97,7 @@ test('keeps the run detail visible when cancellation fails', async () => {
 
   expect(await screen.findByText('运行策略')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /取消回测/ }));
+  await userEvent.click(await screen.findByRole('button', { name: '确定取消' }));
 
   expect(await screen.findByText('操作失败')).toBeInTheDocument();
   expect(screen.getByText('取消服务暂不可用')).toBeInTheDocument();

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Empty, Input, Progress, Select, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
+import { Alert, Button, Card, Descriptions, Empty, Input, Popconfirm, Progress, Select, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined, ReloadOutlined, StopOutlined, RedoOutlined,
   CopyOutlined, DownloadOutlined, VerticalAlignBottomOutlined
@@ -490,21 +490,34 @@ export default function BacktestRunDetail() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Space wrap>
-        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/backtests')}>返回运行列表</Button>
-        <Title level={3} style={{ margin: 0 }}>回测运行详情</Title>
-        <Tag color={run?.status === 'failed' || run?.status === 'timed_out' ? 'error' : run?.status === 'succeeded' ? 'success' : 'processing'}>{statusLabel}</Tag>
-        {run && ACTIVE_STATUSES.has(run.status) && <Tag color={connectionState === 'reconnecting' ? 'warning' : connectionState === 'connected' ? 'success' : 'default'}>{CONNECTION_LABELS[connectionState] || connectionState}</Tag>}
-        {ACTIVE_STATUSES.has(run?.status) && run?.status !== 'cancelling' && (
-          <Button danger icon={<StopOutlined />} loading={actionLoading} onClick={cancel}>取消回测</Button>
-        )}
-        {RETRYABLE_STATUSES.has(run?.status) && (
-          <Button type="primary" icon={<RedoOutlined />} loading={actionLoading} onClick={retry}>重试回测</Button>
-        )}
-        {(run?.status === 'succeeded' || storedResult?.status === 'succeeded') && (
-          <Button type="primary" onClick={() => navigate(`/backtests/${encodeURIComponent(runId)}/result`)}>查看结果</Button>
-        )}
-      </Space>
+      <div className="backtest-run-header">
+        <div className="backtest-run-header-main">
+          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/backtests')}>返回运行列表</Button>
+          <Title level={3} style={{ margin: 0 }}>回测运行详情</Title>
+          <Tag color={run?.status === 'failed' || run?.status === 'timed_out' ? 'error' : run?.status === 'succeeded' ? 'success' : 'processing'}>{statusLabel}</Tag>
+          {run && ACTIVE_STATUSES.has(run.status) && <Tag color={connectionState === 'reconnecting' ? 'warning' : connectionState === 'connected' ? 'success' : 'default'}>{CONNECTION_LABELS[connectionState] || connectionState}</Tag>}
+        </div>
+        <div className="backtest-run-header-actions">
+          {ACTIVE_STATUSES.has(run?.status) && run?.status !== 'cancelling' && (
+            <Popconfirm
+              title="确定取消这次回测吗？"
+              description="取消后本次回测会停止，已产生的进度不会保留。"
+              okText="确定取消"
+              okButtonProps={{ danger: true }}
+              cancelText="再想想"
+              onConfirm={cancel}
+            >
+              <Button danger icon={<StopOutlined />} loading={actionLoading}>取消回测</Button>
+            </Popconfirm>
+          )}
+          {RETRYABLE_STATUSES.has(run?.status) && (
+            <Button type="primary" icon={<RedoOutlined />} loading={actionLoading} onClick={retry}>重试回测</Button>
+          )}
+          {(run?.status === 'succeeded' || storedResult?.status === 'succeeded') && (
+            <Button type="primary" onClick={() => navigate(`/backtests/${encodeURIComponent(runId)}/result`)}>查看结果</Button>
+          )}
+        </div>
+      </div>
       {error && <Alert type="error" showIcon message="操作失败" description={error} />}
       {streamMessage && <Alert type={connectionState === 'reconnecting' ? 'warning' : 'error'} showIcon message={connectionState === 'reconnecting' ? '实时更新暂时不可用' : '实时连接失败'} description={streamMessage} />}
       {retryCreated && (

@@ -1,5 +1,32 @@
 /* 运行日志面板：筛选栏置顶、正文等宽可滚动、命中高亮、连续重复折叠。 */
 
+/* 页头：左侧返回/标题/状态，右侧操作。之前所有元素挤在一个等距 Space 里，
+   危险操作紧挨状态标签、右侧大片留白，这里改为两端对齐。 */
+.backtest-run-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.backtest-run-header-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.backtest-run-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  /* 换行后也把操作推到右侧。 */
+  margin-left: auto;
+}
+
 .backtest-log-toolbar {
   display: flex;
   flex-wrap: wrap;
