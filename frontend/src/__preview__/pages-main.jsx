@@ -143,6 +143,7 @@ createRoot(document.getElementById('root')).render(
         >
           <Routes>
             <Route path="/backtest-result/:runId" element={<Page />} />
+            <Route path="/backtests/:runId" element={<Page />} />
             <Route path="*" element={<Page />} />
           </Routes>
         </div>
