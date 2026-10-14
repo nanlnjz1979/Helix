@@ -6,6 +6,10 @@
   --ms-desk: #E8EDF2;
   --ms-up: #C7362F;
   --ms-down: #1F7A4D;
+  /* 悬停态：底色和描边一起变。只改描边在深色下几乎看不出来。
+     底色要比桌面色(--ms-desk #E8EDF2)浅一档，卡片才不会糊进背景。 */
+  --ms-card-hover: #EDF2F8;
+  --ms-rule-hover: #8A97A6;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -222,6 +226,7 @@
   flex-direction: column;
   padding: 16px;
   transition:
+    background-color 160ms ease,
     border-color 160ms ease,
     opacity 200ms ease,
     transform 200ms cubic-bezier(0.2, 0, 0, 1);
@@ -235,12 +240,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ms-skeleton-line { animation: none; }
-  .ms-card { transition: border-color 160ms ease, opacity 1ms linear; }
+  .ms-card { transition: background-color 1ms linear, border-color 160ms ease, opacity 1ms linear; }
   .ms-card--exiting { transform: none; }
 }
 
 .ms-card:hover {
-  border-color: #A8B4C2;
+  background: var(--ms-card-hover);
+  border-color: var(--ms-rule-hover);
 }
 
 .ms-card-body {
@@ -504,6 +510,8 @@
   --ms-desk: #0B1114;
   --ms-up: #ff7875;
   --ms-down: #73d13d;
+  --ms-card-hover: #1B272C;
+  --ms-rule-hover: #46585F;
 }
 
 /* 主按钮底色取自 --ms-ink，夜间反相后必须同时改文字色，否则白底白字 */
@@ -529,7 +537,6 @@
   background-size: 200% 100%;
 }
 
-.workspace-theme-dark .ms-card:hover { border-color: #3A4A52; }
 .workspace-theme-dark .ms-status { background: #1B272C; }
 .workspace-theme-dark .ms-card-cat { background: #1B272C; }
 .workspace-theme-dark .ms-card-cat.empty { background: transparent; color: #7C8B95; }
