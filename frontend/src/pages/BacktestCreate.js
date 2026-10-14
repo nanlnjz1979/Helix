@@ -474,7 +474,7 @@ export default function BacktestCreate() {
           <section className="bt-create-section">
             <h2>运行参数</h2>
             <div className="bt-create-grid">
-              <Form.Item className="bt-span-2" label="回测区间" name="dateRange" rules={[{ required: true, message: '请选择回测区间' }]}>
+              <Form.Item className="bt-span-half" label="回测区间" name="dateRange" rules={[{ required: true, message: '请选择回测区间' }]}>
                 <DatePicker.RangePicker
                   style={{ width: '100%' }}
                   disabledDate={(current) => {
@@ -505,7 +505,7 @@ export default function BacktestCreate() {
                 <Input placeholder="例如 000300.SH" />
               </Form.Item>
               <Form.Item
-                className="bt-span-2"
+                className="bt-span-half"
                 label="策略运行方式"
                 name="strategyEntryPoint"
                 initialValue="qwesdk_callback_v1"

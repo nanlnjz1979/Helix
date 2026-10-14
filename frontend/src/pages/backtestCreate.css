@@ -101,6 +101,12 @@
   grid-column: 1 / -1;
 }
 
+/* 半行宽（跨两列）：回测区间、策略运行方式这类字段不需要铺满整行，
+   跨两列正好跟第一行「策略版本」的右边缘对齐。 */
+.bt-create-grid .bt-span-half {
+  grid-column: span 2;
+}
+
 /* 策略参数：与策略编辑器的「参数配置」同一节奏——固定两列铺满，
    描述文字长了也不会把标签挤变形。 */
 .bt-params-grid {
@@ -299,7 +305,8 @@
 }
 
 @media (max-width: 720px) {
-  .bt-create-grid .bt-span-2 {
+  .bt-create-grid .bt-span-2,
+  .bt-create-grid .bt-span-half {
     grid-column: auto;
   }
 
