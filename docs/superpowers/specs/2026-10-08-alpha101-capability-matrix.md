@@ -12,7 +12,7 @@ Alpha 实验室目前仍是占位页。现有系统提供单因子评价和单�
 
 | 范围 | 当前实现 | 对 Alpha 101 的影响 |
 |---|---|---|
-| 表达式字段 | `open`、`high`、`low`、`close`、`volume`、`amount`、`turnover`、`outstanding_share`、`returns` | `vwap`、`cap`、`adv{d}`、`IndClass` 不是现有表达式字段。`adv{d}` 可能由 `amount` 的滚动统计映射，但金额单位、缺失值和历史口径须先核实。 |
+| 表达式字段 | `open`、`high`、`low`、`close`、`volume`、`amount`、`turnover`、`returns` | `vwap`、`cap`、`adv{d}`、`IndClass` 不是现有表达式字段。`adv{d}` 可能由 `amount` 的滚动统计映射，但金额单位、缺失值和历史口径须先核实。 |
 | 表达式算子 | 基本四则、一元正负、`lag`、`rolling_mean`、`rolling_std`、截面 `rank`/`zscore` | 相关/协方差、时序排名/极值位置、衰减、截面分组中性化、条件分支、符号/绝对值/对数/缩放/乘积等需新增能力或等价改写。 |
 | 窗口 | 整数窗口 1-252；滚动统计要求完整窗口 | 论文部分窗口是小数，并规定转换为 floor；需在契约中固定向下取整、预热、缺失值和窗口边界语义。 |
 | 研究任务 | 每次请求一个版本化因子；分析类型为单因子评价或单因子组合回测 | 批量 Alpha 实验、部分失败和横向比较尚无契约/运行生命周期。 |

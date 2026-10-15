@@ -133,7 +133,7 @@
 
 - [ ] Add failing tests for unsupported release, hash mismatch, date beyond the actual component/common coverage, and invalid adjustment mode.
 - [ ] Implement server-side validation and snapshot fields without changing historical RunSpec records.
-- [ ] Ensure current-state `stock_data_vv` and membership views are marked `pointInTime=false` and cannot silently pass as strict historical data.
+- [ ] Ensure current-state `stock_data` and membership views are marked `pointInTime=false` and cannot silently pass as strict historical data.
 - [ ] Update protocol examples for `qwesdk_script_v1`, ClickHouse source reference and result runtime metadata.
 - [ ] Run backend focused tests and OpenAPI validation.
 

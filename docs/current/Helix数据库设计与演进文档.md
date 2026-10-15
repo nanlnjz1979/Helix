@@ -151,10 +151,9 @@ DDL 来源：`/Users/nan/git/stockdata/backend/db_script/`。当前 SQL 使用�
 | `volume` | Int64 | 成交量，单位以数据源约定为准。 |
 | `amount` | Float64 | 成交额。 |
 | `turnover` | Float64 | 换手率。 |
-| `outstanding_share` | Float64 | 流通/可交易股本，具体口径需以 stockdata 数据字典确认。 |
 | `_version` | UInt64 | ReplacingMergeTree 版本，默认纳秒时间戳加批次行号。 |
 
-列压缩：价格列使用 `Delta(8), ZSTD(1)`，`volume` 使用 `Delta(8), ZSTD(1)`，`amount`、`turnover`、`outstanding_share` 使用 `ZSTD(1)`。
+列压缩：价格列使用 `Delta(8), ZSTD(1)`，`volume` 使用 `Delta(8), ZSTD(1)`，`amount`、`turnover` 使用 `ZSTD(1)`。
 
 #### `fq_factor`：复权因子
 
@@ -400,26 +399,23 @@ DDL 来源：`/Users/nan/git/stockdata/backend/db_script/`。当前 SQL 使用�
 
 #### `stock_daily_all`：分布式访问表
 
-该对象不是独立存储基表，而是 `Distributed('QW_stock','default','stock_daily',cityHash64(code))`。字段与 `stock_daily` 相同：`code String`、`date DateTime`、`open/close/high/low Float64`、`volume Int64`、`amount/turnover/outstanding_share Float64`、`_version UInt64`。查询分片时按 `code` 路由，不能把它当作单机本地表执行备份或直接修改。
+该对象不是独立存储基表，而是 `Distributed('QW_stock','default','stock_daily',cityHash64(code))`。字段与 `stock_daily` 相同：`code String`、`date DateTime`、`open/close/high/low Float64`、`volume Int64`、`amount/turnover Float64`、`_version UInt64`。查询分片时按 `code` 路由，不能把它当作单机本地表执行备份或直接修改。
 
 ### 5.2 查询视图与输出结构
 
-稳定视图包括：`stock_daily_qfq_v`、`stock_daily_hfq_v`、`stock_daily_qfq_vv`、`stock_daily_hfq_vv`、`fq_factor_v`、`stock_fin_v`、`stock_fin_v1`、`stock_info_v`、`stock_index_v`、`sw_index_v`、`sw_industry_data_v`、`sw_industry_stocks_v`、`stock_data_vv`、`stock_daily_vvv`。`stock_daily_all` 是 Distributed 表，不是 View。
+稳定视图包括：`stock_daily_qfq_v`、`stock_daily_hfq_v`、`fq_factor_v`、`stock_info_v`、`stock_index_v`、`sw_index_v`、`sw_industry_data_v`、`sw_industry_stocks_v`、`stock_data`。`stock_fin_v` / `stock_fin_v1` 已移除，最新财务和估值统一从 `stock_data` 读取；`stock_daily_all` 是 Distributed 表，不是 View。
 
 | 视图 | 输出字段/结构 | 生成逻辑 |
 |---|---|---|
 | `fq_factor_v` | `code`、`date`、`qfq`、`hfq` | 按 `(code,date)` 对基表字段执行 `argMax(...,_version)`。 |
-| `stock_daily_qfq_v` | `code`、`date`、`open`、`close`、`high`、`low`、`volume`、`amount`、`turnover`、`outstanding_share` | 将未复权行情价格除以前复权因子；成交量、成交额和换手率沿用基表。 |
-| `stock_daily_hfq_v` | `code`、`date`、`open`、`close`、`hfq`、`high`、`low`、`volume`、`amount`、`turnover` | 将未复权行情价格乘以后复权因子。 |
-| `stock_daily_qfq_vv` | 与 `stock_daily_qfq_v` 基本相同 | 当前 DDL 仍按复权因子计算；使用前应以 `SHOW CREATE VIEW` 核对是否包含扩展字段。 |
-| `stock_daily_hfq_vv` | `code`、`date`、`open`、`close`、`close_lag1`、`high`、`low`、`volume`、`amount`、`turnover`、`outstanding_share` | 后复权行情，并增加按股票和日期排序的上一日收盘价。 |
+| `stock_daily_qfq_v` | `code`、`date`、`open`、`close`、`qfq`、`close_lag1`、`high`、`low`、`volume`、`amount`、`turnover` | 将未复权行情价格除以前复权因子，并输出因子和按股票、日期排序的上一日复权收盘价；成交量、成交额和换手率沿用基表。 |
+| `stock_daily_hfq_v` | `code`、`date`、`open`、`close`、`hfq`、`close_lag1`、`high`、`low`、`volume`、`amount`、`turnover` | 将未复权行情价格乘以后复权因子，并输出因子和按股票、日期排序的上一日复权收盘价。 |
 | `stock_info_v` | 声明为 `code`、`name`、`company_name`、`market`、`listing_date` | 对股票基础信息按 `(code,market)` 聚合取最新版本。当前 SQL 的 SELECT 顺序为 `code, market, name, company_name, listing_date`，与声明顺序不一致，必须先修复/验证，Helix 不得直接依赖当前列序。 |
 | `stock_index_v` | `code`、`name`、`index_code`、`index_name` | 按 `(code,index_code)` 聚合取名称最新版本。 |
 | `sw_industry_data_v` | `industry_code`、`industry_name`、`parent_industry`、`component_count`、`static_pe`、`ttm_pe`、`pb_ratio`、`static_dividend_yield`、`timestamp` | 当前 SQL 只按 `industry_code` 分组，取各字段的 `_version` 最大值；它不是按每个时间点保留快照的时序视图，使用前需确认是否符合业务意图。 |
 | `sw_industry_stocks_v` | `code`、`market`、`stock_name`、`sw_first_level`、`sw_second_level`、`sw_third_level`、`update_time` | 按股票代码聚合取版本最新行业归属和最大更新时间。 |
-| `stock_fin_v` / `stock_fin_v1` | `code`、`date` 加 `stock_fin` 的财务指标字段 | 使用 `argMax` 聚合；`stock_fin_v1` 在此基础上按最新日期/字段组合提供查询视图，具体以对应 DDL 为准。 |
 | `sw_index_v` | `IndustryCode`、`date` 加 `sw_index` 的全部指标字段 | 按 `(IndustryCode,date)` 对每个指标执行 `argMax(...,_version)`。 |
-| `stock_data_vv` / `stock_daily_vvv` | 股票代码、市场、名称、申万行业、最新收盘价、复权因子和最新财务字段 | 将 `sw_industry_stocks_v`、`stock_daily`、`fq_factor`、`stock_fin_v1` 组合为选股/概览宽表；缺失财务值以 Nullable 输出。 |
+| `stock_data` | 股票代码、市场、名称、申万行业、最新收盘价、复权因子、估值和最新财务字段 | 将 `sw_industry_stocks`、`stock_daily`、`fq_factor`、`stock_fin` 组合为选股/概览宽表；`pe`、`pe_ttm`、`pb`、`market_cap` 从最新行情和财务指标计算，`dividend_yield` 因 `stock_fin` 无分红数据保持 Nullable。2026-10-14 起直读物理表，不经过中间视图。 |
 
 视图使用 `argMax(..., _version)` 或复权因子关联消除重复版本。业务读取优先使用视图；读基表必须明确 `argMax`/`FINAL` 语义。视图列名和列顺序属于查询契约，任何调整都应新增 `_v2` 视图并同步数据契约。
 
@@ -427,8 +423,7 @@ DDL 来源：`/Users/nan/git/stockdata/backend/db_script/`。当前 SQL 使用�
 
 1. `stock_info_v.sql` 的显式列声明与 SELECT 列顺序不一致，可能造成名称、公司名和市场字段语义错位；应以 ClickHouse `SHOW CREATE VIEW` 和实际查询结果验证后修复。
 2. `sw_industry_data_v.sql` 仅 `GROUP BY industry_code`，会把多期行业快照压成一行；如果回测需要历史行业数据，应改为按 `(industry_code,timestamp)` 或明确版本快照聚合，并发布新视图版本。
-3. `stock_daily_qfq_vv.sql` 与 `stock_daily_qfq_v.sql` 当前输出结构接近，命名含义不够清晰；Helix 应使用数据契约中的逻辑数据集名，不直接根据文件名猜测字段。
-4. 所有视图的实际类型、列顺序和表达式必须在部署环境通过 `SHOW CREATE VIEW default.<view>` 生成快照，纳入 DDL hash 和发布物。
+3. 所有视图的实际类型、列顺序和表达式必须在部署环境通过 `SHOW CREATE VIEW default.<view>` 生成快照，纳入 DDL hash 和发布物。
 
 ### 5.3 ClickHouse 变更规则
 

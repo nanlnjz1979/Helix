@@ -69,7 +69,7 @@
 - `parse_expression(source: str) -> dict`: returns normalized JSON AST; rejects unknown names, unsupported syntax, excessive length/depth/window, and non-finite constants.
 - `expression_dependencies(ast: dict) -> set[str]`: returns only canonical market fields.
 - `evaluate_expression(ast: dict, panel: pandas.DataFrame) -> pandas.Series`: produces one value per `(date, code)` row while grouping rolling/lag operations by code and cross-sectional operations by date.
-- Allowed fields: `open`, `high`, `low`, `close`, `volume`, `amount`, `turnover`, `outstanding_share`, and computed `returns`; exclude all financial fields.
+- Allowed fields: `open`, `high`, `low`, `close`, `volume`, `amount`, `turnover`, and computed `returns`; exclude all financial fields.
 - Allowed operations: numeric literals, `+ - * /`, unary signs, `lag(field_or_expression, periods)`, `rolling_mean`, `rolling_std`, `rank`, and `zscore`; windows are integers 1..252 and AST depth is at most 16.
 
 - [ ] **Step 1: Add rejection tests first** for `__import__`, attribute access, subscript access, comprehensions, calls outside the allow-list, `eval`/`exec`, oversized windows, depth >16, division by zero, and financial field names.

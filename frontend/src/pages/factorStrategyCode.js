@@ -1,6 +1,6 @@
 const BINARY_OPERATORS = new Set(['add', 'sub', 'mul', 'div']);
 const UNARY_OPERATORS = new Set(['positive', 'negative']);
-const FIELD_NAMES = new Set(['open', 'high', 'low', 'close', 'volume', 'amount', 'turnover', 'outstanding_share', 'returns']);
+const FIELD_NAMES = new Set(['open', 'high', 'low', 'close', 'volume', 'amount', 'turnover', 'returns']);
 const WINDOW_OPERATORS = new Set(['lag', 'rolling_mean', 'rolling_std']);
 const CROSS_SECTIONAL_OPERATORS = new Set(['rank', 'zscore']);
 const REBALANCE_FREQUENCIES = new Set(['daily', 'weekly', 'monthly']);

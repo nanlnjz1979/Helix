@@ -46,6 +46,16 @@ beforeEach(() => {
   }], total: 1 });
 });
 
+test('defaults daily adjustment tables to the current stockdata views', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  expect(screen.getByLabelText('不复权表名')).toHaveValue('stock_daily');
+  expect(screen.getByLabelText('前复权表名')).toHaveValue('stock_daily_qfq_v');
+  expect(screen.getByLabelText('后复权表名')).toHaveValue('stock_daily_hfq_v');
+});
+
 test('defines a ClickHouse dataset with table names and coverage dates only', async () => {
   typedAdminClient.registerDataset.mockResolvedValue({ id: 'table-only', version: 'v4' });
   render(<AdminDatasets />);
@@ -66,9 +76,9 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
   fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'CN_A_SHARE' } });
   fireEvent.change(screen.getByLabelText('频率'), { target: { value: '1d' } });
   fireEvent.change(screen.getByLabelText('显示名'), { target: { value: 'A股日线' } });
-  fireEvent.change(screen.getByLabelText('不复权表名'), { target: { value: 'stock_daily_vvv' } });
-  fireEvent.change(screen.getByLabelText('前复权表名'), { target: { value: 'stock_daily_qfq_vv' } });
-  fireEvent.change(screen.getByLabelText('后复权表名'), { target: { value: 'stock_daily_hfq_vv' } });
+  fireEvent.change(screen.getByLabelText('不复权表名'), { target: { value: 'stock_daily' } });
+  fireEvent.change(screen.getByLabelText('前复权表名'), { target: { value: 'stock_daily_qfq_v' } });
+  fireEvent.change(screen.getByLabelText('后复权表名'), { target: { value: 'stock_daily_hfq_v' } });
   const dateInputs = screen.getAllByPlaceholderText('请选择日期');
   const today = dayjs().format('YYYY-MM-DD');
   fireEvent.change(dateInputs[0], { target: { value: today } });
@@ -87,11 +97,11 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
       schemaVersion: 'v1', storageMode: 'immutable_table',
       coverage: { start: today, end: today },
       components: { daily: { database: 'default', tables: {
-        none: 'stock_daily_vvv', qfq: 'stock_daily_qfq_vv', hfq: 'stock_daily_hfq_vv'
+        none: 'stock_daily', qfq: 'stock_daily_qfq_v', hfq: 'stock_daily_hfq_v'
       } } }
     },
     componentCoverage: { daily: { database: 'default', tables: {
-      none: 'stock_daily_vvv', qfq: 'stock_daily_qfq_vv', hfq: 'stock_daily_hfq_vv'
+      none: 'stock_daily', qfq: 'stock_daily_qfq_v', hfq: 'stock_daily_hfq_v'
     } } }
   })));
   expect(typedAdminClient.registerDataset.mock.calls[0][0].manifestJson).not.toHaveProperty('columns');

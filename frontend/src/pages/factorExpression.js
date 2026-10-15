@@ -1,4 +1,4 @@
-const FIELDS = new Set(['open', 'high', 'low', 'close', 'volume', 'amount', 'turnover', 'outstanding_share', 'returns']);
+const FIELDS = new Set(['open', 'high', 'low', 'close', 'volume', 'amount', 'turnover', 'returns']);
 const WINDOWS = new Set(['lag', 'rolling_mean', 'rolling_std']);
 const CROSS_SECTIONAL = new Set(['rank', 'zscore']);
 

@@ -34,7 +34,7 @@ stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Hel
   "latestCompleteTradingDate": "2026-08-11",
   "commonBacktestEnd": "2026-08-11",
   "components": {"daily": {"database": "default", "tables": {"none": "...", "qfq": "...", "hfq": "..."}}},
-  "views": ["stock_daily_hfq_v", "stock_info_v", "stock_fin_v1"],
+  "views": ["stock_daily_hfq_v", "stock_info_v", "stock_data"],
   "rowCounts": {"stock_daily_hfq_v": 12000000},
   "generatedAt": "2026-08-11T22:00:00+08:00",
   "qualityStatus": "passed_with_warnings",
@@ -61,13 +61,13 @@ stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Hel
 
 ## 3. ClickHouse 读取规则
 
-Helix/QWeSDK 的长期生产模式是读取 Manifest 指向的不可变发布表；在当前 ClickHouse 只有滚动对象时，Manifest 可以显式声明 `storageMode: current_view`，此模式不承诺相同 Run 重跑得到相同数据，必须记录查询时点和当前完整交易日。当前实例已核对到：`stock_daily` 是 `ReplacingMergeTree` 基表，`stock_daily_qfq_v`、`stock_daily_hfq_v` 是复权视图，`stock_daily_qfq_vv`、`stock_daily_hfq_vv` 是派生视图。对应滚动 Manifest 的 daily 映射为 `none -> stock_daily`、`qfq -> stock_daily_qfq_v`、`hfq -> stock_daily_hfq_v`。
+Helix/QWeSDK 的长期生产模式是读取 Manifest 指向的不可变发布表；在当前 ClickHouse 只有滚动对象时，Manifest 可以显式声明 `storageMode: current_view`，此模式不承诺相同 Run 重跑得到相同数据，必须记录查询时点和当前完整交易日。当前实例已核对到：`stock_daily` 是 `ReplacingMergeTree` 基表，`stock_daily_qfq_v`、`stock_daily_hfq_v` 是复权视图。对应滚动 Manifest 的 daily 映射为 `none -> stock_daily`、`qfq -> stock_daily_qfq_v`、`hfq -> stock_daily_hfq_v`。
 
 读基表时必须明确 `argMax(..., _version)` 或等价去重语义，不能依赖 `FINAL` 的未验证性能行为。金额、价格和财务字段在 Java DTO 中不得直接用 double 表达。
 
 本次结构核对还发现 `stock_info_v` 的 View 列声明为 `code, name, company_name, market, listing_date`，但 SELECT 实际输出顺序为 `code, market, name, company_name, listing_date`；stockdata 应先修正视图或发布新的视图版本，Helix 不应把该视图当作已通过契约校验的组件。
 
-`stock_fin` 财务字段必须保留完整英文列名和报告期语义；累计、单季、TTM、同比和年化值不能混用。具体字段解释以 [Helix数据库设计与演进文档.md](Helix数据库设计与演进文档.md) 为准。
+`stock_fin` 财务字段必须保留完整英文列名和报告期语义；累计、单季、TTM、同比和年化值不能混用。最新财务字段和估值从 `stock_data` 读取；具体字段解释以 [Helix数据库设计与演进文档.md](Helix数据库设计与演进文档.md) 为准。
 
 ## 4. 授权和覆盖校验
 

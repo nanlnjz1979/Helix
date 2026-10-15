@@ -24,7 +24,7 @@ import java.util.TreeSet;
 public class FactorExpressionValidator {
     // 允许引用的行情字段白名单（对应数据集列的语义口径）。
     private static final Set<String> FIELDS = Set.of(
-            "open", "high", "low", "close", "volume", "amount", "turnover", "outstanding_share", "returns");
+            "open", "high", "low", "close", "volume", "amount", "turnover", "returns");
     // 单目运算符：positive/negative 取符号，rank/zscore 为横截面标准化。
     private static final Set<String> UNARY = Set.of("positive", "negative", "rank", "zscore");
     // 二元算术运算符。

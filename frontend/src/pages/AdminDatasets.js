@@ -15,10 +15,10 @@ const storageModeLabels = {
   current_view: ['滚动视图', 'orange']
 };
 const tableDefaults = {
-  // stock_daily is the raw daily bar table. stock_daily_vvv is a snapshot view and has no date column.
+  // stock_daily is the raw daily bar table; adjusted data uses the current stockdata views.
   noneTable: 'stock_daily',
-  qfqTable: 'stock_daily_qfq_vv',
-  hfqTable: 'stock_daily_hfq_vv'
+  qfqTable: 'stock_daily_qfq_v',
+  hfqTable: 'stock_daily_hfq_v'
 };
 
 function canonicalizeManifest(value) {

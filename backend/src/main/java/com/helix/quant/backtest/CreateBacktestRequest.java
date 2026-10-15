@@ -42,7 +42,7 @@ public record CreateBacktestRequest(
                 costModelVersionId, riskRuleSetVersionId, "qwesdk_callback_v1");
     }
 
-    public record Dataset(String id, String version, String manifestHash, String adjustmentMode) {
+    public record Dataset(String id, String version, String manifestHash, String adjustmentMode, String executionAdjustmentMode) {
     }
 
     public record DateRange(LocalDate start, LocalDate end) {
