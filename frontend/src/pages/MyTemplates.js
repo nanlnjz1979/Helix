@@ -319,11 +319,14 @@ export default function MyTemplates() {
       </div>
       <div className="mt-toolbar-actions">
         <div className="mt-balance">
-          <span className="mt-balance-label">可用积分</span>
-          <span className="mt-balance-value">{account ? formatPoints(account.availableBalance) : '--'}</span>
-          {account && Number(account.heldBalance) > 0
-            ? <span className="mt-balance-held">冻结 {formatPoints(account.heldBalance)}</span>
-            : null}
+          {/* 外层负责在 36px 高里垂直居中，内层负责让 12px 的标签压在大号数字的基线上 */}
+          <span className="mt-balance-inner">
+            <span className="mt-balance-label">可用积分</span>
+            <span className="mt-balance-value">{account ? formatPoints(account.availableBalance) : '--'}</span>
+            {account && Number(account.heldBalance) > 0
+              ? <span className="mt-balance-held">冻结 {formatPoints(account.heldBalance)}</span>
+              : null}
+          </span>
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => { load(); loadAccount(); }}>刷新</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/my-templates/new')}>发布模板</Button>

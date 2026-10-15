@@ -183,7 +183,10 @@ describe('MyTemplates', () => {
 
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: '版本历史' }));
+    // 先等列表加载完再交互：这个用例原先直接拿 findByRole 当「等数据」用，
+    // 机器负载高时首屏渲染会超过 RTL 默认的 1s，偶发失败。放宽到 20s。
+    expect(await screen.findByText('趋势模板', {}, { timeout: 20000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '版本历史' }));
     expect(await screen.findByText('v1')).toBeInTheDocument();
     expect(screen.getByText('v2')).toBeInTheDocument();
   });

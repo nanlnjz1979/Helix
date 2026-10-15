@@ -75,16 +75,24 @@
 /*
  * 积分余额：提交审核会冻结发布费，先把「够不够」摆在按钮旁边，
  * 省得用户点了确认才发现余额不足。
+ *
+ * 注意别把 align-items: baseline 直接挂在有固定高度的外层上——单行 flex 里
+ * 那会让整组按基线贴到顶部，看着像没居中。外层居中、内层管基线。
  */
 .mt-balance {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
   height: 36px;
   padding: 0 12px;
   box-sizing: border-box;
   border: 1px solid var(--mt-rule);
   background: var(--mt-paper);
+}
+
+.mt-balance-inner {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .mt-balance-label {
