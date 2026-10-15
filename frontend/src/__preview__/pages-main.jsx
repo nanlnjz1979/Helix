@@ -26,6 +26,7 @@ import AdminCategories from '../pages/AdminCategories';
 import AdminCategoryDetails from '../pages/AdminCategoryDetails';
 import AdminTemplateReview from '../pages/AdminTemplateReview';
 import TemplateSubmit from '../pages/TemplateSubmit';
+import MyTemplates from '../pages/MyTemplates';
 import AdminStrategies from '../pages/AdminStrategies';
 import AdminUsers from '../pages/AdminUsers';
 import BacktestResultSummary from '../pages/BacktestResultSummary';
@@ -55,6 +56,7 @@ if (dark) {
 
 const PAGES = {
   mystrategies: MyStrategies,
+  mytemplates: MyTemplates,
   strategy: Strategy,
   backtestcreate: BacktestCreate,
   backtestruns: BacktestRunList,
