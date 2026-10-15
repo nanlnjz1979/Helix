@@ -80,6 +80,21 @@ test('labels a dataset by its display name and Chinese adjustment', async () => 
   expect(screen.queryByLabelText('标的')).not.toBeInTheDocument();
 });
 
+test('defaults the dataset to the most recently registered version', async () => {
+  // 后端按 created_at DESC 返回，第一条即最新登记的版本（这里是 BB 的后复权版）。
+  typedDatasetClient.listReady.mockResolvedValueOnce({ items: [
+    { id: 'bb-daily', version: '2026-10-15', displayName: 'BB', manifestHash: 'sha256:bb', adjustmentMode: 'hfq', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' },
+    { id: 'cn-stock-daily', version: '2026-08-11', displayName: 'A股日线', manifestHash: 'sha256:cn', adjustmentMode: 'none', coverageStart: '2020-01-01', coverageEnd: '2026-08-11' }
+  ] });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+
+  expect(await screen.findByText('BB · 后复权')).toBeInTheDocument();
+  expect(screen.getByText(/版本 2026-10-15/)).toBeInTheDocument();
+  // 没被默认选中的那个只在下拉里，下拉未展开时不应出现在页面上。
+  expect(screen.queryByText('A股日线 · 不复权')).not.toBeInTheDocument();
+});
+
 test('shows the initial capital in yuan and 万元 beside the field', async () => {
   render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
 

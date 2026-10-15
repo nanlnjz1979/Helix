@@ -137,6 +137,9 @@ export default function BacktestCreate() {
   const strategyEntryPointRequest = useRef(0);
   // 记录「参数框已经为哪个策略回填过」，避免同一策略被重复解析时覆盖用户改过的内容。
   const strategyParametersPrefilledFor = useRef(null);
+  // 数据集默认选「最新登记的那个」，只在首次拿到目录时做一次。目录重试会重取整份目录，
+  // 若无条件回填，用户手选的数据集会在这时被静默换掉（同 strategyEntryPoint 的坑）。
+  const datasetDefaultApplied = useRef(false);
   // 从选中策略的代码解析出的 StrategyParams 声明；saved 是策略保存的原始 parameters，
   // 用来保留不属于 StrategyParams 的键（如 factorBacktest 元数据）。
   const [strategyParams, setStrategyParams] = useState([]);
@@ -227,6 +230,16 @@ export default function BacktestCreate() {
       if (!isActive()) return;
       setStrategies(nextStrategies);
       setDatasets(nextDatasets);
+      // 默认选最新登记的数据集版本：后端按 created_at DESC 返回，[0] 即最新那个
+      // （与上面策略版本取 [0] 同一套依据）。只做一次，见 datasetDefaultApplied 的注释。
+      if (!datasetDefaultApplied.current && nextDatasets.length > 0) {
+        datasetDefaultApplied.current = true;
+        const latestDataset = nextDatasets[0];
+        form.setFieldsValue({ datasetId: latestDataset.id, datasetVersion: latestDataset.version });
+        setSelectedDatasetId(latestDataset.id);
+        setSelectedDatasetVersion(latestDataset.version);
+        form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), latestDataset));
+      }
       const nextVersionsByStrategy = Object.fromEntries(versionEntries);
       setVersionsByStrategy(nextVersionsByStrategy);
       const requestedStrategyId = routeStrategyId || location.state?.strategyId;
