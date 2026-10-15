@@ -92,7 +92,8 @@ export default function TemplateSubmit() {
         <Form.Item label="标签" name="tags" extra="多个标签用逗号分隔"><Select mode="tags" tokenSeparators={[',']} maxTagCount={8} /></Form.Item>
         <Space wrap style={{ display: 'flex' }}>
           <Form.Item label="风险等级" name="riskLevel" rules={[{ required: true }]}><Select style={{ width: 160 }} options={[{ value: 'low', label: '低风险' }, { value: 'medium', label: '中风险' }, { value: 'high', label: '高风险' }]} /></Form.Item>
-          <Form.Item label="克隆价格（积分）" name="clonePricePoints" rules={[{ required: true, message: '请输入克隆价格' }]}><InputNumber min={0} precision={2} /></Form.Item>
+          {/* 积分是整数，precision=2 会在框里显示成 "2.00"，看着像金额。 */}
+          <Form.Item label="克隆价格（积分）" name="clonePricePoints" rules={[{ required: true, message: '请输入克隆价格' }]}><InputNumber min={0} precision={0} /></Form.Item>
         </Space>
         <Form.Item label="说明" name="description"><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
         <Form.Item label="策略代码" name="code" rules={[{ required: true, message: '请输入策略代码' }]}><Input.TextArea rows={16} style={{ fontFamily: 'monospace' }} placeholder="请输入可公开发布的策略代码" /></Form.Item>
