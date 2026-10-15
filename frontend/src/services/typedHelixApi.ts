@@ -960,6 +960,15 @@ export const typedMyTemplateClient = {
     return readTypedResponse(helixApi.POST('/api/v1/my/templates/{templateId}/versions/{versionId}/submit-review', {
       params: { path: { templateId, versionId } }
     }), 'Submit template review request');
+  },
+  /** 某模板的审核流水：每次提交/决定的时间与理由，作者侧用来追「为什么被驳回」。 */
+  reviews(templateId: string): Promise<components['schemas']['TemplateSubmission'][]> {
+    return readTypedResponse(helixApi.GET('/api/v1/my/templates/{templateId}/reviews', {
+      params: { path: { templateId } }
+    }), 'My template review history request');
+  }
+};
+    }), 'Submit template review request');
   }
 };
 

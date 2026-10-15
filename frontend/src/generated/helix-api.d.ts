@@ -238,6 +238,13 @@ export interface paths {
   "/api/v1/my/templates/{templateId}/versions/{versionId}/submit-review": {
     post: operations["submitMyTemplateReview"];
   };
+  "/api/v1/my/templates/{templateId}/reviews": {
+    /**
+     * Review history of one template
+     * @description One row per review submission of the template, newest first. Lets the author see when a version was submitted, when it was decided and why it was rejected.
+     */
+    get: operations["listMyTemplateReviews"];
+  };
   "/api/v1/admin/templates/reviews": {
     /**
      * Review queue by version status (summaries, without source code)
@@ -1135,6 +1142,23 @@ export interface components {
       clonePricePoints: string;
       tags: string[];
       rejectionReason?: string | null;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    TemplateSubmission: {
+      id: string;
+      templateId: string;
+      templateVersionId: string;
+      status: string;
+      publishFeePoints: string;
+      qweSdkReportSummary?: string | null;
+      decisionReason?: string | null;
+      /** Format: date-time */
+      submittedAt: string;
+      /** Format: date-time */
+      decidedAt?: string | null;
+    };
+    TemplateReviewRecord: {
       /** Format: date-time */
       createdAt: string;
     };
@@ -4254,6 +4278,23 @@ export interface operations {
    * Review queue by version status (summaries, without source code)
    * @description Returns row summaries only. The full record (source code, parameter schema, SDK report) is fetched per version via the review detail path — carrying every pending version's source code in one list response gets heavy when the queue backs up.
    */
+  /** Review history of one template */
+  listMyTemplateReviews: {
+    parameters: {
+      path: {
+        templateId: components["parameters"]["TemplateId"];
+      };
+    };
+    responses: {
+      /** @description Review history */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateSubmission"][];
+        };
+      };
+      403: components["responses"]["ForbiddenError"];
+    };
+  };
   listAdminTemplateReviews: {
     parameters: {
       query?: {

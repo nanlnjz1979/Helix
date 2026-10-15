@@ -894,6 +894,18 @@ paths:
       responses:
         '200': {description: Reviewing template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}
         '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/my/templates/{templateId}/reviews:
+    get:
+      tags: [Templates]
+      operationId: listMyTemplateReviews
+      summary: Review history of one template
+      description: >
+        One row per review submission of the template, newest first. Lets the author see when a
+        version was submitted, when it was decided and why it was rejected.
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}]
+      responses:
+        '200': {description: Review history, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TemplateSubmission'}}}}}
   /api/v1/admin/templates/reviews:
     get:
       tags: [AdminTemplates]
@@ -2778,6 +2790,19 @@ components:
         tags: {type: array, items: {type: string}}
         rejectionReason: {type: string, nullable: true}
         createdAt: {type: string, format: date-time}
+    TemplateSubmission:
+      type: object
+      required: [id, templateId, templateVersionId, status, publishFeePoints, submittedAt]
+      properties:
+        id: {type: string}
+        templateId: {type: string}
+        templateVersionId: {type: string}
+        status: {type: string}
+        publishFeePoints: {type: string}
+        qweSdkReportSummary: {type: string, nullable: true}
+        decisionReason: {type: string, nullable: true}
+        submittedAt: {type: string, format: date-time}
+        decidedAt: {type: string, format: date-time, nullable: true}
     TemplateReviewRecord:
       type: object
       required: [templateId, templateVersionId, authorId, name, versionNo, status, publishFeePoints]
