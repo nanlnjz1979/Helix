@@ -39,36 +39,42 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
     @Override
     @Transactional
     public TemplatePointsOperation holdPublishFee(String userId, String templateVersionId, BigDecimal amount) {
-        String key = PUBLISH_HOLD_PREFIX + templateVersionId;
         // 锁定账户，串行化同一账户的并发变更
         List<AccountRow> accounts = lockAccount(userId);
         if (accounts.isEmpty()) {
             throw new PointsInsufficientException(amount, BigDecimal.ZERO);
         }
         AccountRow account = accounts.get(0);
-        // 幂等：同一模板版本已有冻结流水则回放
-        Optional<TemplatePointsOperation> existing = findPublishOperation(account.id(), templateVersionId,
-                "HOLD", key);
-        if (existing.isPresent()) return existing.get();
+        int frozenRounds = publishRound(account.id(), templateVersionId);
+        // 幂等：当前这一轮还冻着（没被退款/结算关掉）就回放，不重复扣费。
+        // 作者「提交 → 撤回 → 再提交」时这一轮已被退款关掉，会往下走开新一轮。
+        if (frozenRounds > 0 && roundIsOpen(account.id(), templateVersionId, frozenRounds)) {
+            String openKey = publishKey(PUBLISH_HOLD_PREFIX, templateVersionId, frozenRounds);
+            return findPublishOperation(account.id(), templateVersionId, "HOLD", openKey)
+                    .orElseThrow(() -> new TemplatePointsException("模板发布费冻结记录缺失"));
+        }
+        int round = frozenRounds + 1;
+        String key = publishKey(PUBLISH_HOLD_PREFIX, templateVersionId, round);
         if (account.available().compareTo(amount) < 0) {
             throw new PointsInsufficientException(amount, account.available());
         }
         BigDecimal availableAfter = account.available().subtract(amount);
         BigDecimal heldAfter = account.held().add(amount);
         updateAccount(account, availableAfter, heldAfter);
-        insertLedger("ple_template_hold_" + templateVersionId, account.id(), "HOLD", amount,
+        insertLedger(publishLedgerId("ple_template_hold_", templateVersionId, round), account.id(), "HOLD", amount,
                 availableAfter, amount.negate(), amount, "TEMPLATE_VERSION", templateVersionId, key);
-        return new TemplatePointsOperation("tpl_hold_" + templateVersionId, templateVersionId, "HOLD", amount,
-                key, availableAfter, null, OffsetDateTime.now());
+        return new TemplatePointsOperation("tpl_hold_" + templateVersionId + roundSuffix(round), templateVersionId,
+                "HOLD", amount, key, availableAfter, null, OffsetDateTime.now());
     }
 
     @Override
     @Transactional
     public TemplatePointsOperation settlePublishFee(String userId, String templateVersionId) {
-        String key = PUBLISH_SETTLE_PREFIX + templateVersionId;
         List<AccountRow> accounts = lockAccount(userId);
         if (accounts.isEmpty()) throw new TemplatePointsException("积分账户不存在");
         AccountRow account = accounts.get(0);
+        int round = publishRound(account.id(), templateVersionId);
+        String key = publishKey(PUBLISH_SETTLE_PREFIX, templateVersionId, round);
         Optional<TemplatePointsOperation> existing = findPublishOperation(account.id(), templateVersionId,
                 "SETTLE", key);
         if (existing.isPresent()) return existing.get();
@@ -77,19 +83,20 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         // 结算：冻结额转入消耗（available 不变），held 减少
         BigDecimal heldAfter = account.held().subtract(held);
         updateAccount(account, account.available(), heldAfter);
-        insertLedger("ple_template_settle_" + templateVersionId, account.id(), "SETTLE", held,
+        insertLedger(publishLedgerId("ple_template_settle_", templateVersionId, round), account.id(), "SETTLE", held,
                 account.available(), BigDecimal.ZERO, held.negate(), "TEMPLATE_VERSION", templateVersionId, key);
-        return new TemplatePointsOperation("tpl_settle_" + templateVersionId, templateVersionId, "SETTLE", held,
-                key, account.available(), null, OffsetDateTime.now());
+        return new TemplatePointsOperation("tpl_settle_" + templateVersionId + roundSuffix(round), templateVersionId,
+                "SETTLE", held, key, account.available(), null, OffsetDateTime.now());
     }
 
     @Override
     @Transactional
     public TemplatePointsOperation refundPublishFee(String userId, String templateVersionId, String reason) {
-        String key = PUBLISH_REFUND_PREFIX + templateVersionId;
         List<AccountRow> accounts = lockAccount(userId);
         if (accounts.isEmpty()) throw new TemplatePointsException("积分账户不存在");
         AccountRow account = accounts.get(0);
+        int round = publishRound(account.id(), templateVersionId);
+        String key = publishKey(PUBLISH_REFUND_PREFIX, templateVersionId, round);
         Optional<TemplatePointsOperation> existing = findPublishOperation(account.id(), templateVersionId,
                 "REFUND", key);
         if (existing.isPresent()) return existing.get();
@@ -99,10 +106,10 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
         BigDecimal availableAfter = account.available().add(held);
         BigDecimal heldAfter = account.held().subtract(held);
         updateAccount(account, availableAfter, heldAfter);
-        insertLedger("ple_template_refund_" + templateVersionId, account.id(), "REFUND", held.negate(),
-                availableAfter, held, held.negate(), "TEMPLATE_VERSION", templateVersionId, key);
-        return new TemplatePointsOperation("tpl_refund_" + templateVersionId, templateVersionId, "REFUND", held,
-                key, availableAfter, null, OffsetDateTime.now());
+        insertLedger(publishLedgerId("ple_template_refund_", templateVersionId, round), account.id(), "REFUND",
+                held.negate(), availableAfter, held, held.negate(), "TEMPLATE_VERSION", templateVersionId, key);
+        return new TemplatePointsOperation("tpl_refund_" + templateVersionId + roundSuffix(round), templateVersionId,
+                "REFUND", held, key, availableAfter, null, OffsetDateTime.now());
     }
 
     @Override
@@ -204,7 +211,46 @@ public class JdbcTemplatePointsRepository implements TemplatePointsRepository {
                 .stream().findFirst();
     }
 
-    /** 取该模板版本最近一条 HOLD 流水金额，即当前冻结额；无则 0。 */
+    /**
+     * 该版本已经冻结过几轮发布费（= HOLD 流水条数），0 表示从未提交过。
+     *
+     * <p>发布费的幂等键与流水主键都按「版本 + 轮次」生成：作者可以「提交 → 撤回 → 再提交」，
+     * 只用版本做键的话第二次提交会命中第一轮的冻结流水被当成重复请求回放，钱根本没冻上，
+     * 等审核通过结算时就会把账户的冻结额减成负数。轮次取 HOLD 条数即可——同一时刻至多一轮是开着的。</p>
+     */
+    private int publishRound(String accountId, String versionId) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM points_ledger_entries WHERE account_id = ? "
+                        + "AND source_type = 'TEMPLATE_VERSION' AND source_id = ? AND entry_type = 'HOLD'",
+                Integer.class, accountId, versionId);
+        return count == null ? 0 : count;
+    }
+
+    /** 第 {@code round} 轮是否还冻着，即同轮的结算/退款流水都还没写。 */
+    private boolean roundIsOpen(String accountId, String versionId, int round) {
+        Integer closed = jdbc.queryForObject("SELECT COUNT(*) FROM points_ledger_entries WHERE account_id = ? "
+                        + "AND source_type = 'TEMPLATE_VERSION' AND source_id = ? AND entry_type IN ('SETTLE', 'REFUND') "
+                        + "AND idempotency_key IN (?, ?)",
+                Integer.class, accountId, versionId,
+                publishKey(PUBLISH_SETTLE_PREFIX, versionId, round), publishKey(PUBLISH_REFUND_PREFIX, versionId, round));
+        return closed == null || closed == 0;
+    }
+
+    /** 发布费幂等键。第 1 轮不加后缀，保持与历史流水完全一致。 */
+    private static String publishKey(String prefix, String versionId, int round) {
+        return prefix + versionId + roundSuffix(round);
+    }
+
+    /** 发布费流水主键，同样只在第 2 轮起带轮次后缀。 */
+    private static String publishLedgerId(String prefix, String versionId, int round) {
+        return prefix + versionId + (round > 1 ? "_" + round : "");
+    }
+
+    /** 第 1 轮（含从未冻结）不加后缀，避免与历史数据对不上。 */
+    private static String roundSuffix(int round) {
+        return round > 1 ? ":" + round : "";
+    }
+
+    /** 取该模板版本最近一条 HOLD 流水金额，即本轮冻结额；无则 0。 */
     private BigDecimal heldAmount(String accountId, String versionId) {
         return jdbc.query("SELECT amount FROM points_ledger_entries WHERE account_id = ? "
                         + "AND source_type = 'TEMPLATE_VERSION' AND source_id = ? AND entry_type = 'HOLD' "

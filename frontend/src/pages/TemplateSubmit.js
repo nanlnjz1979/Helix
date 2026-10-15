@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, InputNumber, Select, Space, Typography, message } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Select, Space, message } from 'antd';
 import { ArrowLeftOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { typedMyTemplateClient, typedStrategyClient } from '../services/typedHelixApi';
+import './myTemplates.css';
 
 const initial = {
   name: '', description: '', tags: [], riskLevel: 'medium', language: 'python',
@@ -79,14 +80,14 @@ export default function TemplateSubmit() {
     } finally { setSubmitting(false); }
   };
 
-  return <div>
-    <Button type="link" icon={<ArrowLeftOutlined />} onClick={() => navigate('/my-templates')} style={{ paddingLeft: 0 }}>返回我的模板</Button>
-    <Typography.Title level={2}>{sourceTemplateId ? '创建模板新版本' : '发布策略模板'}</Typography.Title>
-    {sourceStrategyId && loadingSourceStrategy && <Alert type="info" showIcon message="正在加载策略内容" style={{ marginBottom: 16 }} />}
-    {sourceStrategy && <Alert type="success" showIcon message={`已从策略“${sourceStrategy.name}”带入内容，可继续修改后提交审核`} style={{ marginBottom: 16 }} />}
-    {sourceStrategyError && <Alert type="error" showIcon message="策略内容加载失败" description={sourceStrategyError} style={{ marginBottom: 16 }} />}
-    <Alert type="info" showIcon message={policyHint} style={{ marginBottom: 16 }} />
-    <Card>
+  return <div className="mt-surface mt-submit">
+    <Button type="link" icon={<ArrowLeftOutlined />} className="mt-back" onClick={() => navigate('/my-templates')}>返回我的模板</Button>
+    <h1>{sourceTemplateId ? '创建模板新版本' : '发布策略模板'}</h1>
+    {sourceStrategyId && loadingSourceStrategy && <Alert type="info" showIcon message="正在加载策略内容" />}
+    {sourceStrategy && <Alert type="success" showIcon message={`已从策略“${sourceStrategy.name}”带入内容，可继续修改后提交审核`} />}
+    {sourceStrategyError && <Alert type="error" showIcon message="策略内容加载失败" description={sourceStrategyError} />}
+    <Alert type="info" showIcon message={policyHint} />
+    <div className="mt-panel">
       <Form form={form} layout="vertical" initialValues={initial}>
         <Form.Item label="模板名称" name="name" rules={[{ required: true, message: '请输入模板名称' }]}><Input maxLength={160} /></Form.Item>
         <Form.Item label="标签" name="tags" extra="多个标签用逗号分隔"><Select mode="tags" tokenSeparators={[',']} maxTagCount={8} /></Form.Item>
@@ -97,11 +98,11 @@ export default function TemplateSubmit() {
         </Space>
         <Form.Item label="说明" name="description"><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
         <Form.Item label="策略代码" name="code" rules={[{ required: true, message: '请输入策略代码' }]}><Input.TextArea rows={16} style={{ fontFamily: 'monospace' }} placeholder="请输入可公开发布的策略代码" /></Form.Item>
-        <Space>
+        <div className="mt-submit-actions">
           <Button icon={<SaveOutlined />} loading={submitting} onClick={() => save(false)}>保存草稿</Button>
           <Button type="primary" icon={<SendOutlined />} loading={submitting} onClick={() => save(true)}>{sourceTemplateId ? '提交新版本并冻结发布费' : '提交审核并冻结发布费'}</Button>
-        </Space>
+        </div>
       </Form>
-    </Card>
+    </div>
   </div>;
 }

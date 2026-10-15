@@ -894,6 +894,35 @@ paths:
       responses:
         '200': {description: Reviewing template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}
         '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  /api/v1/my/templates/{templateId}/versions/{versionId}/withdraw:
+    post:
+      tags: [Templates]
+      operationId: withdrawMyTemplateReview
+      summary: Withdraw a version that is still under review
+      description: >
+        Returns the version to draft and refunds the publish fee frozen at submission time, so the author
+        can fix it and submit again. Only versions in reviewing state can be withdrawn.
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      responses:
+        '200': {description: Withdrawn template version, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateSubmissionResponse'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/my/templates/{templateId}/versions/{versionId}:
+    delete:
+      tags: [Templates]
+      operationId: deleteMyTemplateVersion
+      summary: Delete a draft or rejected version
+      description: >
+        Only draft and rejected versions can be deleted: published and offline versions may already have been
+        cloned by other users, and a reviewing version has to be withdrawn first. Deleting the last remaining
+        version also removes the template itself.
+      security: [{bearerAuth: []}]
+      parameters: [{'$ref': '#/components/parameters/TemplateId'}, {'$ref': '#/components/parameters/TemplateVersionId'}]
+      responses:
+        '204': {description: Version deleted}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/my/templates/{templateId}/reviews:
     get:
       tags: [Templates]
@@ -2778,7 +2807,7 @@ components:
         clonePricePoints: {type: string}
     TemplateSubmissionResponse:
       type: object
-      required: [templateId, templateVersionId, name, versionNo, status, publishFeePoints, clonePricePoints, tags, createdAt]
+      required: [templateId, templateVersionId, name, versionNo, status, publishFeePoints, clonePricePoints, tags, createdAt, cloneCount, earnedPoints]
       properties:
         templateId: {type: string}
         templateVersionId: {type: string}
@@ -2790,6 +2819,8 @@ components:
         tags: {type: array, items: {type: string}}
         rejectionReason: {type: string, nullable: true}
         createdAt: {type: string, format: date-time}
+        cloneCount: {type: integer, description: 'Successful clones of this version, excluding self-clones.'}
+        earnedPoints: {type: string, description: 'Points this version has earned its author, excluding self-clones.'}
     TemplateSubmission:
       type: object
       required: [id, templateId, templateVersionId, status, publishFeePoints, submittedAt]

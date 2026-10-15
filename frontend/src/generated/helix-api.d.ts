@@ -238,6 +238,20 @@ export interface paths {
   "/api/v1/my/templates/{templateId}/versions/{versionId}/submit-review": {
     post: operations["submitMyTemplateReview"];
   };
+  "/api/v1/my/templates/{templateId}/versions/{versionId}/withdraw": {
+    /**
+     * Withdraw a version that is still under review
+     * @description Returns the version to draft and refunds the publish fee frozen at submission time, so the author can fix it and submit again. Only versions in reviewing state can be withdrawn.
+     */
+    post: operations["withdrawMyTemplateReview"];
+  };
+  "/api/v1/my/templates/{templateId}/versions/{versionId}": {
+    /**
+     * Delete a draft or rejected version
+     * @description Only draft and rejected versions can be deleted: published and offline versions may already have been cloned by other users, and a reviewing version has to be withdrawn first. Deleting the last remaining version also removes the template itself.
+     */
+    delete: operations["deleteMyTemplateVersion"];
+  };
   "/api/v1/my/templates/{templateId}/reviews": {
     /**
      * Review history of one template
@@ -1144,6 +1158,10 @@ export interface components {
       rejectionReason?: string | null;
       /** Format: date-time */
       createdAt: string;
+      /** @description Successful clones of this version, excluding self-clones. */
+      cloneCount: number;
+      /** @description Points this version has earned its author, excluding self-clones. */
+      earnedPoints: string;
     };
     TemplateSubmission: {
       id: string;
@@ -4272,6 +4290,48 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+    };
+  };
+  /**
+   * Withdraw a version that is still under review
+   * @description Returns the version to draft and refunds the publish fee frozen at submission time, so the author can fix it and submit again. Only versions in reviewing state can be withdrawn.
+   */
+  withdrawMyTemplateReview: {
+    parameters: {
+      path: {
+        templateId: components["parameters"]["TemplateId"];
+        versionId: components["parameters"]["TemplateVersionId"];
+      };
+    };
+    responses: {
+      /** @description Withdrawn template version */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateSubmissionResponse"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
+   * Delete a draft or rejected version
+   * @description Only draft and rejected versions can be deleted: published and offline versions may already have been cloned by other users, and a reviewing version has to be withdrawn first. Deleting the last remaining version also removes the template itself.
+   */
+  deleteMyTemplateVersion: {
+    parameters: {
+      path: {
+        templateId: components["parameters"]["TemplateId"];
+        versionId: components["parameters"]["TemplateVersionId"];
+      };
+    };
+    responses: {
+      /** @description Version deleted */
+      204: {
+        content: never;
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
     };
   };
   /**

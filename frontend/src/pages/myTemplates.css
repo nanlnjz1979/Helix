@@ -1,0 +1,244 @@
+/*
+ * 「我的模板」与「发布模板」两页共用样式。
+ *
+ * 配色一律走 --mt-* 变量：浅色在 .mt-surface 上定义，夜间由 .workspace-theme-dark .mt-surface 覆写同一批变量。
+ * 表格、抽屉、表单控件本身跟随工作台的 ConfigProvider（darkAlgorithm），这里只补页面自己的骨架，
+ * 免得出现「浅色底卡片糊在深色工作台里」。
+ */
+.mt-surface {
+  --mt-ink: #1A2332;
+  --mt-scale: #5C6B7A;
+  --mt-rule: #D5DCE6;
+  --mt-paper: #FFFFFF;
+  --mt-desk: #E8EDF2;
+  /* 主按钮悬停底色：比 --mt-ink 亮一档，夜间会反相成更亮的白 */
+  --mt-ink-hover: #2A3545;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--mt-ink);
+}
+
+/* 冷灰蓝锐角终端风：按钮和筛选/表单控件收成直角，跟「我的策略」保持一致 */
+.mt-surface .ant-btn,
+.mt-surface .ant-input-affix-wrapper,
+.mt-surface .ant-input-group-addon,
+.mt-surface .ant-select-selector,
+.mt-surface .ant-input-number {
+  border-radius: 0 !important;
+}
+
+.mt-surface .ant-input,
+.mt-surface .ant-input-number-input,
+.mt-surface textarea.ant-input {
+  border-radius: 0 !important;
+}
+
+/* ---------- 列表页 ---------- */
+
+.mt-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mt-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mt-heading h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mt-heading p {
+  margin: 6px 0 0;
+  color: var(--mt-scale);
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 36rem;
+}
+
+.mt-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/*
+ * 积分余额：提交审核会冻结发布费，先把「够不够」摆在按钮旁边，
+ * 省得用户点了确认才发现余额不足。
+ */
+.mt-balance {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--mt-rule);
+  background: var(--mt-paper);
+}
+
+.mt-balance-label {
+  color: var(--mt-scale);
+  font-size: 12px;
+}
+
+.mt-balance-value {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mt-balance-held {
+  color: var(--mt-scale);
+  font-size: 12px;
+}
+
+.mt-panel {
+  background: var(--mt-paper);
+  border: 1px solid var(--mt-rule);
+  padding: 16px;
+}
+
+.mt-filters {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.mt-toolbar-actions .ant-btn {
+  height: 36px;
+  box-shadow: none;
+}
+
+.mt-toolbar-actions .ant-btn-default {
+  border-color: var(--mt-rule);
+  color: var(--mt-ink);
+  background: var(--mt-paper);
+}
+
+.mt-toolbar-actions .ant-btn-default:hover:not(:disabled) {
+  border-color: var(--mt-ink) !important;
+  color: var(--mt-ink) !important;
+}
+
+.mt-toolbar-actions .ant-btn-primary {
+  background: var(--mt-ink);
+  border-color: var(--mt-ink);
+}
+
+.mt-toolbar-actions .ant-btn-primary:hover:not(:disabled) {
+  background: var(--mt-ink-hover) !important;
+  border-color: var(--mt-ink-hover) !important;
+}
+
+/* 数字列用等宽数字，克隆次数/收益竖着比大小的时候不会跳 */
+.mt-page .ant-table-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 发布页 ---------- */
+
+.mt-submit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mt-back.ant-btn {
+  align-self: flex-start;
+  height: auto;
+  padding: 0;
+  color: var(--mt-scale);
+}
+
+.mt-back.ant-btn:hover:not(:disabled) {
+  color: var(--mt-ink) !important;
+}
+
+.mt-submit h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mt-submit-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mt-submit-actions .ant-btn {
+  height: 36px;
+  box-shadow: none;
+}
+
+.mt-submit-actions .ant-btn-default {
+  border-color: var(--mt-rule);
+  color: var(--mt-ink);
+  background: var(--mt-paper);
+}
+
+.mt-submit-actions .ant-btn-default:hover:not(:disabled) {
+  border-color: var(--mt-ink) !important;
+  color: var(--mt-ink) !important;
+}
+
+.mt-submit-actions .ant-btn-primary {
+  background: var(--mt-ink);
+  border-color: var(--mt-ink);
+}
+
+.mt-submit-actions .ant-btn-primary:hover:not(:disabled) {
+  background: var(--mt-ink-hover) !important;
+  border-color: var(--mt-ink-hover) !important;
+}
+
+/* ---------- 夜间 ---------- */
+
+.workspace-theme-dark .mt-surface {
+  --mt-ink: #EDF5F3;
+  --mt-scale: #9AACAE;
+  --mt-rule: #26353A;
+  --mt-paper: #111A1E;
+  --mt-desk: #0B1114;
+  --mt-ink-hover: #FFFFFF;
+}
+
+/* 主按钮底色取自 --mt-ink，夜间反相后必须同时改文字色，否则白底白字 */
+.workspace-theme-dark .mt-toolbar-actions .ant-btn-primary,
+.workspace-theme-dark .mt-submit-actions .ant-btn-primary {
+  background: #E8EDF2 !important;
+  border-color: #E8EDF2 !important;
+  color: #111A1E !important;
+}
+
+.workspace-theme-dark .mt-toolbar-actions .ant-btn-primary:hover:not(:disabled),
+.workspace-theme-dark .mt-submit-actions .ant-btn-primary:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: #FFFFFF !important;
+  color: #111A1E !important;
+}
+
+.workspace-theme-dark .mt-toolbar-actions .ant-btn-default,
+.workspace-theme-dark .mt-submit-actions .ant-btn-default {
+  background: var(--mt-paper);
+  border-color: var(--mt-rule);
+  color: var(--mt-ink);
+}
+
+/* 空态文案在暗色下别用默认的浅灰 */
+.workspace-theme-dark .mt-page .ant-table-placeholder {
+  background: transparent;
+}

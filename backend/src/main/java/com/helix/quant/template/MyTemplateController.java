@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * 当前用户的模板提交接口（{@code /api/v1/my/templates}），全部操作需 {@code TEMPLATE_WRITE} 权限。
- * 覆盖草稿创建、版本创建、提交审核与查看自己的审核流水。
+ * 覆盖草稿创建、版本创建、提交审核、撤回、删除与查看自己的审核流水。
  */
 @RestController
 @RequestMapping("/api/v1/my/templates")
@@ -62,6 +62,27 @@ public class MyTemplateController {
         AuthPrincipal principal = principal(authentication);
         permissions.requirePermission(principal.userId(), "TEMPLATE_WRITE");
         return service.submitReview(principal.userId(), templateId, versionId);
+    }
+
+    /** 撤回审核中的版本，退回草稿并退还冻结的发布费。 */
+    @PostMapping("/{templateId}/versions/{versionId}/withdraw")
+    public TemplateSubmissionResponse withdraw(Authentication authentication,
+                                                @PathVariable String templateId,
+                                                @PathVariable String versionId) {
+        AuthPrincipal principal = principal(authentication);
+        permissions.requirePermission(principal.userId(), "TEMPLATE_WRITE");
+        return service.withdrawReview(principal.userId(), templateId, versionId);
+    }
+
+    /** 删除草稿或已驳回的版本，返回 204。 */
+    @DeleteMapping("/{templateId}/versions/{versionId}")
+    public ResponseEntity<Void> deleteVersion(Authentication authentication,
+                                               @PathVariable String templateId,
+                                               @PathVariable String versionId) {
+        AuthPrincipal principal = principal(authentication);
+        permissions.requirePermission(principal.userId(), "TEMPLATE_WRITE");
+        service.deleteVersion(principal.userId(), templateId, versionId);
+        return ResponseEntity.noContent().build();
     }
 
     /** 查看某模板的审核流水。 */

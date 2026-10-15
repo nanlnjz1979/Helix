@@ -14,6 +14,8 @@ import java.util.List;
  * @param clonePricePoints  克隆价
  * @param tags              标签
  * @param rejectionReason   驳回原因，未驳回时为 {@code null}
+ * @param cloneCount        该版本被克隆成功的次数（不含自克隆）
+ * @param earnedPoints      该版本累计为作者带来的积分收益（不含自克隆）
  */
 public record TemplateSubmissionResponse(
         String templateId,
@@ -25,5 +27,7 @@ public record TemplateSubmissionResponse(
         BigDecimal clonePricePoints,
         List<String> tags,
         String rejectionReason,
-        OffsetDateTime createdAt) {
+        OffsetDateTime createdAt,
+        long cloneCount,
+        BigDecimal earnedPoints) {
 }

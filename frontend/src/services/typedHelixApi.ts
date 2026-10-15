@@ -961,6 +961,18 @@ export const typedMyTemplateClient = {
       params: { path: { templateId, versionId } }
     }), 'Submit template review request');
   },
+  /** 撤回审核中的版本：退回草稿，并退还提交时冻结的发布费。 */
+  withdrawReview(templateId: string, versionId: string): Promise<components['schemas']['TemplateSubmissionResponse']> {
+    return readTypedResponse(helixApi.POST('/api/v1/my/templates/{templateId}/versions/{versionId}/withdraw', {
+      params: { path: { templateId, versionId } }
+    }), 'Withdraw template review request');
+  },
+  /** 删除草稿/已驳回版本；删掉最后一个版本时模板本身也会一并消失。 */
+  deleteVersion(templateId: string, versionId: string): Promise<void> {
+    return readTypedResponse(helixApi.DELETE('/api/v1/my/templates/{templateId}/versions/{versionId}', {
+      params: { path: { templateId, versionId } }
+    }), 'Delete template version request');
+  },
   /** 某模板的审核流水：每次提交/决定的时间与理由，作者侧用来追「为什么被驳回」。 */
   reviews(templateId: string): Promise<components['schemas']['TemplateSubmission'][]> {
     return readTypedResponse(helixApi.GET('/api/v1/my/templates/{templateId}/reviews', {

@@ -59,6 +59,26 @@ public class TemplateSubmissionService {
         return repository.submitReview(ownerId, templateId, versionId, policy);
     }
 
+    /**
+     * 撤回审核中的版本：先由仓储把版本退回 {@code draft} 并清掉待审记录，再退还提交时冻结的发布费。
+     *
+     * <p>两步必须在同一个事务里：退款失败要连同状态回退一起回滚，否则会留下
+     * 「版本回到草稿、积分却还冻着」的中间态。仓储侧只放行 {@code reviewing} 状态。</p>
+     */
+    @Transactional
+    public TemplateSubmissionResponse withdrawReview(String ownerId, String templateId, String versionId) {
+        requireUser(ownerId);
+        TemplateSubmissionResponse response = repository.withdrawReview(ownerId, templateId, versionId);
+        points.refundPublishFee(ownerId, versionId, "template_withdrawn");
+        return response;
+    }
+
+    /** 删除草稿/驳回版本；是否可删由仓储按状态判定。 */
+    public void deleteVersion(String ownerId, String templateId, String versionId) {
+        requireUser(ownerId);
+        repository.deleteVersion(ownerId, templateId, versionId);
+    }
+
     /** 查看某模板的审核流水。 */
     public List<TemplateSubmission> reviews(String ownerId, String templateId) {
         requireUser(ownerId);

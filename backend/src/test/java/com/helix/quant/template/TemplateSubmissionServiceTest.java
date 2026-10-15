@@ -55,6 +55,29 @@ class TemplateSubmissionServiceTest {
         verify(repository).submitReview("user_1", "template_1", "version_1", policy());
     }
 
+    @Test
+    void withdrawsReviewAndRefundsTheFrozenPublishFee() {
+        TemplateSubmissionRepository repository = mock(TemplateSubmissionRepository.class);
+        TemplatePointsService points = mock(TemplatePointsService.class);
+        when(repository.withdrawReview("user_1", "template_1", "version_1")).thenReturn(null);
+
+        new TemplateSubmissionService(repository, points).withdrawReview("user_1", "template_1", "version_1");
+
+        verify(repository).withdrawReview("user_1", "template_1", "version_1");
+        // 撤回等于这次发布作废，提交时冻结的发布费要原样退回去
+        verify(points).refundPublishFee("user_1", "version_1", "template_withdrawn");
+    }
+
+    @Test
+    void deletesVersionThroughRepository() {
+        TemplateSubmissionRepository repository = mock(TemplateSubmissionRepository.class);
+
+        new TemplateSubmissionService(repository, mock(TemplatePointsService.class))
+                .deleteVersion("user_1", "template_1", "version_1");
+
+        verify(repository).deleteVersion("user_1", "template_1", "version_1");
+    }
+
     private static TemplatePolicy policy() {
         return new TemplatePolicy(1, new BigDecimal("10"), BigDecimal.ZERO, new BigDecimal("100"), 8, 32,
                 "published", null);
