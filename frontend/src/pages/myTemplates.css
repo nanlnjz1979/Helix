@@ -116,6 +116,19 @@
   margin-bottom: 16px;
 }
 
+/* 跟「我的策略」的 .ms-sort 一致：筛选控件也换成主题描边，不要 antd 的默认灰 */
+.mt-filters .ant-select-selector {
+  border-color: var(--mt-rule) !important;
+  box-shadow: none !important;
+}
+
+/* 提示条同样收直角 + 走主题描边/底色（对齐 .ms-alert / .bt-create-alerts） */
+.mt-surface .ant-alert {
+  border-radius: 0;
+  border-color: var(--mt-rule);
+  background: var(--mt-paper);
+}
+
 .mt-toolbar-actions .ant-btn {
   height: 36px;
   box-shadow: none;
