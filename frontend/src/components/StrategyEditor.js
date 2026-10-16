@@ -19,17 +19,11 @@ import { typedStrategyClient, typedStrategyCategoryClient } from '../services/ty
 import { parseStrategyParams } from '../utils/strategyParams';
 import { compileArtifact as toCompileArtifact, compileLogLines, compileDraft } from '../services/strategyCompile';
 import { buildCategoryTree } from '../utils/categoryTree';
+import { DEFAULT_ENTRY_POINT, ENTRY_POINTS, normalizeEntryPoint } from '../utils/strategyEntryPoint';
 import useThemePreference from '../theme/useThemePreference';
 import './StrategyEditor.css';
 
 const { TextArea } = Input;
-
-/** 入口契约：决定源码必须提供哪些入口函数（与后端 StrategyService.validateEntryPoint 一致）。 */
-const ENTRY_POINTS = [
-  { value: 'qwesdk_callback_v1', label: '回调式（initialize / handle_data）' },
-  { value: 'qwesdk_script_v1', label: '脚本式（def main(runtime)）' }
-];
-const DEFAULT_ENTRY_POINT = 'qwesdk_callback_v1';
 
 const editorSections = [
   { key: 'basic', label: '基本信息', detail: '名称、描述与入口', icon: <ProfileOutlined /> },
@@ -107,7 +101,7 @@ const StrategyEditor = ({ mode = 'edit', strategyId }) => {
         setCode(initCode);
         parseParamsFromCode(initCode);
         setSelectedCategoryIds((s.categories || []).map((category) => category.id));
-        setEntryPoint(s.parameters?.strategyEntryPoint || DEFAULT_ENTRY_POINT);
+        setEntryPoint(normalizeEntryPoint(s.parameters?.strategyEntryPoint));
       } catch (e) {
         if (cancelled) return;
         console.error('加载策略失败:', e);

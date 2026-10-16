@@ -49,11 +49,13 @@ R1 的 `code` 最小样例仅用于 Worker 安全基线。R8 真实回测统一�
 
 Worker 必须拒绝：未知 `schemaVersion`、空或非法 `runId`、超过 2 MiB 的策略代码，以及不能映射到安全上限的资源配置。客户端请求的资源值只能取默认值或更严格的值，不能扩大 Worker 的部署上限。
 
-`runId` 只允许 ASCII 字母、数字、下划线和连字符，长度 1-128，且不能包含路径分隔符。R8 的 `strategyCode` 必须为 UTF-8，大小不超过 2 MiB；Worker 必须计算并比对 `strategyCodeHash`。第一版接受两个受控入口：`qwesdk_callback_v1` 要求代码提供 `initialize(context)` 和 `handle_data(context, data)`；`qwesdk_script_v1` 要求代码提供 `main(runtime)` 并返回 `TraderV2` 引擎。策略代码写入每任务独立目录，再由独立非 root 子进程执行；父 Celery 进程不得 `exec` 用户代码。
+`runId` 只允许 ASCII 字母、数字、下划线和连字符，长度 1-128，且不能包含路径分隔符。R8 的 `strategyCode` 必须为 UTF-8，大小不超过 2 MiB；Worker 必须计算并比对 `strategyCodeHash`。受控入口有两个：`qwesdk_callback_v1` 要求代码提供 `initialize(context)` 和 `handle_data(context, data)`；`qwesdk_script` 要求代码提供 `main(runtime)` 并返回 `TraderV2` 引擎。历史值 `qwesdk_script_v1` 与 `qwesdk_script_v2` 只作读入别名，解析时归一到 `qwesdk_script`——回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值，重试时仍必须能解析。策略代码写入每任务独立目录，再由独立非 root 子进程执行；父 Celery 进程不得 `exec` 用户代码。
 
 `dataset` 必须包含已冻结的 `manifest`；不能由请求传入宿主机路径、挂载、镜像、网络或外部 URL。ClickHouse 数据集只接受 Manifest 声明的 `immutable_table`/`current_view`、数据库和 `none/qfq/hfq` 表，日线字段投影固定为 `code/date/open/high/low/close/volume`，不接受客户端字段列表。Worker 必须再次校验 manifest hash、复权方式、频率和日期覆盖范围。
 
 RunSpec 是回测不可变快照的执行投影，必须包含策略代码/哈希、参数、数据集版本/manifest、日期、初始资金、基准、成本模型、风控规则和资源限制。Gateway、Worker 和 Java 回调均不得修改这些字段。
+
+`executionAdjustmentMode` 是成交价与账本口径，与 `dataset.adjustmentMode`（信号/读取口径）分开。它不由入口承载，而是由策略源码推导：代码调用了成对读取面板（`load_signal_and_raw_execution_panels`）即 `none`（复权信号 + 不复权成交），否则等于信号口径。执行口径与信号口径不同时，Worker 必须校验源码确实调用了该接口，否则拒绝——否则不写成对读取的策略会被静默地按复权价成交，而结果却标注成 raw。
 
 ### 普通策略回测的动态执行预算
 

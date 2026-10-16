@@ -1090,8 +1090,11 @@ export interface components {
     };
     StrategyCompileRequest: {
       code: string;
-      /** @enum {string} */
-      entryPoint?: "qwesdk_callback_v1" | "qwesdk_script_v1";
+      /**
+       * @description 入口契约。脚本式只有一个入口；历史值 qwesdk_script_v1/qwesdk_script_v2 作别名接受并归一到 qwesdk_script。
+       * @enum {string}
+       */
+      entryPoint?: "qwesdk_callback_v1" | "qwesdk_script";
     };
     StrategyCompileDiagnostic: {
       code: string;
@@ -1106,6 +1109,11 @@ export interface components {
       symbols: string[];
       diagnostics: components["schemas"]["StrategyCompileDiagnostic"][];
       message: string;
+      /**
+       * @description 由源码推导出的执行口径：none 表示策略调用了成对读取面板（复权信号 + 不复权成交），null 表示未声明、沿用「执行口径等于信号口径」。
+       * @enum {string|null}
+       */
+      executionAdjustmentMode?: "none" | null;
     };
     StrategyVersionList: {
       items: components["schemas"]["StrategyVersion"][];
@@ -1298,10 +1306,16 @@ export interface components {
       costModelVersionId?: string;
       riskRuleSetVersionId?: string;
       /**
+       * @description 策略入口。脚本式只有一个入口；历史值 qwesdk_script_v1/qwesdk_script_v2 作别名接受并归一到 qwesdk_script（历史快照冻结的是旧值，重试仍可解析）。
        * @default qwesdk_callback_v1
        * @enum {unknown}
        */
-      strategyEntryPoint?: "qwesdk_callback_v1" | "qwesdk_script_v1";
+      strategyEntryPoint?: "qwesdk_callback_v1" | "qwesdk_script";
+      /**
+       * @description 成交价与账本口径（none/qfq/hfq）。为空时由策略源码推导：调用了成对读取面板即 none（复权信号 + 不复权成交），否则等于 dataset.adjustmentMode。显式给出的值必须与推导值一致，否则拒绝。
+       * @enum {string|null}
+       */
+      executionAdjustmentMode?: "none" | "qfq" | "hfq" | null;
     };
     BacktestAccepted: {
       runId: string;
@@ -2901,6 +2915,10 @@ export interface external {
       sdkVersion: string;
       workerImageDigest: string;
       dataSetVersion: string;
+      /** @description 信号/读取口径（none/qfq/hfq），即 dataset.adjustmentMode。 */
+      adjustmentMode?: string | null;
+      /** @description 成交价与账本口径；与 adjustmentMode 不同表示双口径回测。 */
+      executionAdjustmentMode?: string | null;
       celeryTaskId?: string | null;
       /** Format: date-time */
       queuedAt?: string | null;

@@ -5,7 +5,7 @@ const WINDOW_OPERATORS = new Set(['lag', 'rolling_mean', 'rolling_std']);
 const CROSS_SECTIONAL_OPERATORS = new Set(['rank', 'zscore']);
 const REBALANCE_FREQUENCIES = new Set(['daily', 'weekly', 'monthly']);
 
-export const FACTOR_STRATEGY_ENTRY_POINT = 'qwesdk_script_v1';
+export const FACTOR_STRATEGY_ENTRY_POINT = 'qwesdk_script';
 
 function validateExpression(node, depth = 0) {
   if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 16) {

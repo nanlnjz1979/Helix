@@ -239,7 +239,7 @@ test('generates a strategy preview and saves it as a draft with factor-run prove
     name: '20 日动量组合',
     code: expect.stringContaining('FACTOR_STRATEGY = {'),
     parameters: expect.objectContaining({
-      strategyEntryPoint: 'qwesdk_script_v1',
+      strategyEntryPoint: 'qwesdk_script',
       factorBacktest: expect.objectContaining({ runId: 'fp_draft', factorVersionId: factors[0].versionId })
     })
   })));

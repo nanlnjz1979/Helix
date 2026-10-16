@@ -22,6 +22,15 @@ import java.util.Map;
  */
 @Service
 public class StrategyService {
+    /**
+     * 脚本式入口集合：{@code qwesdk_script} 是唯一规范值，后两个是历史别名。
+     *
+     * <p>别名只作读入兼容——存量策略的 {@code parameters.strategyEntryPoint} 里存的可能是
+     * 旧值，编辑/保存时要能通过校验。</p>
+     */
+    private static final java.util.Set<String> SCRIPT_ENTRY_POINTS =
+            java.util.Set.of("qwesdk_script", "qwesdk_script_v1", "qwesdk_script_v2");
+
     private final StrategyRepository repository;
 
     public StrategyService(StrategyRepository repository) {
@@ -139,8 +148,9 @@ public class StrategyService {
      * 按入口契约校验源码必须提供的入口函数。
      *
      * <p>入口取自 {@code parameters.strategyEntryPoint}，缺省为 {@code qwesdk_callback_v1}：
-     * 回调式要求源码包含 {@code initialize(} 与 {@code handle_data(}；
-     * 脚本式（{@code qwesdk_script_v1}）要求包含 {@code def main(runtime):}。</p>
+     * 回调式要求源码包含 {@code initialize(} 与 {@code handle_data(}；脚本式（唯一的
+     * {@code qwesdk_script}，含历史别名 {@code qwesdk_script_v1}/{@code qwesdk_script_v2}）
+     * 要求包含 {@code def main(runtime):}。</p>
      */
     private void validateEntryPoint(CreateStrategyRequest request) {
         Object configuredEntryPoint = request.parameters() == null
@@ -157,7 +167,7 @@ public class StrategyService {
             }
             return;
         }
-        if ("qwesdk_script_v1".equals(entryPoint)) {
+        if (SCRIPT_ENTRY_POINTS.contains(entryPoint)) {
             if (!request.code().contains("def main(runtime):")) {
                 throw new StrategyValidationException("策略源码必须提供 main(runtime)");
             }

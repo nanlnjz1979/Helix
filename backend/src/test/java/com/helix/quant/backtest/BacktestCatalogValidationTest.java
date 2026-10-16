@@ -321,6 +321,85 @@ class BacktestCatalogValidationTest {
         verify(runs, never()).insert(any(BacktestRunSnapshot.class));
     }
 
+    @Test
+    void normalizesLegacyScriptEntryAliasIntoRunSpec() {
+        // 历史入口值只作读入别名：快照里冻结的是规范值，执行口径不再由入口决定。
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(readyDataset()));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CreateBacktestRequest legacy = new CreateBacktestRequest(
+                "sv-1", request().parameters(), request().symbols(), request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null, "qwesdk_script_v2", null);
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", legacy);
+
+        assertThat(response.requestSnapshot()).containsEntry("strategyEntryPoint", "qwesdk_script");
+    }
+
+    @Test
+    void derivesRawExecutionFromDualModeStrategySource() {
+        // 执行口径不再由入口决定：源码调用了成对读取面板，推导出的执行口径就是 none，
+        // 与数据集的前复权信号口径不同。请求里不显式给执行口径，快照按推导值冻结。
+        String code = "def main(runtime):\n"
+                + "    panels = runtime.load_signal_and_raw_execution_panels(['000001.SZ'], ['close'])\n"
+                + "    return None\n";
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-1", "strategy-1", 3, sha256(code), "published", strategyVersion().parameterSchema(), null, code)));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(readyDataset()));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        service.setStrategyCompiler(compilerDeriving("none"));
+        CreateBacktestRequest scriptRequest = new CreateBacktestRequest(
+                "sv-1", request().parameters(), request().symbols(), request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null, "qwesdk_script", null);
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", scriptRequest);
+
+        assertThat(response.requestSnapshot())
+                .containsEntry("strategyEntryPoint", "qwesdk_script")
+                .containsEntry("executionAdjustmentMode", "none");
+    }
+
+    @Test
+    void rejectsExecutionModeContradictingStrategySource() {
+        // 源码是单口径（没有调用成对读取面板），却显式要求 raw 成交——必须被拒，
+        // 否则结果会标注成 raw 而实际按复权价成交。
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(readyDataset()));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        service.setStrategyCompiler(compilerDeriving(null));
+        CreateBacktestRequest contradicting = new CreateBacktestRequest(
+                "sv-1", request().parameters(), request().symbols(), request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null, "qwesdk_script", "none");
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", contradicting))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("推导出的执行口径");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    /** 固定返回指定执行口径的编译器桩，用于覆盖「按源码推导执行口径」的分支。 */
+    private static com.helix.quant.strategy.StrategyCompiler compilerDeriving(String executionAdjustmentMode) {
+        return new com.helix.quant.strategy.StrategyCompiler() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public com.helix.quant.strategy.StrategyCompileResult compile(String code, String entryPoint) {
+                return new com.helix.quant.strategy.StrategyCompileResult(
+                        "success", sha256(code), entryPoint, java.util.List.of("main"),
+                        java.util.List.of(), "编译成功", executionAdjustmentMode);
+            }
+        };
+    }
+
     private static StrategyVersionRecord strategyVersion() {
         return new StrategyVersionRecord("sv-1", "strategy-1", "user-1", 3, "sha256:code", "published",
                 Map.of("type", "object", "required", new Object[]{"shortWindow"},

@@ -139,20 +139,35 @@ public class StrategyController {
     /**
      * 编译的共用校验：代码非空 + 入口契约白名单。
      *
-     * <p>入口缺省为 {@code qwesdk_callback_v1}；只接受 {@code qwesdk_callback_v1} 与
-     * {@code qwesdk_script_v1} 两种版本化契约。</p>
+     * <p>入口缺省为 {@code qwesdk_callback_v1}；脚本式只有一个入口 {@code qwesdk_script}，
+     * 历史值 {@code qwesdk_script_v1}/{@code qwesdk_script_v2} 作别名接受并归一——策略
+     * 编辑器要能打开用旧入口保存的策略。</p>
      */
     private StrategyCompileResult compileWithContract(StrategyCompileRequest request) {
         if (request == null || request.code() == null || request.code().isBlank()) {
             throw new StrategyValidationException("策略代码不能为空");
         }
-        String entryPoint = request.entryPoint() == null || request.entryPoint().isBlank()
-                ? "qwesdk_callback_v1"
-                : request.entryPoint();
-        if (!entryPoint.equals("qwesdk_callback_v1") && !entryPoint.equals("qwesdk_script_v1")) {
+        return compiler.compile(request.code(), normalizeEntryPoint(request.entryPoint()));
+    }
+
+    /**
+     * 入口归一：缺省回调式，历史脚本入口别名归一到 {@code qwesdk_script}。
+     *
+     * <p>归一放在这一层而不是只做白名单判断，是为了让编译结果里回显的入口与运行时
+     * 使用的一致——旧值只是读入兼容，不再作为语义载体。</p>
+     */
+    static String normalizeEntryPoint(String value) {
+        if (value == null || value.isBlank()) {
+            return "qwesdk_callback_v1";
+        }
+        String normalized = value.trim();
+        if (normalized.equals("qwesdk_script_v1") || normalized.equals("qwesdk_script_v2")) {
+            return "qwesdk_script";
+        }
+        if (!normalized.equals("qwesdk_callback_v1") && !normalized.equals("qwesdk_script")) {
             throw new StrategyValidationException("不支持的入口类型");
         }
-        return compiler.compile(request.code(), entryPoint);
+        return normalized;
     }
 
     /** 从认证上下文取出登录主体，未登录则抛认证失败异常。 */

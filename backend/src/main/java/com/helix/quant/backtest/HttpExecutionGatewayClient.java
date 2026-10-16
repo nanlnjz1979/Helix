@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.security.MessageDigest;
 import java.util.regex.Pattern;
 
@@ -39,6 +40,8 @@ import java.util.regex.Pattern;
 )
 public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
     private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
+    /** 执行口径白名单；缺省时不写入 RunSpec，由 Worker 沿用信号口径。 */
+    private static final Set<String> EXECUTION_ADJUSTMENT_MODES = Set.of("none", "qfq", "hfq");
     private final URI baseUri;
     private final HttpClient client;
     private final Duration requestTimeout;
@@ -164,6 +167,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         requireRunSpecField(runSpec, "strategyEntryPoint");
         validateOptionalSymbols(runSpec);
         normalizeDataset(runSpec);
+        normalizeExecutionAdjustmentMode(runSpec);
         normalizeSnapshot(runSpec, "costModel", "costModelVersionId");
         normalizeSnapshot(runSpec, "riskRuleSet", "riskRuleSetVersionId");
         runSpec.putIfAbsent("limits", defaultLimits());
@@ -214,6 +218,21 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         dataset.putIfAbsent("frequency", "daily");
         dataset.putIfAbsent("sourceRef", "dataset://" + dataset.get("id") + "/" + dataset.get("version"));
         runSpec.put("dataset", dataset);
+    }
+
+    /**
+     * 校验执行口径白名单。缺省时不写入，让 Worker 沿用信号口径；显式给出时必须合法，
+     * 否则执行消息会在 Worker 边界被拒，错误定位更远。
+     */
+    private void normalizeExecutionAdjustmentMode(Map<String, Object> runSpec) {
+        Object value = runSpec.get("executionAdjustmentMode");
+        if (value == null) {
+            return;
+        }
+        if (!(value instanceof String text) || !EXECUTION_ADJUSTMENT_MODES.contains(text.trim())) {
+            throw new IllegalStateException("RunSpec executionAdjustmentMode 不受支持");
+        }
+        runSpec.put("executionAdjustmentMode", text.trim());
     }
 
     @SuppressWarnings("unchecked")

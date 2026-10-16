@@ -155,6 +155,43 @@ class BacktestRunServiceTest {
     }
 
     @Test
+    void rejectsExecutionModeContradictingDerivedMode() {
+        CreateBacktestRequest invalid = new CreateBacktestRequest(
+                "sv-1", Map.of(), List.of("000001.SZ"), request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null, "qwesdk_script", "none");
+
+        // 没有装配 catalog/编译器时推导不出双口径，执行口径只能是信号口径；
+        // 显式给出一个与推导值冲突的值必须被拒，否则会出现「声称 raw、实际按复权价成交」。
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("推导出的执行口径");
+    }
+
+    @Test
+    void rejectsUnsupportedExecutionAdjustmentMode() {
+        CreateBacktestRequest invalid = new CreateBacktestRequest(
+                "sv-1", Map.of(), List.of("000001.SZ"), request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null, "qwesdk_script_v2", "raw");
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("执行复权方式");
+    }
+
+    @Test
+    void freezesExecutionAdjustmentModeToSignalModeWhenAbsent() {
+        when(repository.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(repository.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(points.hold(anyString(), anyString(), any(BigDecimal.class))).thenReturn(
+                new PointsHold("pts_user-1", "bt_1", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "BACKTEST_HOLD:bt_1"));
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", request());
+
+        // request() 的 dataset.adjustmentMode 是「前复权」，归一化后为 qfq。
+        assertThat(response.requestSnapshot()).containsEntry("executionAdjustmentMode", "qfq");
+    }
+
+    @Test
     void allowsOptionalCostAndRiskVersionsToBeAbsent() {
         CreateBacktestRequest input = request();
         CreateBacktestRequest optionalVersions = new CreateBacktestRequest(

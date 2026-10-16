@@ -81,7 +81,7 @@ describe('StrategyEdit workbench', () => {
     );
   });
 
-  test('compiles a generated factor strategy with its saved QWeSDK script entry point', async () => {
+  test('normalizes a legacy script entry point before compiling', async () => {
     typedStrategyClient.get.mockResolvedValue({
       id: 'st_1',
       name: '因子组合策略',
@@ -89,6 +89,7 @@ describe('StrategyEdit workbench', () => {
       strategyType: 'technical',
       status: 'draft',
       code: 'import m\\nFACTOR_STRATEGY = {}\\ndef main(runtime):\\n    return m.factor_strategy.v1(runtime, FACTOR_STRATEGY)',
+      // 存量策略存的是历史脚本入口值，编译时必须归一成唯一的脚本入口。
       parameters: { strategyEntryPoint: 'qwesdk_script_v1' }
     });
     renderStrategyEdit();
@@ -97,7 +98,7 @@ describe('StrategyEdit workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '编译代码' }));
 
     await waitFor(() => expect(typedStrategyClient.compileDraft).toHaveBeenCalledWith(
-      expect.objectContaining({ entryPoint: 'qwesdk_script_v1' }),
+      expect.objectContaining({ entryPoint: 'qwesdk_script' }),
       expect.anything()
     ));
   });

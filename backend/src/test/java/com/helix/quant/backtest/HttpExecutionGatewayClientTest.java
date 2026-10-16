@@ -140,6 +140,36 @@ class HttpExecutionGatewayClientTest {
                 .hasMessageContaining("缺少有效任务关联信息");
     }
 
+    @Test
+    void forwardsExecutionAdjustmentModeInRunSpec() throws Exception {
+        client().publish(dualModeEvent("none"));
+
+        Map<String, Object> request = objectMapper.readValue(bodyRef.get(), new TypeReference<>() { });
+        assertThat(request).containsEntry("executionAdjustmentMode", "none");
+        assertThat(request).containsEntry("strategyEntryPoint", "qwesdk_script");
+    }
+
+    @Test
+    void rejectsUnsupportedExecutionAdjustmentModeBeforeDispatch() {
+        assertThatThrownBy(() -> client().publish(dualModeEvent("raw")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("executionAdjustmentMode");
+        assertThat(bodyRef.get()).isNull();
+    }
+
+    private static OutboxEvent dualModeEvent(String executionAdjustmentMode) {
+        String code = "def main(runtime):\n    return runtime\n";
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("strategyCode", code);
+        payload.put("strategyCodeHash", "sha256:" + sha256(code));
+        payload.put("strategyEntryPoint", "qwesdk_script");
+        payload.put("dataset", Map.of("id", "cn-stock-daily", "version", "2026-08-11",
+                "manifestHash", "sha256:dataset", "adjustmentMode", "hfq"));
+        payload.put("executionAdjustmentMode", executionAdjustmentMode);
+        return new OutboxEvent("obx_dual", "backtest_run", "bt_dual", "BACKTEST_SUBMIT_REQUESTED", payload,
+                OffsetDateTime.of(2026, 8, 15, 5, 0, 0, 0, ZoneOffset.UTC));
+    }
+
     private HttpExecutionGatewayClient client() {
         return new HttpExecutionGatewayClient(
                 URI.create("http://127.0.0.1:" + server.getAddress().getPort()),

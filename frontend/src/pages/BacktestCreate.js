@@ -9,6 +9,7 @@ import {
   typedStrategyClient
 } from '../services/typedHelixApi';
 import { collectStrategyParameters, initialStrategyParamValues, parseStrategyParams } from '../utils/strategyParams';
+import { DEFAULT_ENTRY_POINT, normalizeEntryPoint } from '../utils/strategyEntryPoint';
 import './backtestCreate.css';
 
 const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
@@ -63,7 +64,7 @@ export function buildBacktestRequest(values, dataset) {
     benchmark: values.benchmark,
     costModelVersionId: values.costModelVersionId || null,
     riskRuleSetVersionId: values.riskRuleSetVersionId || null,
-    strategyEntryPoint: values.strategyEntryPoint || 'qwesdk_callback_v1'
+    strategyEntryPoint: values.strategyEntryPoint || DEFAULT_ENTRY_POINT
   };
 }
 
@@ -111,12 +112,13 @@ export default function BacktestCreate() {
   const location = useLocation();
   const { strategyId: routeStrategyId } = useParams();
   const [form] = Form.useForm();
-  const strategyEntryPoint = Form.useWatch('strategyEntryPoint', form) || 'qwesdk_callback_v1';
-  // 两种模式最要紧的差别是「拿不拿得到预热行情」，光说回调/脚本用户看不出来，
-  // 之前就是因为这句只写"适合常规策略"，把需要指标的策略带进了回调式的坑。
-  const strategyEntryHelp = strategyEntryPoint === 'qwesdk_script_v1'
-    ? '由 main(runtime) 启动，策略可先加载含预热期的完整行情再自行组织执行流程；需要均线、动量等历史指标的策略用这个。'
-    : '回测框架先调用 initialize，再按交易日调用 handle_data 处理行情。注意：该模式只加载回测区间本身，不含区间前的预热行情，需要历史指标的策略算不出信号。';
+  const strategyEntryPoint = Form.useWatch('strategyEntryPoint', form) || DEFAULT_ENTRY_POINT;
+  // 两种模式最要紧的差别是「拿不拿得到区间前的行情」和「脚本能否自己组织执行流程」，
+  // 光说回调/脚本用户看不出来，之前就是因为这句只写"适合常规策略"，把需要指标的策略带进了回调式的坑。
+  const strategyEntryHelp = {
+    qwesdk_script: '由 main(runtime) 启动，策略可先加载含预热期的完整行情再自行组织执行流程；需要均线、动量等历史指标的策略用这个。成交口径由代码决定——调用了成对读取面板即为「复权信号 + 真实成交」。',
+    qwesdk_callback_v1: '回测框架先调用 initialize，再按交易日调用 handle_data 处理行情。区间前的行情只用于算指标列，不参与交易；需要自行组织执行流程的策略请用脚本式。'
+  }[strategyEntryPoint] || '';
   const [strategies, setStrategies] = useState([]);
   const [datasets, setDatasets] = useState([]);
   const [versionsByStrategy, setVersionsByStrategy] = useState({});
@@ -137,6 +139,9 @@ export default function BacktestCreate() {
   const strategyEntryPointRequest = useRef(0);
   // 记录「参数框已经为哪个策略回填过」，避免同一策略被重复解析时覆盖用户改过的内容。
   const strategyParametersPrefilledFor = useRef(null);
+  // 入口契约同理，而且后果更隐蔽：目录重试会把同一个策略再解析一次，若每次都按策略声明覆盖，
+  // 用户手选的「双口径脚本式」会被静默打回脚本式——而双口径回测恰恰要求 v2 入口，跑了才会报错。
+  const strategyEntryPointPrefilledFor = useRef(null);
   // 数据集默认选「最新登记的那个」，只在首次拿到目录时做一次。目录重试会重取整份目录，
   // 若无条件回填，用户手选的数据集会在这时被静默换掉（同 strategyEntryPoint 的坑）。
   const datasetDefaultApplied = useRef(false);
@@ -151,21 +156,22 @@ export default function BacktestCreate() {
     // 用户手选的入口会被静默冲掉，而恢复依据只有策略保存时声明的那个值。只在确实读到
     // 策略声明之后才覆盖；读不到就保持当前选择不动。
     if (!strategyId) {
-      form.setFieldValue('strategyEntryPoint', 'qwesdk_callback_v1');
+      form.setFieldValue('strategyEntryPoint', DEFAULT_ENTRY_POINT);
       setStrategyParams([]);
       setSavedStrategyParameters({});
       strategyParametersPrefilledFor.current = null;
+      strategyEntryPointPrefilledFor.current = null;
       return;
     }
     try {
       const strategy = await typedStrategyClient.get(strategyId);
       if (requestId !== strategyEntryPointRequest.current || form.getFieldValue('strategyId') !== strategyId) return;
-      form.setFieldValue(
-        'strategyEntryPoint',
-        strategy?.parameters?.strategyEntryPoint === 'qwesdk_script_v1'
-          ? 'qwesdk_script_v1'
-          : 'qwesdk_callback_v1'
-      );
+      // 只在该策略第一次解析时按声明回填入口；再次解析（目录重试、路由重载）保留用户当前选择。
+      if (strategyEntryPointPrefilledFor.current !== strategyId) {
+        strategyEntryPointPrefilledFor.current = strategyId;
+        // 存量策略可能存的是历史脚本入口值，必须归一——否则下拉里会落一个已不存在的选项。
+        form.setFieldValue('strategyEntryPoint', normalizeEntryPoint(strategy?.parameters?.strategyEntryPoint));
+      }
       // 参数表单从代码里的 StrategyParams 解析：保存过的值优先，代码里的默认值兜底。
       const parsed = parseStrategyParams(strategy?.code);
       setStrategyParams(parsed);
@@ -521,12 +527,12 @@ export default function BacktestCreate() {
                 className="bt-span-half"
                 label="策略运行方式"
                 name="strategyEntryPoint"
-                initialValue="qwesdk_callback_v1"
+                initialValue={DEFAULT_ENTRY_POINT}
                 extra={<span className="bt-create-entry-help">{strategyEntryHelp}</span>}
               >
                 <Select options={[
                   { label: '按回测流程运行', value: 'qwesdk_callback_v1' },
-                  { label: '自定义运行脚本', value: 'qwesdk_script_v1' }
+                  { label: '自定义运行脚本', value: 'qwesdk_script' }
                 ]} />
               </Form.Item>
             </div>
