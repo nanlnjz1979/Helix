@@ -68,7 +68,17 @@ public class BacktestRunService {
      * <p>回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值，重试时仍必须能解析。
      */
     private static final Set<String> SCRIPT_ENTRY_POINT_ALIASES = Set.of("qwesdk_script_v1", "qwesdk_script_v2");
-    /** 允许的入口集合（含历史脚本入口别名）。 */
+    /**
+     * 允许的入口集合。历史别名在 {@link #normalizeStrategyEntryPoint} 里已归一，所以这里
+     * 只有归一后的两个值。
+     *
+     * <p><b>故意不含 {@code qwesdk_industry_rotation_v1}</b>：那是 QWeSDK Gateway 浏览器
+     * 工作台的独立数据路径（自带行业指数与成分股解析，见 {@code m/strategy/industry_rotation.py}），
+     * 不经 Helix 提交，Helix 也没有对应的策略版本与数据集授权链路。复权口径方案 §6.3 要求对
+     * 这条路径「明确排除或单独适配」，这里选的是<b>明确排除</b>——收下它只会让 RunSpec 里出现
+     * 一个本平台无法复现的入口。该决定由
+     * {@code BacktestCatalogValidationTest#rejectsIndustryRotationEntryPointOnThisPlatform} 守着。
+     */
     private static final Set<String> SUPPORTED_ENTRY_POINTS = Set.of("qwesdk_callback_v1", SCRIPT_ENTRY_POINT);
 
     private final BacktestRunRepository repository;

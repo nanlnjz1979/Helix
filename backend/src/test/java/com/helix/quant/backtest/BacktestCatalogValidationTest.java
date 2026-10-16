@@ -339,6 +339,23 @@ class BacktestCatalogValidationTest {
     }
 
     @Test
+    void rejectsIndustryRotationEntryPointOnThisPlatform() {
+        // Helix 故意不支持 qwesdk_industry_rotation_v1：它是 QWeSDK Gateway 浏览器工作台的
+        // 独立数据路径，不经 Helix 提交。这条断言把「明确排除」这个决定锁住——以后有人往
+        // SUPPORTED_ENTRY_POINTS 里加值时会在这里失败，从而必须显式面对它。
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        CreateBacktestRequest industryRotation = new CreateBacktestRequest(
+                "sv-1", request().parameters(), request().symbols(), request().dataset(), request().dateRange(),
+                request().initialCapital(), request().benchmark(), null, null, "qwesdk_industry_rotation_v1", null);
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", industryRotation))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("strategyEntryPoint 不受支持");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
     void derivesRawExecutionFromDualModeStrategySource() {
         // 执行口径不再由入口决定：源码调用了成对读取面板，推导出的执行口径就是 none，
         // 与数据集的前复权信号口径不同。请求里不显式给执行口径，快照按推导值冻结。
