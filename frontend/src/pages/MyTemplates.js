@@ -217,7 +217,7 @@ export default function MyTemplates() {
         cancelText="再想想"
         onConfirm={() => submitForReview(template.templateId, version)}
       >
-        <Button type="link" size="small" style={{ paddingInline: 0 }} loading={busy}>提交审核</Button>
+        <Button size="small" loading={busy}>提交审核</Button>
       </Popconfirm>);
     } else if (kind === 'withdraw') {
       actions.push(<Popconfirm
@@ -228,10 +228,10 @@ export default function MyTemplates() {
         cancelText="再想想"
         onConfirm={() => withdrawReview(template.templateId, version)}
       >
-        <Button type="link" size="small" style={{ paddingInline: 0 }} loading={busy}>撤回</Button>
+        <Button size="small" loading={busy}>撤回审核</Button>
       </Popconfirm>);
     } else if (kind === 'newVersion') {
-      actions.push(<Button key="newVersion" type="link" size="small" style={{ paddingInline: 0 }}
+      actions.push(<Button key="newVersion" size="small"
         onClick={() => navigate(newVersionUrl(template))}>创建新版本</Button>);
     }
     // 删除只给草稿和已驳回：已发布/已下线的版本可能已经被人克隆，不能删
@@ -244,11 +244,11 @@ export default function MyTemplates() {
         cancelText="再想想"
         onConfirm={() => deleteVersion(template.templateId, version)}
       >
-        <Button type="link" size="small" danger style={{ paddingInline: 0 }} loading={busy}>删除</Button>
+        <Button size="small" danger loading={busy}>删除版本</Button>
       </Popconfirm>);
     }
     if (version.status !== 'draft') {
-      actions.push(<Button key="reviews" type="link" size="small" style={{ paddingInline: 0 }}
+      actions.push(<Button key="reviews" size="small"
         onClick={() => openReviews(template)}>审核记录</Button>);
     }
     return actions;
@@ -274,10 +274,10 @@ export default function MyTemplates() {
     { title: '更新时间', key: 'updatedAt', width: 180, render: (_, template) => (
       <span title={template.updatedAt}>{formatDateTime(template.updatedAt)}</span>
     ) },
-    { title: '操作', key: 'actions', width: 220, render: (_, template) => (
-      <Space size={12}>
+    { title: '操作', key: 'actions', width: 340, render: (_, template) => (
+      <Space role="group" aria-label="模板操作">
         {versionActionNodes(template, template.latest, 'list')}
-        <Button type="link" size="small" style={{ paddingInline: 0 }}
+        <Button size="small"
           onClick={() => setVersionDrawer({ open: true, templateId: template.templateId })}>版本历史</Button>
       </Space>
     ) }
@@ -300,13 +300,13 @@ export default function MyTemplates() {
     { title: '提交时间', key: 'createdAt', width: 160, render: (_, version) => (
       <span title={version.createdAt}>{formatDateTime(version.createdAt)}</span>
     ) },
-    { title: '操作', key: 'actions', width: 200,
+    { title: '操作', key: 'actions', width: 260,
       render: (_, version) => {
         const actions = drawerTemplate
           ? versionActionNodes(drawerTemplate, version, 'drawer')
           : [];
         return actions.length > 0
-          ? <Space size={12}>{actions}</Space>
+          ? <Space role="group" aria-label="版本操作">{actions}</Space>
           : <Typography.Text type="secondary">-</Typography.Text>;
       } }
   ];
@@ -357,7 +357,7 @@ export default function MyTemplates() {
 
     <Drawer
       open={versionDrawer.open}
-      width={1080}
+      width={1140}
       title={drawerTemplate ? `版本历史 · ${drawerTemplate.name}` : '版本历史'}
       onClose={() => setVersionDrawer({ open: false, templateId: null })}
     >

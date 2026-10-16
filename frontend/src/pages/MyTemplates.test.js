@@ -132,7 +132,7 @@ describe('MyTemplates', () => {
 
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: '撤回' }));
+    fireEvent.click(await screen.findByRole('button', { name: '撤回审核' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认撤回' }));
     await waitFor(() => expect(typedMyTemplateClient.withdrawReview).toHaveBeenCalledWith('tpl_1', 'tplv_1'));
     // 审核中没什么可提交的
@@ -168,7 +168,7 @@ describe('MyTemplates', () => {
 
     // 删除只在版本历史抽屉里给，避免在列表上误点
     fireEvent.click(await screen.findByRole('button', { name: '版本历史' }));
-    fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除版本' }));
     expect(typedMyTemplateClient.deleteVersion).not.toHaveBeenCalled();
 
     fireEvent.click(await screen.findByRole('button', { name: '确认删除' }));
