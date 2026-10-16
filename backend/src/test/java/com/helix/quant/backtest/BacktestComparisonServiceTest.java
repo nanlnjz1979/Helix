@@ -84,6 +84,23 @@ class BacktestComparisonServiceTest {
         assertThat(comparison.series().get("equityCurve")).asList().hasSize(2);
     }
 
+    @Test
+    void readsEnvironmentFieldsUsingTheWorkerRuntimeKeyNames() {
+        // 结果 runtime 的键名以 Worker 实际输出为准（qwesdkVersion / datasetManifestHash）。
+        // 此前比较用的是 sdkVersion / dataSetVersion——结果里根本没有这两个键，于是
+        // environment() 恒为空 Map，「环境差异」一节永远不显示。这条断言守住修复。
+        when(runs.findByIdForOwner("bt_left", "user-1")).thenReturn(Optional.of(run("bt_left", Map.of())));
+        when(runs.findByIdForOwner("bt_right", "user-1")).thenReturn(Optional.of(run("bt_right", Map.of())));
+        when(results.findByRunId("bt_left")).thenReturn(Optional.of(result("bt_left", Map.of(), List.of())));
+        when(results.findByRunId("bt_right")).thenReturn(Optional.of(result("bt_right", Map.of(), List.of())));
+
+        BacktestComparison comparison = service.compare("user-1",
+                new CompareBacktestsRequest("bt_left", "bt_right"));
+
+        assertThat(comparison.left().environment())
+                .containsKeys("qwesdkVersion", "workerImageDigest", "datasetManifestHash");
+    }
+
     private BacktestRunSnapshot run(String runId, Map<String, Object> request) {
         return run(runId, request, BacktestRunStatus.SUCCEEDED);
     }
@@ -97,6 +114,7 @@ class BacktestComparisonServiceTest {
         return new BacktestResult("result-" + runId, runId, "1.0", "succeeded",
                 OffsetDateTime.of(2026, 8, 14, 10, 0, 0, 0, ZoneOffset.UTC),
                 summary, Map.of("equityCurve", curve), Map.of(), Map.of(
-                "sdkVersion", "1.0.0", "workerImageDigest", "sha256:test", "dataSetVersion", "v1"), "sha256:test");
+                "qwesdkVersion", "1.0.0", "workerImageDigest", "sha256:test",
+                "datasetManifestHash", "sha256:manifest"), "sha256:test");
     }
 }

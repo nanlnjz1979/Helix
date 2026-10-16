@@ -97,7 +97,9 @@ public class BacktestQualityService {
     private String manifestHash(Map<String, Object> snapshot, Map<String, Object> runtime) {
         Object dataset = snapshot == null ? null : snapshot.get("dataset");
         if (dataset instanceof Map<?, ?> map && map.get("manifestHash") != null) return map.get("manifestHash").toString();
+        // 结果 runtime 里的键是 datasetManifestHash（Worker 实际输出）；manifestHash 只作历史兼容。
         return text(snapshot == null ? null : snapshot.get("datasetManifestHash"),
-                text(runtime == null ? null : runtime.get("manifestHash"), null));
+                text(runtime == null ? null : runtime.get("datasetManifestHash"),
+                        text(runtime == null ? null : runtime.get("manifestHash"), null)));
     }
 }

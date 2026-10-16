@@ -23,9 +23,12 @@ public class BacktestComparisonService {
     // 可比性告警比较的字段：任一不一致即提示两侧不可直接比较
     private static final List<String> COMPARABILITY_FIELDS = List.of(
             "currency", "benchmark", "initialCapital", "dateRange", "dataset");
-    // 环境差异比较的字段：取自结果 runtime，用于区分运行环境导致的差异
+    // 环境差异比较的字段：取自结果 runtime，用于区分运行环境导致的差异。
+    // 键名必须用 Worker 实际输出的名字（m/worker/backtest.py 的 result["runtime"]）——
+    // 此前写的是 sdkVersion/dataSetVersion，那两个键在结果里根本不存在，于是 environment()
+    // 恒为空 Map，「环境差异」一节永远不显示。
     private static final List<String> ENVIRONMENT_FIELDS = List.of(
-            "sdkVersion", "workerImageDigest", "dataSetVersion");
+            "qwesdkVersion", "workerImageDigest", "datasetManifestHash");
 
     private final BacktestRunRepository runs;
     private final BacktestResultRepository results;
