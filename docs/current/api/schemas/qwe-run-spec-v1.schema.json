@@ -1,14 +1,84 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://helix.example/schemas/qwe-run-spec-v1.schema.json",
-  "title": "QWe RunSpec v1",
+  "title": "QWe RunSpec v1（R8 真实回测）",
+  "description": "Execution Gateway 投递给 QWeSDK Worker 的 RunSpec，形状取自 Helix 实际产出的 backtest_runs.request_json（整份不可变快照）加上投递时补的 schemaVersion/runId/requestId。字段分两组：**契约字段**由 Worker 校验并消费；**Helix 快照投影**是 Helix 顺带透传的平台记账信息，Worker 不读，也不应依赖。R1 安全基线的最小形状见 qwe-run-spec-r1.schema.json。",
   "type": "object",
-  "required": ["schemaVersion", "runId", "code"],
+  "required": [
+    "schemaVersion", "runId", "requestId",
+    "strategyVersionId", "strategyCode", "strategyCodeHash", "strategyEntryPoint",
+    "parameters", "dataset", "dateRange", "initialCapital", "benchmark",
+    "costModel", "riskRuleSet", "limits", "runtime"
+  ],
   "additionalProperties": false,
   "properties": {
     "schemaVersion": {"const": "1.0"},
     "runId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"},
-    "code": {"type": "string", "minLength": 1, "maxLength": 2097152},
+    "requestId": {"type": "string", "minLength": 1, "description": "Outbox 事件 ID，Gateway 用它做幂等。"},
+
+    "strategyVersionId": {"type": "string", "minLength": 1},
+    "strategyCode": {"type": "string", "minLength": 1, "maxLength": 2097152},
+    "strategyCodeHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Worker 必须重算并与 strategyCode 比对。"},
+    "strategyEntryPoint": {
+      "enum": ["qwesdk_callback_v1", "qwesdk_script", "qwesdk_script_v1", "qwesdk_script_v2"],
+      "description": "策略入口。qwesdk_script_v1/qwesdk_script_v2 是 qwesdk_script 的历史别名，**必须继续被接受**：回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值（实测库里确实存在），重试时仍要能解析。执行口径不由入口承载，见 executionAdjustmentMode。"
+    },
+    "parameters": {"type": "object", "description": "策略参数，冻结自请求。"},
+    "symbols": {"type": "array", "items": {"type": "string"}, "description": "显式股票池；与 stockPool 互斥。Helix 自动股票池时为空数组。"},
+    "stockPool": {"type": "object", "description": "指数/观测股票池声明。仅 QWeSDK 浏览器工作台路径使用，Helix 不产出。"},
+    "industryRotation": {"type": "object", "description": "行业轮动参数。仅 QWeSDK 浏览器工作台路径使用，且要求 strategyEntryPoint=qwesdk_industry_rotation_v1（Helix 侧明确不支持该入口）。"},
+
+    "executionAdjustmentMode": {
+      "type": ["string", "null"],
+      "enum": ["none", "qfq", "hfq", null],
+      "description": "成交价与账本口径，与 dataset.adjustmentMode（信号/读取口径）分开。为空表示沿用旧语义（执行口径等于信号口径）。与信号口径不同时，Worker 要求策略源码调用了 load_signal_and_raw_execution_panels，否则拒绝。"
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "manifestHash", "adjustmentMode", "frequency", "sourceType", "manifest"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
+        "version": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
+        "manifestHash": {"type": "string", "minLength": 1, "description": "Worker 必须再次校验 manifest hash。"},
+        "adjustmentMode": {"enum": ["none", "qfq", "hfq"], "description": "信号/读取口径。注意：契约世代更早的行里出现过 后复权/2 之类旧值，那些行重试会在数据装载层失败。"},
+        "frequency": {"const": "daily"},
+        "sourceType": {"const": "clickhouse"},
+        "manifest": {"type": "object", "description": "内联 Manifest。字段定义以 Helix 侧 Manifest 契约文档为准（Helix Manifest 契约以 Java 实现为真值源），此处不重复建模。"},
+        "sourceRef": {"type": "string"},
+        "storageMode": {"enum": ["immutable_table", "current_view"]},
+        "schemaVersion": {"type": "string"},
+        "displayName": {"type": "string"},
+        "componentCoverage": {"type": "object"}
+      }
+    },
+    "dateRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": {"type": "string", "format": "date"},
+        "end": {"type": "string", "format": "date"}
+      }
+    },
+    "initialCapital": {"type": "number", "exclusiveMinimum": 0},
+    "benchmark": {"type": ["string", "null"], "description": "基准指数代码；为空表示不设基准。"},
+    "costModel": {"$ref": "#/$defs/versionedSnapshot", "description": "成本模型。当前费率是平台固定口径，snapshot 恒为空对象；versionId 是装饰字段，Worker 不读。"},
+    "riskRuleSet": {"$ref": "#/$defs/versionedSnapshot", "description": "风控规则集。同 costModel：snapshot 恒为空。"},
+    "timeoutPolicy": {
+      "type": "object",
+      "description": "服务端估算的执行预算，与 limits 一起冻结。契约世代更早的行没有这个字段。",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"type": "string"},
+        "estimateVersion": {"type": "string"},
+        "estimatedSeconds": {"type": "integer", "exclusiveMinimum": 0},
+        "hardLimitSeconds": {"type": "integer", "exclusiveMinimum": 0},
+        "symbolCountEstimate": {"type": "integer", "minimum": 0},
+        "tradingDaysEstimate": {"type": "integer", "minimum": 0},
+        "rowsPerMinuteAssumption": {"type": "integer", "exclusiveMinimum": 0}
+      }
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,
@@ -18,6 +88,56 @@
         "memoryBytes": {"type": "integer", "exclusiveMinimum": 0, "maximum": 4294967296},
         "maxOutputBytes": {"type": "integer", "exclusiveMinimum": 0, "maximum": 16777216},
         "maxProcesses": {"type": "integer", "exclusiveMinimum": 0, "maximum": 256}
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["qwesdkVersion"],
+      "description": "Worker 运行时版本声明（入参方向）。与结果 envelope 里的 runtime 块不是同一个东西。",
+      "properties": {"qwesdkVersion": {"type": "string"}}
+    },
+
+    "strategyName": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "strategyVersionNo": {"type": "integer", "minimum": 1, "description": "Helix 快照投影，Worker 不读。"},
+    "parameterSchema": {"type": "object", "description": "Helix 快照投影，Worker 不读。"},
+    "costModelVersionId": {"type": ["string", "null"], "description": "Helix 快照投影，Worker 不读。"},
+    "riskRuleSetVersionId": {"type": ["string", "null"], "description": "Helix 快照投影，Worker 不读。"},
+    "datasetManifestHash": {"type": "string", "description": "Helix 快照投影，Worker 不读（Worker 用 dataset.manifestHash）。"},
+    "datasetCoverageStart": {"type": "string", "format": "date", "description": "Helix 快照投影，Worker 不读。"},
+    "datasetCoverageEnd": {"type": "string", "format": "date", "description": "Helix 快照投影，Worker 不读。"},
+    "datasetQualityStatus": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "datasetLifecycleStatus": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "quotedPoints": {"type": "number", "minimum": 0, "description": "Helix 快照投影（积分报价），Worker 不读。"},
+    "pricingPolicyVersion": {"type": "integer", "minimum": 1, "description": "Helix 快照投影，Worker 不读。"},
+    "quoteExpiresAt": {"type": "string", "format": "date-time", "description": "Helix 快照投影，Worker 不读。"},
+    "pricingSnapshot": {"type": "object", "description": "Helix 快照投影（计费规则快照），Worker 不读。"},
+    "pointsBalance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Helix 快照投影（积分余额），Worker 不读。",
+      "properties": {
+        "availablePoints": {"type": "number"},
+        "heldPoints": {"type": "number"}
+      }
+    },
+    "templateId": {"type": "string", "description": "Helix 快照投影：仅当策略来自模板时出现。Worker 不读。"},
+    "templateVersionId": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "templateVersionNo": {"type": "integer", "minimum": 1, "description": "Helix 快照投影，Worker 不读。"},
+    "templateLanguage": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "templateSdkType": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "templateMinimumSdkVersion": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "templateRiskLevel": {"type": "string", "description": "Helix 快照投影，Worker 不读。"},
+    "templateCodeHash": {"type": "string", "description": "Helix 快照投影，Worker 不读。"}
+  },
+  "$defs": {
+    "versionedSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["versionId", "snapshot"],
+      "properties": {
+        "versionId": {"type": ["string", "null"]},
+        "snapshot": {"type": "object"}
       }
     }
   }

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helix.example/schemas/qwe-run-spec-r1.schema.json",
+  "title": "QWe RunSpec R1 最小形状（Worker 安全基线）",
+  "description": "R1 的 code 最小样例，只用于 Worker 安全基线测试（超时/取消/输出超限/非法 RunSpec）。R8 真实回测不使用这个形状——见 qwe-run-spec-v1.schema.json。Worker 侧对应 validate_run_spec 的『仅含 code 时走最小校验路径』分支。",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "code"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "runId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"},
+    "code": {"type": "string", "minLength": 1, "maxLength": 2097152},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wallSeconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600},
+        "cpuSeconds": {"type": "integer", "exclusiveMinimum": 0, "maximum": 3600},
+        "memoryBytes": {"type": "integer", "exclusiveMinimum": 0, "maximum": 4294967296},
+        "maxOutputBytes": {"type": "integer", "exclusiveMinimum": 0, "maximum": 16777216},
+        "maxProcesses": {"type": "integer", "exclusiveMinimum": 0, "maximum": 256}
+      }
+    }
+  }
+}

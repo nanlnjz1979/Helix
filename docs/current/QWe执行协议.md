@@ -55,6 +55,8 @@ Worker 必须拒绝：未知 `schemaVersion`、空或非法 `runId`、超过 2 M
 
 RunSpec 是回测不可变快照的执行投影，必须包含策略代码/哈希、参数、数据集版本/manifest、日期、初始资金、基准、成本模型、风控规则和资源限制。Gateway、Worker 和 Java 回调均不得修改这些字段。
 
+RunSpec 的完整形状见 `docs/current/api/schemas/qwe-run-spec-v1.schema.json`（R1 安全基线的最小形状另见 `qwe-run-spec-r1.schema.json`）。注意它比上面这段列举更宽：Helix 是整份不可变快照透传的，`quotedPoints`、`pricingSnapshot`、`pointsBalance`、`template*`、`datasetLifecycleStatus` 这类纯平台记账字段会一起出现。那些字段**不属于** QWe 契约，Worker 不得读取或依赖它们（schema 里逐条标注了）。`dataset.adjustmentMode` 只接受 `none/qfq/hfq`——契约世代更早的行里出现过 `后复权`/`2` 之类旧值，Worker 会明确拒绝，不会拿去当表名。
+
 `executionAdjustmentMode` 是成交价与账本口径，与 `dataset.adjustmentMode`（信号/读取口径）分开。它不由入口承载，而是由策略源码推导：代码调用了成对读取面板（`load_signal_and_raw_execution_panels`）即 `none`（复权信号 + 不复权成交），否则等于信号口径。执行口径与信号口径不同时，Worker 必须校验源码确实调用了该接口，否则拒绝——否则不写成对读取的策略会被静默地按复权价成交，而结果却标注成 raw。
 
 ### 普通策略回测的动态执行预算
