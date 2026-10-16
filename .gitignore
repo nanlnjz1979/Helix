@@ -157,3 +157,19 @@ test-results/test-agent/
 
 # Machine-local Impeccable build preference
 .impeccable/config.local.json
+
+# Impeccable design-tool cache/output（含本机路径，不入库）
+.impeccable/
+frontend/.impeccable/
+
+# 本地渲染/截图工具链（mock + vite + playwright）。脚本里写死了本机 session 路径，
+# 只在本机跑 UI 走查用，不作为仓库产物。
+frontend/.render-*
+frontend/vite.config.render.mjs
+frontend/pages-preview.html
+
+# screen 会话日志
+screenlog.*
+
+# Playwright 全部产物（上面只忽略了 release-gate / test-agent 两个子目录）
+test-results/
