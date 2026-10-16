@@ -42,6 +42,7 @@ import HelpCenterLayout from '../pages/help/HelpCenterLayout';
 import Glossary from '../pages/help/Glossary';
 import ErrorCodes from '../pages/help/ErrorCodes';
 import PointsGuide from '../pages/help/PointsGuide';
+import CostsGuide from '../pages/help/CostsGuide';
 import ExpressionBuilder from '../pages/help/ExpressionBuilder';
 import GettingStarted from '../pages/help/GettingStarted';
 import '../index.css';
@@ -87,6 +88,7 @@ const PAGES = {
   glossary: () => <HelpCenterLayout><Glossary /></HelpCenterLayout>,
   errorcodes: () => <HelpCenterLayout><ErrorCodes /></HelpCenterLayout>,
   pointsguide: () => <HelpCenterLayout><PointsGuide /></HelpCenterLayout>,
+  costs: () => <HelpCenterLayout><CostsGuide /></HelpCenterLayout>,
   expressionbuilder: () => <HelpCenterLayout><ExpressionBuilder /></HelpCenterLayout>,
   gettingstarted: () => <HelpCenterLayout><GettingStarted /></HelpCenterLayout>,
   register: () => <PublicAuth mode="register" />,

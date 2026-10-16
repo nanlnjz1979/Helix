@@ -10,7 +10,7 @@ export const TERMS = [
   ['回测任务', 'Backtest Run', '一次不可变的回测执行记录，不覆盖历史任务。'],
   ['RunSpec', 'RunSpec', 'Worker 执行所需的完整冻结输入。'],
   ['数据集版本', 'Dataset Version', '指定版本和 manifest 的只读历史数据集合。'],
-  ['成本模型', 'Cost Model', '佣金、税费、滑点和成交参与率的版本化规则。'],
+  ['成本模型', 'Cost Model', '回测成交时扣除的佣金、印花税和过户费；当前是平台固定口径，不按版本配置。'],
   ['风控规则集', 'Risk Rule Set', '仓位、暴露、止损和市场限制的版本化规则。'],
   ['人员类别', 'Member Category', '用户默认业务身份和权益策略，不等同于 RBAC 角色。'],
   ['临时例外', 'Entitlement Override', '有原因和到期时间的单用户权限或额度覆盖。'],

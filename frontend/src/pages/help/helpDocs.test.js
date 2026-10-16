@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import Glossary from './Glossary';
 import ErrorCodes from './ErrorCodes';
 import PointsGuide from './PointsGuide';
+import CostsGuide from './CostsGuide';
 import ExpressionBuilder, { parseIndicator } from './ExpressionBuilder';
 
 describe('帮助文档页（术语表 / 错误码 / 积分说明）', () => {
@@ -26,6 +27,15 @@ describe('帮助文档页（术语表 / 错误码 / 积分说明）', () => {
     render(<MemoryRouter><PointsGuide /></MemoryRouter>);
     expect(screen.getByText('积分不是钱。')).toBeInTheDocument();
     expect(screen.getByText('一次回测的积分流程')).toBeInTheDocument();
+  });
+
+  test('回测成本口径列出固定费率与滑点', () => {
+    render(<MemoryRouter><CostsGuide /></MemoryRouter>);
+    expect(screen.getByText('回测成本口径')).toBeInTheDocument();
+    // 费率写死是当前口径，别改成「可配置」的措辞
+    expect(screen.getByText('成交额 × 万分之 1')).toBeInTheDocument();
+    expect(screen.getByText('仅卖出')).toBeInTheDocument();
+    expect(screen.getByText('0.01 元/股')).toBeInTheDocument();
   });
 
   test('表达式生成器按约定切出输入列与输出列', () => {

@@ -11,6 +11,7 @@ const ENTRIES = [
   { to: '/faq/expression-builder', label: '表达式生成器' },
   { to: '/faq/glossary', label: '术语表' },
   { to: '/faq/error-codes', label: '错误码对照' },
+  { to: '/faq/costs', label: '回测成本口径' },
   { to: '/faq/points', label: '积分说明' }
 ];
 

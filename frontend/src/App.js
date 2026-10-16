@@ -27,6 +27,7 @@ import GettingStarted from './pages/help/GettingStarted';
 import Glossary from './pages/help/Glossary';
 import ErrorCodes from './pages/help/ErrorCodes';
 import PointsGuide from './pages/help/PointsGuide';
+import CostsGuide from './pages/help/CostsGuide';
 import ExpressionBuilder from './pages/help/ExpressionBuilder';
 // 导入管理员页面组件
 import AdminUsers from './pages/AdminUsers';
@@ -548,6 +549,13 @@ function App() {
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
               <HelpCenterLayout><ErrorCodes /></HelpCenterLayout>
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/faq/costs" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <HelpCenterLayout><CostsGuide /></HelpCenterLayout>
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
