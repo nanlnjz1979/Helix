@@ -39,7 +39,8 @@ public record AdminDatasetSummary(
         LocalDate commonBacktestEnd,
         Map<String, Object> pointInTime,
         String storageMode,
-        Integer versionCount) {
+        Integer versionCount,
+        String displayName) {
     public AdminDatasetSummary(String id, String version, String manifestHash, String adjustmentMode,
                                LocalDate coverageStart, LocalDate coverageEnd, String qualityStatus,
                                String lifecycleStatus, String sourceProvider, String licenseType, String market,
@@ -51,7 +52,7 @@ public record AdminDatasetSummary(
         this(id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, lifecycleStatus,
                 sourceProvider, licenseType, market, frequency, timeZone, serviceStatus, generatedAt,
                 qualityReportRef, pointInTimeSupport, registeredAt, updatedAt, schemaVersion, manifestJson,
-                componentCoverage, latestCompleteTradingDate, commonBacktestEnd, pointInTime, null, null);
+                componentCoverage, latestCompleteTradingDate, commonBacktestEnd, pointInTime, null, null, null);
     }
 
     public AdminDatasetSummary(String id, String version, String manifestHash, String adjustmentMode,
@@ -62,6 +63,6 @@ public record AdminDatasetSummary(
                                OffsetDateTime updatedAt) {
         this(id, version, manifestHash, adjustmentMode, coverageStart, coverageEnd, qualityStatus, lifecycleStatus,
                 sourceProvider, licenseType, market, frequency, timeZone, serviceStatus, generatedAt,
-                qualityReportRef, pointInTimeSupport, registeredAt, updatedAt, null, null, null, null, null, null, null, null);
+                qualityReportRef, pointInTimeSupport, registeredAt, updatedAt, null, null, null, null, null, null, null, null, null);
     }
 }

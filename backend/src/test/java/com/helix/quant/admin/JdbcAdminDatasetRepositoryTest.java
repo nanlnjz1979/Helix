@@ -132,6 +132,58 @@ class JdbcAdminDatasetRepositoryTest {
                 .contains("t.updated_at DESC");
     }
 
+    @Test
+    void findPageFiltersByAdjustmentMode() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+
+        new JdbcAdminDatasetRepository(jdbc)
+                .findPage(new AdminDatasetQuery(null, null, null, null, null, "hfq", null, 1, 50));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+
+        assertThat(sql.getValue()).contains("dv.adjustment_mode = ?");
+        assertThat(arguments.getValue()).containsExactly("hfq", 50, 0);
+    }
+
+    @Test
+    void deleteRemovesAuthorizationsThenVersionAndAudits() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(summary()));
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        new JdbcAdminDatasetRepository(jdbc).delete("dataset", "v1", "登记错误", "admin");
+
+        ArgumentCaptor<String> statements = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, org.mockito.Mockito.times(3)).update(statements.capture(), arguments.capture());
+        // 先删授权行（有外键指向版本行），再删版本行，最后落审计。
+        assertThat(statements.getAllValues().get(0)).contains("DELETE FROM dataset_authorizations");
+        assertThat(statements.getAllValues().get(1)).contains("DELETE FROM dataset_versions");
+        assertThat(statements.getAllValues().get(2)).contains("INSERT INTO audit_logs");
+        assertThat(arguments.getAllValues().get(2)).contains("DATASET_DELETED", "dataset:v1", "登记错误");
+    }
+
+    @Test
+    void updateMetadataClearsBlankFieldsAndKeepsOmittedOnes() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(summary()));
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        // 显示名传空串 = 清空；市场传 null = 保持原值 CN_A_SHARE；频率改成 1m。
+        new JdbcAdminDatasetRepository(jdbc).updateMetadata("dataset", "v1",
+                new DatasetMetadataUpdateRequest("", null, "1m"), "admin");
+
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, org.mockito.Mockito.times(2)).update(anyString(), arguments.capture());
+        assertThat(arguments.getAllValues().get(0))
+                .containsExactly(null, "CN_A_SHARE", "1m", "dataset", "v1");
+        assertThat(arguments.getAllValues().get(1)).contains("DATASET_METADATA_UPDATED");
+    }
+
     private static AdminDatasetSummary summary() {
         return new AdminDatasetSummary("dataset", "v1", "sha256:abc", "前复权",
                 LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-02"), "ready", "registered",

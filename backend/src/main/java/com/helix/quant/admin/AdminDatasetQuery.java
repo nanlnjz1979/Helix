@@ -8,6 +8,7 @@ package com.helix.quant.admin;
  * @param lifecycleStatus 精确匹配生命周期状态（registered/ready/blocked/withdrawn）
  * @param qualityStatus   精确匹配质量状态（ready/warning/blocked）
  * @param storageMode     精确匹配存储类型（immutable_table/current_view）
+ * @param adjustmentMode  精确匹配复权方式（none/qfq/hfq）；双口径策略需要 hfq/qfq 数据集，按此筛
  * @param groupBy         归并方式；{@code dataset} 表示按数据集 id 归并，null 表示不归并
  * @param page            页码，1-based
  * @param pageSize        每页条数
@@ -18,13 +19,14 @@ public record AdminDatasetQuery(
         String lifecycleStatus,
         String qualityStatus,
         String storageMode,
+        String adjustmentMode,
         String groupBy,
         int page,
         int pageSize) {
 
-    /** 兼容构造：不按具体数据集下钻（{@code datasetId} 为 null）。 */
+    /** 兼容构造：不按具体数据集下钻（{@code datasetId} 为 null），也不按复权方式筛选。 */
     public AdminDatasetQuery(String q, String lifecycleStatus, String qualityStatus, String storageMode,
                              String groupBy, int page, int pageSize) {
-        this(q, null, lifecycleStatus, qualityStatus, storageMode, groupBy, page, pageSize);
+        this(q, null, lifecycleStatus, qualityStatus, storageMode, null, groupBy, page, pageSize);
     }
 }

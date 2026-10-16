@@ -69,6 +69,7 @@ public class AdminDatasetService {
                 enumValue(query.lifecycleStatus(), LIFECYCLE_STATUSES, "生命周期状态"),
                 enumValue(query.qualityStatus(), QUALITY_STATUSES, "质量状态"),
                 enumValue(query.storageMode(), STORAGE_MODES, "存储类型"),
+                enumValue(query.adjustmentMode(), ADJUSTMENT_MODES, "复权方式"),
                 enumValue(query.groupBy(), GROUP_BY_MODES, "归并方式"),
                 page, pageSize));
     }
@@ -155,6 +156,45 @@ public class AdminDatasetService {
     @Transactional
     public AdminDatasetSummary withdraw(String datasetId, String version, String reason, String actorId) {
         return transition(datasetId, version, "withdrawn", reason, actorId);
+    }
+
+    /**
+     * 硬删除一个数据集版本（连同授权行）。
+     *
+     * <p>刻意不做引用检查：历史回测/因子运行的请求快照里仍保留该 id+version，只是目录里不再有对应版本。
+     * 撤回（withdrawn）是终态、发布只允许从 registered 迁入，所以登记错的版本只能靠删除清理。
+     */
+    @Transactional
+    public void delete(String datasetId, String version, String reason, String actorId) {
+        requireText(datasetId, "数据集 ID");
+        requireText(version, "数据集版本");
+        requireText(reason, "操作原因");
+        repository.delete(datasetId.trim(), version.trim(), reason.trim(), actorId);
+    }
+
+    /**
+     * 更新显示名/市场/频率。
+     *
+     * <p>只改这三个展示/描述字段；id、版本、复权方式、Manifest 表名、覆盖区间与生命周期都不在这里改
+     * ——口径或表名变了就是另一个数据集版本，应重新登记。字段长度按库列宽校验。
+     */
+    @Transactional
+    public AdminDatasetSummary updateMetadata(String datasetId, String version,
+                                              DatasetMetadataUpdateRequest request, String actorId) {
+        requireText(datasetId, "数据集 ID");
+        requireText(version, "数据集版本");
+        if (request == null) throw new AdminDatasetValidationException("元数据更新请求不能为空");
+        requireMaxLength(request.displayName(), 120, "显示名");
+        requireMaxLength(request.market(), 80, "市场");
+        requireMaxLength(request.frequency(), 32, "频率");
+        return repository.updateMetadata(datasetId.trim(), version.trim(), request, actorId);
+    }
+
+    /** 字段长度上限校验；null（不改）与空串（清空）都放行。 */
+    private void requireMaxLength(String value, int max, String field) {
+        if (value != null && value.trim().length() > max) {
+            throw new AdminDatasetValidationException(field + "长度不能超过 " + max + " 个字符");
+        }
     }
 
     /**

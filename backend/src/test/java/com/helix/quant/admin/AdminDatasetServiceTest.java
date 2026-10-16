@@ -192,6 +192,41 @@ class AdminDatasetServiceTest {
         assertThat(sent.pageSize()).isEqualTo(50);
     }
 
+    @Test
+    void listRejectsUnsupportedAdjustmentFilter() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.list(new AdminDatasetQuery(null, null, null, null, null, "raw", null, 1, 50)))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("复权方式");
+    }
+
+    @Test
+    void deleteRequiresAReasonAndTrimsIdentity() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        // 删除不可恢复，原因要进审计，因此必填。
+        assertThatThrownBy(() -> service.delete("dataset", "v1", "   ", "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("操作原因");
+
+        service.delete(" dataset ", " v1 ", " 登记错误 ", "admin");
+        verify(repository).delete("dataset", "v1", "登记错误", "admin");
+    }
+
+    @Test
+    void updateMetadataRejectsOverlongDisplayName() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+
+        assertThatThrownBy(() -> service.updateMetadata("dataset", "v1",
+                new DatasetMetadataUpdateRequest("x".repeat(121), null, null), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("显示名");
+    }
+
     private static Map<String, Object> clickHouseManifest(Map<String, Object> tables) {
         return Map.of(
                 "datasetId", "cn-stock-daily",

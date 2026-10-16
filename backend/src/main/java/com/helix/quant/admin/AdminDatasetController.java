@@ -3,6 +3,7 @@ package com.helix.quant.admin;
 import com.helix.quant.auth.AuthPrincipal;
 import com.helix.quant.auth.AuthenticationFailureException;
 import com.helix.quant.entitlement.PermissionChecker;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,7 +24,7 @@ public class AdminDatasetController {
         this.permissions = permissions;
     }
 
-    /** GET /api/v1/admin/datasets：分页查询数据集版本，支持 q / datasetId / lifecycleStatus / qualityStatus / storageMode 筛选。 */
+    /** GET /api/v1/admin/datasets：分页查询数据集版本，支持 q / datasetId / lifecycleStatus / qualityStatus / storageMode / adjustmentMode 筛选。 */
     @GetMapping
     public AdminDatasetPage list(Authentication authentication,
                                  @RequestParam(required = false) String q,
@@ -31,12 +32,14 @@ public class AdminDatasetController {
                                  @RequestParam(required = false) String lifecycleStatus,
                                  @RequestParam(required = false) String qualityStatus,
                                  @RequestParam(required = false) String storageMode,
+                                 @RequestParam(required = false) String adjustmentMode,
                                  @RequestParam(required = false) String groupBy,
                                  @RequestParam(defaultValue = "1") int page,
                                  @RequestParam(defaultValue = "50") int pageSize) {
         AuthPrincipal principal = principal(authentication);
         permissions.requirePermission(principal.userId(), "ADMIN_DATA_READ");
-        return service.list(new AdminDatasetQuery(q, datasetId, lifecycleStatus, qualityStatus, storageMode, groupBy, page, pageSize));
+        return service.list(new AdminDatasetQuery(q, datasetId, lifecycleStatus, qualityStatus, storageMode,
+                adjustmentMode, groupBy, page, pageSize));
     }
 
     /** POST /api/v1/admin/datasets：登记一个新的数据集版本。 */
@@ -63,6 +66,37 @@ public class AdminDatasetController {
     public AdminDatasetSummary withdraw(Authentication authentication, @PathVariable String datasetId,
                                        @PathVariable String version, @RequestBody DatasetLifecycleRequest request) {
         return transition(authentication, datasetId, version, request, "withdraw");
+    }
+
+    /**
+     * PATCH /api/v1/admin/datasets/{datasetId}/versions/{version}：更新显示名/市场/频率。
+     *
+     * <p>id、版本、复权方式、Manifest 表名、覆盖区间与生命周期都不在这里改——口径或表名变了
+     * 就是另一个数据集版本，应重新登记。
+     */
+    @PatchMapping("/{datasetId}/versions/{version}")
+    public AdminDatasetSummary updateMetadata(Authentication authentication, @PathVariable String datasetId,
+                                              @PathVariable String version,
+                                              @RequestBody DatasetMetadataUpdateRequest request) {
+        AuthPrincipal principal = principal(authentication);
+        permissions.requirePermission(principal.userId(), "ADMIN_DATA_MANAGE");
+        return service.updateMetadata(datasetId, version, request, principal.userId());
+    }
+
+    /**
+     * DELETE /api/v1/admin/datasets/{datasetId}/versions/{version}：硬删除该版本（连同授权行）。
+     *
+     * <p>不做引用检查：历史回测/因子运行的请求快照仍保留该 id+version。原因作为查询参数传入
+     * （而不是 DELETE 请求体），并写入审计日志，因此必填。
+     */
+    @DeleteMapping("/{datasetId}/versions/{version}")
+    public ResponseEntity<Void> delete(Authentication authentication, @PathVariable String datasetId,
+                                       @PathVariable String version,
+                                       @RequestParam(required = false) String reason) {
+        AuthPrincipal principal = principal(authentication);
+        permissions.requirePermission(principal.userId(), "ADMIN_DATA_MANAGE");
+        service.delete(datasetId, version, reason, principal.userId());
+        return ResponseEntity.noContent().build();
     }
 
     /**

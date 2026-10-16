@@ -33,7 +33,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
             + "dv.market, dv.frequency, dv.time_zone, dv.service_status, dv.generated_at, dv.quality_report_ref, "
             + "dv.point_in_time_support, dv.registered_at, dv.updated_at, dv.schema_version, dv.manifest_json, "
             + "dv.component_coverage_json, dv.latest_complete_trading_date, dv.common_backtest_end, dv.point_in_time_json, "
-            + "dv.storage_mode, COUNT(*) OVER (PARTITION BY dv.id) AS version_count";
+            + "dv.display_name, dv.storage_mode, COUNT(*) OVER (PARTITION BY dv.id) AS version_count";
     /** 数据源与表名。 */
     private static final String FROM = " FROM dataset_versions dv";
     /** 复合排序模板；%1$s 为表别名（未归并为 dv，归并后为 t）。 */
@@ -106,6 +106,10 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         if (query.storageMode() != null) {
             sql.append(" AND dv.storage_mode = ?");
             args.add(query.storageMode());
+        }
+        if (query.adjustmentMode() != null) {
+            sql.append(" AND dv.adjustment_mode = ?");
+            args.add(query.adjustmentMode());
         }
     }
 
@@ -192,11 +196,50 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
     }
 
     /**
+     * 硬删除数据集版本。
+     *
+     * <p>先删授权行再删版本行（{@code dataset_authorizations} 有指向本表的外键）。
+     * 刻意不做引用检查：{@code backtest_runs.request_json} 与
+     * {@code factor_research_runs.request_snapshot} 里的数据集是 JSON 快照、没有外键，
+     * 删除后历史运行仍保留自己的请求记录，只是目录里不再有对应版本。
+     */
+    @Override
+    public void delete(String datasetId, String version, String reason, String actorId) {
+        findOne(datasetId, version);
+        jdbc.update("DELETE FROM dataset_authorizations WHERE dataset_id = ? AND dataset_version = ?",
+                datasetId, version);
+        int deleted = jdbc.update("DELETE FROM dataset_versions WHERE id = ? AND version = ?", datasetId, version);
+        if (deleted != 1) throw new AdminDatasetNotFoundException(datasetId + ":" + version);
+        audit(actorId, "DATASET_DELETED", datasetId + ":" + version, reason, "SUCCESS");
+    }
+
+    /** 更新显示名/市场/频率；null 保持原值、空串清空，改完刷新 {@code updated_at}。 */
+    @Override
+    public AdminDatasetSummary updateMetadata(String datasetId, String version,
+                                              DatasetMetadataUpdateRequest request, String actorId) {
+        AdminDatasetSummary current = findOne(datasetId, version);
+        jdbc.update("UPDATE dataset_versions SET display_name = ?, market = ?, frequency = ?, "
+                        + "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND version = ?",
+                merge(request.displayName(), current.displayName()),
+                merge(request.market(), current.market()),
+                merge(request.frequency(), current.frequency()),
+                datasetId, version);
+        audit(actorId, "DATASET_METADATA_UPDATED", datasetId + ":" + version, null, "SUCCESS");
+        return findOne(datasetId, version);
+    }
+
+    /** 元数据合并规则：null=保持原值，空串=清空，其余 trim 后写入。 */
+    private String merge(String incoming, String current) {
+        if (incoming == null) return current;
+        String trimmed = incoming.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /**
      * 发布后追加一条 PUBLIC/BACKTEST 授权，幂等：已存在同 dataset+version+scope 的授权则不重复插入，
      * 并以 ON CONFLICT DO NOTHING 兜底并发。
      */
-    private void grantPublicBacktestAccess(String datasetId, String version, String actorId) {
-        jdbc.update("INSERT INTO dataset_authorizations "
+    private void grantPublicBacktestAccess(String datasetId, String version, String actorId) {        jdbc.update("INSERT INTO dataset_authorizations "
                         + "(id, dataset_id, dataset_version, subject_type, subject_id, scope, starts_at, reason, created_by) "
                         + "SELECT 'dsa_public_' || md5(? || ':' || ?), ?, ?, 'PUBLIC', '*', 'BACKTEST', "
                         + "CURRENT_TIMESTAMP, ?, ? WHERE NOT EXISTS (SELECT 1 FROM dataset_authorizations "
@@ -230,7 +273,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
                 readJson(rs.getString("manifest_json")), readJson(rs.getString("component_coverage_json")),
                 rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
                 rs.getObject("common_backtest_end", java.time.LocalDate.class), readJson(rs.getString("point_in_time_json")),
-                rs.getString("storage_mode"), rs.getInt("version_count"));
+                rs.getString("storage_mode"), rs.getInt("version_count"), rs.getString("display_name"));
     }
 
     /** 质量状态归一化：passed/ready→ready，passed_with_warnings/warning→warning，blocked→blocked；其余拒绝。 */

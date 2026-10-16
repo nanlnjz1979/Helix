@@ -1296,6 +1296,7 @@ paths:
         - {name: lifecycleStatus, in: query, schema: {type: string, enum: [registered, ready, blocked, withdrawn]}}
         - {name: qualityStatus, in: query, schema: {type: string, enum: [ready, warning, blocked]}}
         - {name: storageMode, in: query, schema: {type: string, enum: [immutable_table, current_view]}}
+        - {name: adjustmentMode, in: query, schema: {type: string, enum: [none, qfq, hfq]}}
         - {name: groupBy, in: query, schema: {type: string, enum: [dataset]}}
         - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
         - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
@@ -1364,6 +1365,37 @@ paths:
         '403': {$ref: '#/components/responses/ForbiddenError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
         '409': {$ref: '#/components/responses/ConflictError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /api/v1/admin/datasets/{datasetId}/versions/{version}:
+    patch:
+      tags: [AdminMarketData]
+      operationId: updateAdminDatasetMetadata
+      summary: Update editable dataset metadata (display name / market / frequency)
+      security: [{bearerAuth: []}]
+      parameters: [{name: datasetId, in: path, required: true, schema: {type: string}}, {name: version, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/DatasetMetadataUpdateRequest'}}}
+      responses:
+        '200': {description: Updated dataset, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDataset'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    delete:
+      tags: [AdminMarketData]
+      operationId: deleteAdminDataset
+      summary: Hard-delete a dataset version and its authorizations
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: datasetId, in: path, required: true, schema: {type: string}}
+        - {name: version, in: path, required: true, schema: {type: string}}
+        - {name: reason, in: query, required: true, schema: {type: string, maxLength: 500}}
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '403': {$ref: '#/components/responses/ForbiddenError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
         '422': {$ref: '#/components/responses/ValidationError'}
   /api/v1/entitlements/me:
     get:
@@ -3558,6 +3590,7 @@ components:
         licenseType: {type: string, nullable: true}
         market: {type: string, nullable: true}
         frequency: {type: string, nullable: true}
+        displayName: {type: string, nullable: true}
         timeZone: {type: string, nullable: true}
         serviceStatus: {type: string}
         generatedAt: {type: string, format: date-time, nullable: true}
@@ -3612,6 +3645,15 @@ components:
       required: [reason]
       properties:
         reason: {type: string, minLength: 1, maxLength: 500}
+    DatasetMetadataUpdateRequest:
+      type: object
+      description: >
+        Partial metadata update. A field that is null keeps its current value; an empty string clears it.
+        Identity fields (id, version, adjustmentMode, manifest tables, coverage range) cannot be changed here.
+      properties:
+        displayName: {type: string, maxLength: 120, nullable: true}
+        market: {type: string, maxLength: 80, nullable: true}
+        frequency: {type: string, maxLength: 32, nullable: true}
     Entitlement:
       type: object
       required: [category, policyVersion, permissions, limits, pricing, overrides]

@@ -33,7 +33,8 @@ jest.mock('antd', () => {
 jest.mock('../services/typedHelixApi', () => ({
   typedAdminClient: {
     listDatasets: jest.fn(), registerDataset: jest.fn(), publishDataset: jest.fn(),
-    blockDataset: jest.fn(), withdrawDataset: jest.fn()
+    blockDataset: jest.fn(), withdrawDataset: jest.fn(),
+    updateDatasetMetadata: jest.fn(), deleteDataset: jest.fn()
   }
 }));
 
@@ -107,6 +108,32 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
   expect(typedAdminClient.registerDataset.mock.calls[0][0].manifestJson).not.toHaveProperty('columns');
 });
 
+test('lets the admin register a 后复权 dataset for the dual-mode strategy', async () => {
+  typedAdminClient.registerDataset.mockResolvedValue({ id: 'bb', version: 'v2' });
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  // 复权方式默认「不复权」；必须能改成「后复权」，否则双口径策略永远拿不到复权信号面板。
+  fireEvent.mouseDown(screen.getByLabelText('复权方式'));
+  fireEvent.click(await screen.findByText('后复权', { selector: '.ant-select-item-option-content' }));
+
+  fireEvent.change(screen.getByLabelText('数据集 ID'), { target: { value: 'bb' } });
+  fireEvent.change(screen.getByLabelText('版本'), { target: { value: 'v2' } });
+  // 三张表名沿用默认值（stock_daily / stock_daily_qfq_v / stock_daily_hfq_v）。
+  const dateInputs = screen.getAllByPlaceholderText('请选择日期');
+  const today = dayjs().format('YYYY-MM-DD');
+  fireEvent.change(dateInputs[0], { target: { value: today } });
+  fireEvent.keyDown(dateInputs[0], { key: 'Enter', code: 'Enter' });
+  fireEvent.change(dateInputs[1], { target: { value: today } });
+  fireEvent.keyDown(dateInputs[1], { key: 'Enter', code: 'Enter' });
+  fireEvent.click(screen.getByRole('button', { name: '登记', exact: true }));
+
+  await waitFor(() => expect(typedAdminClient.registerDataset).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'bb', version: 'v2', adjustmentMode: 'hfq' })
+  ));
+});
+
 test('requires a reason before publishing a registered dataset', async () => {
   render(<AdminDatasets />);
   await screen.findByText('cn-stock-daily');
@@ -160,6 +187,57 @@ test('moves focus into the inline panel and back to the register button', async 
   fireEvent.click(screen.getByRole('button', { name: '收起' }));
   expect(screen.queryByLabelText('数据集 ID')).not.toBeInTheDocument();
   expect(registerButton).toHaveFocus();
+});
+
+test('shows the adjustment mode and filters the list by it', async () => {
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [{
+    id: 'bb', version: 'v2', adjustmentMode: 'hfq', coverageStart: '2020-01-01', coverageEnd: '2026-08-11',
+    qualityStatus: 'ready', lifecycleStatus: 'ready'
+  }], total: 1, page: 1, pageSize: 50 });
+  render(<AdminDatasets />);
+  await screen.findByText('bb');
+
+  // 列表必须能看出哪个版本是后复权，否则登记了口径也白选。
+  expect(screen.getByText('后复权')).toBeInTheDocument();
+
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '复权方式筛选' }));
+  fireEvent.click(await screen.findByText('前复权', { selector: '.ant-select-item-option-content' }));
+
+  await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ adjustmentMode: 'qfq', page: 1 })
+  ));
+});
+
+test('deletes a dataset version once a reason is given', async () => {
+  typedAdminClient.deleteDataset.mockResolvedValue(undefined);
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  fireEvent.click(screen.getByRole('button', { name: '删除' }));
+  // 删除不可恢复，必须先填原因才能提交。
+  expect(screen.getByRole('button', { name: '确定' })).toBeDisabled();
+  fireEvent.change(screen.getByPlaceholderText('请输入操作原因'), { target: { value: '登记错误' } });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+
+  await waitFor(() => expect(typedAdminClient.deleteDataset).toHaveBeenCalledWith(
+    'cn-stock-daily', '2026-08-11', '登记错误'
+  ));
+});
+
+test('edits display name, market and frequency without touching identity fields', async () => {
+  typedAdminClient.updateDatasetMetadata.mockResolvedValue({ id: 'cn-stock-daily', version: '2026-08-11' });
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+  // 市场/频率按当前值预填，只改显示名。
+  expect(await screen.findByLabelText('市场')).toHaveValue('CN_A_SHARE');
+  fireEvent.change(screen.getByLabelText('显示名'), { target: { value: 'A股日线' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+  await waitFor(() => expect(typedAdminClient.updateDatasetMetadata).toHaveBeenCalledWith(
+    'cn-stock-daily', '2026-08-11', { displayName: 'A股日线', market: 'CN_A_SHARE', frequency: '1d' }
+  ));
 });
 
 test('localizes quality status and shows single-day coverage', async () => {

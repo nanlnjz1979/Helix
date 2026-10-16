@@ -980,9 +980,6 @@ export const typedMyTemplateClient = {
     }), 'My template review history request');
   }
 };
-    }), 'Submit template review request');
-  }
-};
 
 export const typedAdminClient = {
   listDatasets(
@@ -992,6 +989,7 @@ export const typedAdminClient = {
       lifecycleStatus?: 'registered' | 'ready' | 'blocked' | 'withdrawn';
       qualityStatus?: 'ready' | 'warning' | 'blocked';
       storageMode?: 'immutable_table' | 'current_view';
+      adjustmentMode?: 'none' | 'qfq' | 'hfq';
       page?: number;
       pageSize?: number;
     } = {}
@@ -1018,6 +1016,21 @@ export const typedAdminClient = {
     return readTypedResponse(helixApi.POST('/api/v1/admin/datasets/{datasetId}/versions/{version}/withdraw', {
       params: { path: { datasetId, version } }, body: { reason }
     }), 'Admin dataset withdraw request');
+  },
+  updateDatasetMetadata(
+    datasetId: string,
+    version: string,
+    request: components['schemas']['DatasetMetadataUpdateRequest']
+  ): Promise<components['schemas']['AdminDataset']> {
+    return readTypedResponse(helixApi.PATCH('/api/v1/admin/datasets/{datasetId}/versions/{version}', {
+      params: { path: { datasetId, version } }, body: request
+    }), 'Admin dataset metadata update request');
+  },
+  /** 硬删除数据集版本；reason 走查询参数（DELETE 不带请求体），后端写入审计日志。 */
+  deleteDataset(datasetId: string, version: string, reason: string): Promise<void> {
+    return readTypedResponse(helixApi.DELETE('/api/v1/admin/datasets/{datasetId}/versions/{version}', {
+      params: { path: { datasetId, version }, query: { reason } }
+    }), 'Admin dataset delete request');
   },
   listTemplateReviews(
     status: 'reviewing' | 'published' | 'rejected' | 'offline' = 'reviewing'

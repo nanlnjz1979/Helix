@@ -387,6 +387,12 @@ export interface paths {
   "/api/v1/admin/datasets/{datasetId}/versions/{version}/withdraw": {
     post: operations["withdrawAdminDataset"];
   };
+  "/api/v1/admin/datasets/{datasetId}/versions/{version}": {
+    /** Hard-delete a dataset version and its authorizations */
+    delete: operations["deleteAdminDataset"];
+    /** Update editable dataset metadata (display name / market / frequency) */
+    patch: operations["updateAdminDatasetMetadata"];
+  };
   "/api/v1/entitlements/me": {
     get: operations["getMyEntitlements"];
   };
@@ -1897,6 +1903,7 @@ export interface components {
       licenseType?: string | null;
       market?: string | null;
       frequency?: string | null;
+      displayName?: string | null;
       timeZone?: string | null;
       serviceStatus?: string;
       /** Format: date-time */
@@ -1969,6 +1976,12 @@ export interface components {
     };
     DatasetLifecycleRequest: {
       reason: string;
+    };
+    /** @description Partial metadata update. A field that is null keeps its current value; an empty string clears it. Identity fields (id, version, adjustmentMode, manifest tables, coverage range) cannot be changed here. */
+    DatasetMetadataUpdateRequest: {
+      displayName?: string | null;
+      market?: string | null;
+      frequency?: string | null;
     };
     Entitlement: {
       category: components["schemas"]["MemberCategory"];
@@ -4980,6 +4993,7 @@ export interface operations {
         lifecycleStatus?: "registered" | "ready" | "blocked" | "withdrawn";
         qualityStatus?: "ready" | "warning" | "blocked";
         storageMode?: "immutable_table" | "current_view";
+        adjustmentMode?: "none" | "qfq" | "hfq";
         groupBy?: "dataset";
         page?: number;
         pageSize?: number;
@@ -5091,6 +5105,54 @@ export interface operations {
       403: components["responses"]["ForbiddenError"];
       404: components["responses"]["NotFoundError"];
       409: components["responses"]["ConflictError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /** Hard-delete a dataset version and its authorizations */
+  deleteAdminDataset: {
+    parameters: {
+      query: {
+        reason: string;
+      };
+      path: {
+        datasetId: string;
+        version: string;
+      };
+    };
+    responses: {
+      /** @description Deleted */
+      204: {
+        content: never;
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
+      422: components["responses"]["ValidationError"];
+    };
+  };
+  /** Update editable dataset metadata (display name / market / frequency) */
+  updateAdminDatasetMetadata: {
+    parameters: {
+      path: {
+        datasetId: string;
+        version: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DatasetMetadataUpdateRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated dataset */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminDataset"];
+        };
+      };
+      401: components["responses"]["AuthenticationError"];
+      403: components["responses"]["ForbiddenError"];
+      404: components["responses"]["NotFoundError"];
       422: components["responses"]["ValidationError"];
     };
   };

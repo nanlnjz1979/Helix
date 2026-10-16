@@ -20,6 +20,12 @@ const tableDefaults = {
   qfqTable: 'stock_daily_qfq_v',
   hfqTable: 'stock_daily_hfq_v'
 };
+// 数据集默认读取/信号口径。Manifest 永远映射三张表，这里决定回测时用哪张做信号面板
+// （双口径策略要求 hfq/qfq，所以登记表单必须能选，不能写死 none）。
+const adjustmentModeLabels = { none: '不复权', qfq: '前复权', hfq: '后复权' };
+const adjustmentModeOptions = Object.entries(adjustmentModeLabels).map(([value, label]) => ({ value, label }));
+// 生命周期操作弹窗标题；delete 与 publish/block/withdraw 共用同一个「填原因」弹窗。
+const ACTION_LABELS = { publish: '发布', block: '阻断', withdraw: '撤回', delete: '删除' };
 
 function canonicalizeManifest(value) {
   if (Array.isArray(value)) return value.map(canonicalizeManifest);
@@ -61,7 +67,7 @@ export default function AdminDatasets() {
   const [items, setItems] = useState([]);
   const [state, setState] = useState({ loading: true, error: null });
   // 服务端筛选 + 分页：query 即请求参数，pageInfo 保存服务端返回的总数与页码。
-  const [query, setQuery] = useState({ q: '', datasetId: undefined, lifecycleStatus: undefined, qualityStatus: undefined, storageMode: undefined, groupBy: undefined, page: 1, pageSize: 50 });
+  const [query, setQuery] = useState({ q: '', datasetId: undefined, lifecycleStatus: undefined, qualityStatus: undefined, storageMode: undefined, adjustmentMode: undefined, groupBy: undefined, page: 1, pageSize: 50 });
   const [pageInfo, setPageInfo] = useState({ total: 0, page: 1, pageSize: 50 });
   const [qInput, setQInput] = useState('');
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -69,6 +75,10 @@ export default function AdminDatasets() {
   const [action, setAction] = useState(null);
   const [actionReason, setActionReason] = useState('');
   const [actionError, setActionError] = useState(null);
+  // 元数据编辑走独立弹窗（字段与登记不同），与生命周期操作的原因弹窗分开。
+  const [editForm] = Form.useForm();
+  const [editTarget, setEditTarget] = useState(null);
+  const [editError, setEditError] = useState(null);
 
   const load = useCallback((nextQuery) => {
     setState({ loading: true, error: null });
@@ -78,6 +88,7 @@ export default function AdminDatasets() {
       lifecycleStatus: nextQuery.lifecycleStatus,
       qualityStatus: nextQuery.qualityStatus,
       storageMode: nextQuery.storageMode,
+      adjustmentMode: nextQuery.adjustmentMode,
       groupBy: nextQuery.groupBy,
       page: nextQuery.page,
       pageSize: nextQuery.pageSize
@@ -143,7 +154,7 @@ export default function AdminDatasets() {
         sourceProvider: values.sourceProvider || 'stockdata',
         serviceStatus: values.serviceStatus || 'available',
         storageMode: 'immutable_table',
-        adjustmentMode: 'none',
+        adjustmentMode: values.adjustmentMode,
         qualityStatus: 'ready',
         schemaVersion: 'v1',
         componentCoverage,
@@ -187,6 +198,38 @@ export default function AdminDatasets() {
     setAction({ operation, ...item });
   };
 
+  // 编辑弹窗打开时把当前值灌进表单；空值用空串，提交时空串即「清空该字段」。
+  useEffect(() => {
+    if (!editTarget) return;
+    editForm.setFieldsValue({
+      displayName: editTarget.displayName ?? '',
+      market: editTarget.market ?? '',
+      frequency: editTarget.frequency ?? ''
+    });
+  }, [editTarget, editForm]);
+
+  const openEdit = (item) => { setEditError(null); setEditTarget(item); };
+  const closeEdit = () => { setEditError(null); setEditTarget(null); editForm.resetFields(); };
+
+  const submitEdit = async (values) => {
+    if (!editTarget) return;
+    setSubmitting(true);
+    try {
+      await typedAdminClient.updateDatasetMetadata(editTarget.id, editTarget.version, {
+        displayName: values.displayName ?? '',
+        market: values.market ?? '',
+        frequency: values.frequency ?? ''
+      });
+      setEditTarget(null);
+      editForm.resetFields();
+      await load(query);
+    } catch (error) {
+      setEditError(error);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const columns = [
     {
       title: '数据集 / 版本', key: 'identity',
@@ -213,21 +256,24 @@ export default function AdminDatasets() {
         </div>
       )
     },
-    { title: '类型', dataIndex: 'storageMode', key: 'storageMode', render: (value) => {
+    { title: '类型', dataIndex: 'storageMode', key: 'storageMode', width: 100, render: (value) => {
       const [label, color] = storageModeLabels[value] || storageModeLabels.immutable_table;
       return <Tag color={color}>{label}</Tag>;
     } },
-    { title: '覆盖范围', key: 'coverage', render: (_, item) => (
+    { title: '复权方式', dataIndex: 'adjustmentMode', key: 'adjustmentMode', width: 88, render: (value) => adjustmentModeLabels[value] || '--' },
+    { title: '覆盖范围', key: 'coverage', width: 220, render: (_, item) => (
       item.coverageStart === item.coverageEnd
         ? `单日 ${item.coverageStart}`
         : `${item.coverageStart} 至 ${item.coverageEnd}`
     ) },
-    { title: '质量', dataIndex: 'qualityStatus', key: 'qualityStatus', render: qualityTag },
-    { title: '生命周期', dataIndex: 'lifecycleStatus', key: 'lifecycleStatus', render: lifecycleTag },
-    { title: '操作', key: 'actions', render: (_, item) => <Space wrap>
+    { title: '质量', dataIndex: 'qualityStatus', key: 'qualityStatus', width: 72, render: qualityTag },
+    { title: '生命周期', dataIndex: 'lifecycleStatus', key: 'lifecycleStatus', width: 88, render: lifecycleTag },
+    { title: '操作', key: 'actions', width: 200, render: (_, item) => <Space wrap>
       {item.lifecycleStatus === 'registered' && <Button aria-label="发布" type="primary" onClick={() => openAction('publish', item)}>发布</Button>}
       {item.lifecycleStatus !== 'blocked' && item.lifecycleStatus !== 'withdrawn' && <Button aria-label="阻断" onClick={() => openAction('block', item)}>阻断</Button>}
       {item.lifecycleStatus !== 'withdrawn' && <Button aria-label="撤回" danger onClick={() => openAction('withdraw', item)}>撤回</Button>}
+      <Button aria-label="编辑" onClick={() => openEdit(item)}>编辑</Button>
+      <Button aria-label="删除" danger onClick={() => openAction('delete', item)}>删除</Button>
     </Space> }
   ];
 
@@ -254,6 +300,7 @@ export default function AdminDatasets() {
             sourceProvider: 'stockdata',
             serviceStatus: 'available',
             qualityStatus: 'ready',
+            adjustmentMode: 'none',
             ...tableDefaults
           }}
         >
@@ -293,6 +340,9 @@ export default function AdminDatasets() {
             <Form.Item name="market" label="市场"><Input placeholder="如 CN_A_SHARE" /></Form.Item>
             <Form.Item name="frequency" label="频率"><Input placeholder="如 1d" /></Form.Item>
             <Form.Item name="displayName" label="显示名"><Input placeholder="如 A股日线" /></Form.Item>
+            <Form.Item name="adjustmentMode" label="复权方式" rules={[{ required: true, message: '请选择复权方式' }]}>
+              <Select options={adjustmentModeOptions} />
+            </Form.Item>
           </div>
           <div className="admin-dataset-storage-panel">
             <Typography.Title level={5}>ClickHouse 日线表</Typography.Title>
@@ -361,6 +411,15 @@ export default function AdminDatasets() {
             { value: 'current_view', label: '滚动视图' }
           ]}
         />
+        <Select
+          allowClear
+          aria-label="复权方式筛选"
+          placeholder="复权方式"
+          style={{ width: 130 }}
+          value={query.adjustmentMode ?? 'all'}
+          onChange={(value) => updateFilter({ adjustmentMode: value === 'all' ? undefined : value })}
+          options={[{ value: 'all', label: '全部' }, ...adjustmentModeOptions]}
+        />
         <Button
           type={runnableOnly ? 'primary' : 'default'}
           onClick={() => updateFilter(runnableOnly
@@ -386,6 +445,9 @@ export default function AdminDatasets() {
         rowKey={(item) => `${item.id}:${item.version}`}
         columns={columns}
         dataSource={items}
+        // 固定布局：操作列按钮多，auto 布局会抢走相邻列的宽度导致覆盖区间折行。
+        // 1080 按内容区实际宽度取值，窄屏时横向滚动而不是把列压扁。
+        scroll={{ x: 1080 }}
         pagination={{
           current: pageInfo.page,
           pageSize: pageInfo.pageSize,
@@ -398,10 +460,24 @@ export default function AdminDatasets() {
         locale={{ emptyText: '暂无登记的数据集版本' }}
       />
     </Card>
-    <Modal title={`${action?.operation === 'publish' ? '发布' : action?.operation === 'block' ? '阻断' : '撤回'}数据集版本`} open={Boolean(action)} onCancel={() => { setAction(null); setActionReason(''); setActionError(null); }} onOk={runAction} okText="确定" cancelText="取消" okButtonProps={{ 'aria-label': '确定', loading: submitting, disabled: !actionReason.trim() }} destroyOnHidden>
+    <Modal title={`${ACTION_LABELS[action?.operation] || ''}数据集版本`} open={Boolean(action)} onCancel={() => { setAction(null); setActionReason(''); setActionError(null); }} onOk={runAction} okText="确定" cancelText="取消" okButtonProps={{ 'aria-label': '确定', loading: submitting, disabled: !actionReason.trim() }} destroyOnHidden>
       <Typography.Paragraph>{action ? `${action.id} / ${action.version}` : ''}</Typography.Paragraph>
+      {action?.operation === 'delete' && (
+        <Alert type="warning" showIcon message="删除不可恢复" description="该版本及其授权会被永久删除。已提交的回测/因子运行仍保留自己的请求快照，但目录里不再有对应版本。" style={{ marginBottom: 16 }} />
+      )}
       <Input.TextArea rows={4} value={actionReason} onChange={(event) => setActionReason(event.target.value)} placeholder="请输入操作原因" />
       {actionError && <Alert type="error" showIcon message="操作失败" description={actionError?.response?.data?.message || actionError.message} style={{ marginTop: 16 }} />}
+    </Modal>
+    <Modal title="编辑数据集元数据" open={Boolean(editTarget)} onCancel={closeEdit} onOk={() => editForm.submit()} okText="保存" cancelText="取消" okButtonProps={{ 'aria-label': '保存', loading: submitting }} destroyOnHidden>
+      <Typography.Paragraph type="secondary">
+        {editTarget ? `${editTarget.id} / ${editTarget.version}` : ''} · 数据集 ID、版本、复权方式、表名与覆盖区间不可修改，改了就是另一个版本
+      </Typography.Paragraph>
+      <Form form={editForm} layout="vertical" onFinish={submitEdit}>
+        <Form.Item name="displayName" label="显示名"><Input placeholder="如 A股日线；留空即清除" /></Form.Item>
+        <Form.Item name="market" label="市场"><Input placeholder="如 CN_A_SHARE；留空即清除" /></Form.Item>
+        <Form.Item name="frequency" label="频率"><Input placeholder="如 1d；留空即清除" /></Form.Item>
+      </Form>
+      {editError && <Alert type="error" showIcon message="保存失败" description={editError?.response?.data?.message || editError.message} style={{ marginTop: 16 }} />}
     </Modal>
   </div>;
 }
