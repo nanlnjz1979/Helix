@@ -227,7 +227,9 @@ backtest_runner.run_backtest_spec
     -> TraderV2
 ```
 
-`qwesdk_script_v1` 当前路径：
+回调式也会把取数起点前推（`beforeStartDays`，默认 180 自然日，并夹到 `manifest.coverage.start`）：多出来的行情只用于计算指标表达式，不进入交易日循环（`TraderV2` 的交易日仍从 `dateRange.start` 起）。夹取是必须的——超出覆盖范围会让 loader 抛 `DATASET_COVERAGE_EXCEEDED`，把正常回测变成硬失败。
+
+`qwesdk_script` 当前路径：
 
 ```text
 backtest_runner.run_backtest_spec
