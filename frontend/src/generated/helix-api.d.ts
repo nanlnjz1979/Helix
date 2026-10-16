@@ -1177,10 +1177,6 @@ export interface components {
       decidedAt?: string | null;
     };
     TemplateReviewRecord: {
-      /** Format: date-time */
-      createdAt: string;
-    };
-    TemplateReviewRecord: {
       templateId: string;
       templateVersionId: string;
       authorId: string;
@@ -4335,10 +4331,9 @@ export interface operations {
     };
   };
   /**
-   * Review queue by version status (summaries, without source code)
-   * @description Returns row summaries only. The full record (source code, parameter schema, SDK report) is fetched per version via the review detail path — carrying every pending version's source code in one list response gets heavy when the queue backs up.
+   * Review history of one template
+   * @description One row per review submission of the template, newest first. Lets the author see when a version was submitted, when it was decided and why it was rejected.
    */
-  /** Review history of one template */
   listMyTemplateReviews: {
     parameters: {
       path: {
@@ -4352,9 +4347,12 @@ export interface operations {
           "application/json": components["schemas"]["TemplateSubmission"][];
         };
       };
-      403: components["responses"]["ForbiddenError"];
     };
   };
+  /**
+   * Review queue by version status (summaries, without source code)
+   * @description Returns row summaries only. The full record (source code, parameter schema, SDK report) is fetched per version via the review detail path — carrying every pending version's source code in one list response gets heavy when the queue backs up.
+   */
   listAdminTemplateReviews: {
     parameters: {
       query?: {
