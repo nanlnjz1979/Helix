@@ -179,7 +179,10 @@
   max-width: 900px;
 }
 
-.se-basic-form .ant-form-item:nth-child(3) {
+/* 入口契约的说明文字和描述都是一整段话，占半列会把文字压成窄条；
+   跨两列铺满表单宽度，与上方字段的右边缘对齐。 */
+.se-basic-form .ant-form-item:nth-child(3),
+.se-basic-form .ant-form-item:nth-child(4) {
   grid-column: 1 / -1;
 }
 
@@ -465,6 +468,7 @@
   }
 
   .se-basic-form .ant-form-item:nth-child(3),
+  .se-basic-form .ant-form-item:nth-child(4),
   .se-preview-description {
     grid-column: auto;
   }
