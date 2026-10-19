@@ -9,7 +9,7 @@ import {
   typedStrategyClient
 } from '../services/typedHelixApi';
 import { collectStrategyParameters, initialStrategyParamValues, parseStrategyParams } from '../utils/strategyParams';
-import { DEFAULT_ENTRY_POINT, normalizeEntryPoint } from '../utils/strategyEntryPoint';
+import { DEFAULT_ENTRY_POINT, ENTRY_POINTS, normalizeEntryPoint } from '../utils/strategyEntryPoint';
 import './backtestCreate.css';
 
 const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
@@ -149,6 +149,16 @@ export default function BacktestCreate() {
   // 用来保留不属于 StrategyParams 的键（如 factorBacktest 元数据）。
   const [strategyParams, setStrategyParams] = useState([]);
   const [savedStrategyParameters, setSavedStrategyParameters] = useState({});
+  // 入口契约是策略源码的属性（源码必须提供对应的入口函数），不是回测参数，
+  // 所以这里不再让用户选，只把「按哪套跑」和「策略有没有声明」摊开给人看。
+  const entryPointLabel = ENTRY_POINTS.find((option) => option.value === strategyEntryPoint)?.label || strategyEntryPoint;
+  // 三种情况要分开说：还没选策略、策略声明了入口、老策略没声明入口。
+  // 最后一种以前能靠下拉手动兜住，现在只能提示去策略编辑器补声明——不能装作没这回事。
+  const entryPointNote = !selectedStrategyId
+    ? '选择策略后按其入口契约自动确定'
+    : (savedStrategyParameters && savedStrategyParameters.strategyEntryPoint
+      ? '由策略的入口契约决定，要改请到策略编辑器'
+      : '该策略未声明入口契约，按默认的回调式运行；需要脚本式请先在策略编辑器里声明');
 
   const loadStrategyEntryPoint = useCallback(async (strategyId) => {
     const requestId = ++strategyEntryPointRequest.current;
@@ -523,18 +533,19 @@ export default function BacktestCreate() {
               <Form.Item label="基准" name="benchmark" rules={[{ required: true, message: '请输入基准' }]}>
                 <Input placeholder="例如 000300.SH" />
               </Form.Item>
-              <Form.Item
-                className="bt-span-half"
-                label="策略运行方式"
-                name="strategyEntryPoint"
-                initialValue={DEFAULT_ENTRY_POINT}
-                extra={<span className="bt-create-entry-help">{strategyEntryHelp}</span>}
-              >
-                <Select options={[
-                  { label: '按回测流程运行', value: 'qwesdk_callback_v1' },
-                  { label: '自定义运行脚本', value: 'qwesdk_script' }
-                ]} />
+              {/* 值仍留在表单里：提交时 validateFields 只回注册过的字段，
+                  数据集过滤和口径推导也都在读它。只是不再让用户改。 */}
+              <Form.Item name="strategyEntryPoint" hidden initialValue={DEFAULT_ENTRY_POINT}>
+                <Input />
               </Form.Item>
+            </div>
+            <div className="bt-create-entry">
+              <div className="bt-create-entry-head">
+                <span className="bt-create-entry-label">策略运行方式</span>
+                <b>{entryPointLabel}</b>
+                <span className="bt-create-entry-note">{entryPointNote}</span>
+              </div>
+              <span className="bt-create-entry-help">{strategyEntryHelp}</span>
             </div>
           </section>
 

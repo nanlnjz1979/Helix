@@ -177,6 +177,35 @@
   line-height: 1.45;
 }
 
+/* 运行方式：入口契约由策略声明，这里只读展示，不再是可选项 */
+.bt-create-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.bt-create-entry-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bt-create-entry-label {
+  color: var(--bt-scale);
+  font-size: 13px;
+}
+
+.bt-create-entry-head b {
+  font-weight: 600;
+}
+
+.bt-create-entry-note {
+  color: var(--bt-scale);
+  font-size: 12px;
+}
+
 .bt-create-coverage {
   display: flex;
   flex-wrap: wrap;

@@ -60,6 +60,24 @@ async function renderReadyBacktest() {
   await waitFor(() => expect(screen.getByRole('button', { name: /获取积分报价/ })).toBeEnabled(), { timeout: 10000 });
 }
 
+/**
+ * 渲染页面并选中一个策略，让运行方式按它的入口契约声明自动确定。
+ * 入口已经不再由用户手选，脚本式路径只能通过「策略声明成脚本式」走到。
+ */
+async function renderWithStrategyEntryPoint(entryPoint) {
+  typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_script', name: '脚本策略' }] });
+  typedStrategyClient.listVersions.mockResolvedValue({
+    items: [{ id: 'sv_script', versionNo: 1, codeHash: 'sha256:script', status: 'draft' }]
+  });
+  typedStrategyClient.get.mockResolvedValue({ parameters: entryPoint ? { strategyEntryPoint: entryPoint } : {} });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled(), { timeout: 10000 });
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
+  fireEvent.click(await screen.findByText('脚本策略', { selector: '.ant-select-item-option-content' }));
+  await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledWith('st_script'));
+}
+
 test('labels a dataset by its display name and Chinese adjustment', async () => {
   typedDatasetClient.listReady.mockResolvedValue({ items: [{
     id: 'V',
@@ -187,7 +205,8 @@ test('uses the saved QWeSDK entry point when selecting a generated factor strate
   fireEvent.click(await screen.findByText('因子组合策略', { selector: '.ant-select-item-option-content' }));
 
   await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledWith('st_factor'));
-  expect(await screen.findByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  // 入口不再有下拉，页面上只读展示按策略声明推导出来的运行方式
+  expect(await screen.findByText('脚本式（def main(runtime)）')).toBeInTheDocument();
   expect(screen.getByText(/main\(runtime\).*自行组织执行流程/)).toBeInTheDocument();
 });
 
@@ -195,39 +214,22 @@ test('explains the strategy execution modes in plain language', async () => {
   render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
   await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
 
-  expect(screen.getByText('按回测流程运行', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  // 还没选策略时按默认入口展示
+  expect(screen.getByText('回调式（initialize / handle_data）')).toBeInTheDocument();
   expect(screen.getByText(/initialize.*按交易日.*handle_data.*处理行情/)).toBeInTheDocument();
   // 两种模式最要紧的差别是区间前的行情怎么用，说明里必须写出来。
   expect(screen.getByText(/区间前的行情只用于算指标列/)).toBeInTheDocument();
-
-  fireEvent.mouseDown(screen.getByLabelText('策略运行方式'));
-  expect(await screen.findByText('按回测流程运行', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
-  expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+  // 入口不再是可选项：页面上已经没有这个表单项
+  expect(screen.queryByLabelText('策略运行方式')).not.toBeInTheDocument();
 });
 
-test('keeps a manually chosen entry point when the strategy declaration cannot be read', async () => {
-  typedStrategyClient.list.mockResolvedValue({ items: [
-    { id: 'st_ok', name: '均线策略' },
-    { id: 'st_unreadable', name: '读不到声明的策略' }
-  ] });
-  typedStrategyClient.get.mockImplementation((id) => id === 'st_unreadable'
-    ? Promise.reject(new Error('offline'))
-    : Promise.resolve({ parameters: {} }));
+test('warns when the selected strategy declares no entry point', async () => {
+  // 以前这种情况还能靠下拉手动兜住；入口只认策略声明之后，必须把后果写出来，
+  // 否则老策略会静默按回调式跑、报了错也不知道该去哪儿改。
+  await renderWithStrategyEntryPoint(null);
 
-  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
-  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
-
-  // 手动把入口切成脚本式
-  fireEvent.mouseDown(screen.getByLabelText('策略运行方式'));
-  fireEvent.click(await screen.findByText('自定义运行脚本', { selector: '.ant-select-item-option-content' }));
-  expect(await screen.findByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
-
-  // 再选一个读不到声明的策略：手选值不能被静默重置回默认的按回测流程运行
-  fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
-  fireEvent.click(await screen.findByText('读不到声明的策略', { selector: '.ant-select-item-option-content' }));
-
-  await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledWith('st_unreadable'));
-  expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  expect(await screen.findByText(/该策略未声明入口契约/)).toBeInTheDocument();
+  expect(screen.getByText('回调式（initialize / handle_data）')).toBeInTheDocument();
 });
 
 const sampleCode = [
@@ -317,11 +319,10 @@ test('keeps edited parameters when the same strategy is resolved again', async (
   expect(pool.value).toBe('zz500');
 });
 
-test('keeps a manually chosen entry point when the same strategy is resolved again', async () => {
+test('keeps the strategy-declared entry point across a catalog retry', async () => {
   typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_1', name: '均线策略' }] });
   typedStrategyClient.listVersions.mockResolvedValue({ items: [{ id: 'sv_1', versionNo: 1, codeHash: 'sha256:a', status: 'published' }] });
-  // 策略声明的是回调式；用户在回测页手选成脚本式。
-  typedStrategyClient.get.mockResolvedValue({ code: sampleCode, parameters: { strategyEntryPoint: 'qwesdk_callback_v1' } });
+  typedStrategyClient.get.mockResolvedValue({ code: sampleCode, parameters: { strategyEntryPoint: 'qwesdk_script' } });
   typedDatasetClient.listReady.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [] });
 
   render(
@@ -330,19 +331,15 @@ test('keeps a manually chosen entry point when the same strategy is resolved aga
     </MemoryRouter>
   );
 
-  // 首次解析按策略声明回填回调式；表单仍处于 loading 时 Select 是禁用的，先等它可用再展开。
-  expect(await screen.findByText('按回测流程运行', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  // 首次解析按策略声明回填脚本式
+  expect(await screen.findByText('脚本式（def main(runtime)）')).toBeInTheDocument();
   await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled());
-
-  fireEvent.mouseDown(screen.getByLabelText('策略运行方式'));
-  fireEvent.click(await screen.findByText('自定义运行脚本', { selector: '.ant-select-item-option-content' }));
-  expect(await screen.findByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: /重试目录/ }));
 
-  // 同一策略被再次解析时，手选的入口不能被策略声明打回——否则脚本式会被静默跑成回调式。
+  // 目录重试会把同一个策略再解析一次，运行方式不能被重置回默认的回调式
   await waitFor(() => expect(typedStrategyClient.get).toHaveBeenCalledTimes(2));
-  expect(screen.getByText('自定义运行脚本', { selector: '.ant-select-selection-item' })).toBeInTheDocument();
+  expect(screen.getByText('脚本式（def main(runtime)）')).toBeInTheDocument();
 });
 
 test('clamps a backtest date range to the selected dataset coverage', () => {
