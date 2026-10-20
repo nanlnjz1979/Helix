@@ -399,15 +399,25 @@
   border-bottom: 1px solid var(--portal-border-soft);
 }
 
-.public-page .template-table-wrap tbody tr:hover { background: var(--portal-overlay-1); }
-
-/* 整行可点，悬停时在左边缘亮一条品牌色，比只改底色更容易看出「这行能进」 */
-.public-page .template-table-wrap tbody td:first-child {
-  transition: box-shadow .18s ease;
+/* 悬停：一条两端淡出的洗色，而不是硬边矩形。
+   原来那版是「左边缘 2px 绿杠 + 整行浅底色」，绿杠贴着文字（单元格没有左内边距），
+   底色又是个边界分明的矩形，两样叠在一起像渲染出了错。 */
+.public-page .template-table-wrap tbody tr:hover {
+  background: linear-gradient(90deg,
+    transparent 0,
+    rgba(50, 240, 140, .11) 8%,
+    rgba(237, 239, 242, .06) 45%,
+    rgba(237, 239, 242, .03) 86%,
+    transparent 100%);
 }
 
-.public-page .template-table-wrap tbody tr:hover td:first-child {
-  box-shadow: inset 2px 0 0 var(--portal-accent);
+/* 整行可点，靠链接下划线说明「这行能进」，不再靠边框 */
+.public-page .template-table-wrap tbody tr:hover .link-button {
+  color: var(--portal-accent-soft);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  text-decoration-color: rgba(160, 253, 231, .5);
 }
 
 /* 自动布局会把剩余宽度整块塞给某一列，模板名那列被撑到 800px 全是空白。 */
