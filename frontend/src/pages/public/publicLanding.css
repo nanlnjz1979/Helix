@@ -324,10 +324,27 @@
 /* ── 策略模板 ─────────────────────────────────────────────────────────── */
 
 .public-page .landing-section {
+  position: relative;
   max-width: 1240px;
   margin: 0 auto;
   padding: 78px 44px 8px;
 }
+
+/* 滚过首屏之后的第二处光源。很淡、偏白，只负责让页面不至于变成一块平黑，
+   不参与任何语义——所以是白色而不是品牌绿。 */
+.public-page .landing-section::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  left: -12%;
+  top: -140px;
+  width: 860px;
+  height: 760px;
+  background: radial-gradient(circle at 45% 45%, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015) 45%, transparent 68%);
+}
+
+.public-page .landing-section > * { position: relative; z-index: 1; }
 
 .public-page .section-heading {
   display: flex;
@@ -383,6 +400,15 @@
 }
 
 .public-page .template-table-wrap tbody tr:hover { background: var(--portal-overlay-1); }
+
+/* 整行可点，悬停时在左边缘亮一条品牌色，比只改底色更容易看出「这行能进」 */
+.public-page .template-table-wrap tbody td:first-child {
+  transition: box-shadow .18s ease;
+}
+
+.public-page .template-table-wrap tbody tr:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--portal-accent);
+}
 
 /* 自动布局会把剩余宽度整块塞给某一列，模板名那列被撑到 800px 全是空白。 */
 .public-page .template-table-wrap th:nth-child(1) { width: 44%; }
@@ -442,10 +468,26 @@
 /* ── 平台能力 ─────────────────────────────────────────────────────────── */
 
 .public-page .landing-capabilities {
+  position: relative;
   max-width: 1240px;
   margin: 0 auto;
   padding: 78px 44px 88px;
 }
+
+/* 与首屏同色系、但更散的一处绿光，压在两列卡片后面 */
+.public-page .landing-capabilities::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  right: -14%;
+  top: -80px;
+  width: 980px;
+  height: 760px;
+  background: radial-gradient(circle at 55% 50%, rgba(50, 240, 140, .07), rgba(50, 240, 140, .02) 45%, transparent 70%);
+}
+
+.public-page .landing-capabilities > * { position: relative; z-index: 1; }
 
 .public-page .capability-inner {
   display: grid;
@@ -481,6 +523,13 @@
   border-radius: 10px;
   background: var(--portal-overlay-1);
   border: 1px solid var(--portal-border-soft);
+  transition: background-color .22s ease, border-color .22s ease;
+}
+
+.public-page .capability-list article:hover {
+  background: var(--portal-overlay-2);
+  border-color: rgba(50, 240, 140, .22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
 }
 
 .public-page .capability-list h3 {
@@ -533,6 +582,27 @@
 
 /* ── 入场：只做一次，且只给首屏 ───────────────────────────────────────── */
 
+/* 三处光源各自缓慢漂移，周期不同步，滚到哪一段背景都在轻轻动。
+   只动 transform，交给合成层，不触发重排。 */
+@keyframes ambient-drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-3%, 4%, 0) scale(1.08); }
+}
+
+.public-page .landing-hero::before {
+  animation: ambient-drift 26s ease-in-out infinite alternate;
+}
+
+.public-page .landing-section::before {
+  animation: ambient-drift 32s ease-in-out infinite alternate;
+  animation-delay: -6s;
+}
+
+.public-page .landing-capabilities::before {
+  animation: ambient-drift 29s ease-in-out infinite alternate-reverse;
+  animation-delay: -12s;
+}
+
 @keyframes landing-rise {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
@@ -545,9 +615,34 @@
 
 .public-page .hero-panel { animation-delay: .08s; }
 
+/* 首屏之外的内容：进入视口时淡入一次，卡片按 --reveal-delay 错开。
+   只放一次，回滚不会重播——反复重播比不动效更廉价。 */
+.public-page [data-reveal] {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity .55s ease-out, transform .55s cubic-bezier(.22, .61, .36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.public-page [data-reveal].is-revealed {
+  opacity: 1;
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .public-page .hero-copy,
   .public-page .hero-panel { animation: none; }
+
+  .public-page .landing-hero::before,
+  .public-page .landing-section::before,
+  .public-page .landing-capabilities::before { animation: none; }
+
+  /* 兜底：即便 JS 没来得及标 is-revealed，也不能把内容留在透明状态 */
+  .public-page [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 /* ── 窄屏 ─────────────────────────────────────────────────────────────── */

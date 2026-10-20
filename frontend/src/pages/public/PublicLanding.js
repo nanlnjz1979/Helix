@@ -1,7 +1,39 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import './publicPages.css';
 import './publicLanding.css';
+
+/*
+ * 首屏之外的内容随滚动淡入一次。
+ *
+ * 用 IntersectionObserver 而不是监听 scroll——后者每帧都要读布局。
+ * 两个兜底很重要：浏览器不支持、或用户开了「减少动态效果」时，直接把内容
+ * 标成已显示。动效失败最多是没效果，不能把内容藏起来。
+ */
+function useRevealOnScroll() {
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll('[data-reveal]'));
+    if (nodes.length === 0) return undefined;
+
+    const reduceMotion = window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((node) => node.classList.add('is-revealed'));
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-revealed');
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
+
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, []);
+}
 
 // 只列平台确实提供的信息：名称、适用市场、风险等级、版本。
 // 这里不放收益率/回撤/夏普——没有公开接口支撑，编造业绩数字再配一句免责声明是不合适的。
@@ -73,6 +105,7 @@ function RunPanel() {
 
 export default function PublicLanding() {
   const navigate = useNavigate();
+  useRevealOnScroll();
   return (
     <div className="public-page">
       <header className="public-header">
@@ -101,21 +134,21 @@ export default function PublicLanding() {
 
         <section className="landing-band" aria-label="平台摘要">
           <div className="band-inner">
-            {[['异步回测', '任务排队执行，结果完全可复现'], ['版本化数据', '每次回测锁定数据版本与复权方式'], ['QWeSDK', '中国 A 股量化研究标准开发套件'], ['结构化结果', '统一指标口径、交易明细与运行快照']].map(([title, desc]) => (
-              <div key={title}><b>{title}</b><span>{desc}</span></div>
+            {[['异步回测', '任务排队执行，结果完全可复现'], ['版本化数据', '每次回测锁定数据版本与复权方式'], ['QWeSDK', '中国 A 股量化研究标准开发套件'], ['结构化结果', '统一指标口径、交易明细与运行快照']].map(([title, desc], index) => (
+              <div key={title} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}><b>{title}</b><span>{desc}</span></div>
             ))}
           </div>
         </section>
 
         <section id="templates" className="landing-section">
-          <div className="section-heading">
+          <div className="section-heading" data-reveal>
             <div>
               <h2>策略模板</h2>
               <p>平台提供的策略模板，登录后可克隆并按需修改</p>
             </div>
             <button className="public-outline" onClick={() => navigate('/login')}>登录后查看全部</button>
           </div>
-          <div className="template-table-wrap">
+          <div className="template-table-wrap" data-reveal style={{ '--reveal-delay': '80ms' }}>
             <table>
               <thead>
                 <tr>{['模板名称', '适用市场', '风险等级', '版本', '操作'].map((x) => <th key={x}>{x}</th>)}</tr>
@@ -138,13 +171,13 @@ export default function PublicLanding() {
 
         <section id="capabilities" className="landing-capabilities">
           <div className="capability-inner">
-            <div className="capability-intro">
+            <div className="capability-intro" data-reveal>
               <h2>为专业量化研究而设计</h2>
               <p>回测不是跑出一条曲线，而是留下一条能复查的路径。下面这些是平台默认替你保留的东西。</p>
             </div>
             <div className="capability-list">
-              {capabilities.map(([title, desc]) => (
-                <article key={title}><h3>{title}</h3><p>{desc}</p></article>
+              {capabilities.map(([title, desc], index) => (
+                <article key={title} data-reveal style={{ '--reveal-delay': `${index * 70}ms` }}><h3>{title}</h3><p>{desc}</p></article>
               ))}
             </div>
           </div>
