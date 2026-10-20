@@ -86,6 +86,10 @@ export interface paths {
   "/api/v1/backtests/{runId}/positions": {
     get: operations["getBacktestPositions"];
   };
+  "/api/v1/backtests/{runId}/positions/{symbol}/series": {
+    /** @description Daily holding records for one symbol, used to overlay a per-stock price line on the equity chart. marketValue / quantity is the close price of that day, on the same adjustment basis as trade prices. Empty items means the symbol was never held (or the run has no position snapshots), not an error. */
+    get: operations["getBacktestSymbolPositionSeries"];
+  };
   "/api/v1/backtests/{runId}/logs": {
     get: operations["listBacktestLogs"];
   };
@@ -1536,6 +1540,20 @@ export interface components {
           weight?: number | null;
         })[];
       capabilityMessage?: string | null;
+    };
+    /** @description Per-symbol daily holding records; marketValue / quantity is the close price of that day. */
+    SymbolPositionSeries: {
+      symbol: string;
+      /** Format: date */
+      from?: string | null;
+      /** Format: date */
+      to?: string | null;
+      items: ({
+          /** Format: date */
+          date: string;
+          quantity: number | null;
+          marketValue: number | null;
+        })[];
     };
     LogEntry: {
       sequence: number;
@@ -3384,6 +3402,25 @@ export interface operations {
           "application/json": components["schemas"]["PositionSnapshot"];
         };
       };
+    };
+  };
+  /** @description Daily holding records for one symbol, used to overlay a per-stock price line on the equity chart. marketValue / quantity is the close price of that day, on the same adjustment basis as trade prices. Empty items means the symbol was never held (or the run has no position snapshots), not an error. */
+  getBacktestSymbolPositionSeries: {
+    parameters: {
+      path: {
+        runId: components["parameters"]["RunId"];
+        symbol: string;
+      };
+    };
+    responses: {
+      /** @description Per-symbol holding series */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SymbolPositionSeries"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
     };
   };
   listBacktestLogs: {

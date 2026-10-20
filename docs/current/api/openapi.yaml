@@ -354,6 +354,23 @@ paths:
       parameters: [{'$ref': '#/components/parameters/RunId'}, {name: date, in: query, schema: {type: string, format: date}}]
       responses:
         '200': {description: Position snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/PositionSnapshot'}}}}
+  /api/v1/backtests/{runId}/positions/{symbol}/series:
+    get:
+      tags: [Backtests]
+      operationId: getBacktestSymbolPositionSeries
+      security: [{bearerAuth: []}]
+      description: >-
+        Daily holding records for one symbol, used to overlay a per-stock price line on the
+        equity chart. marketValue / quantity is the close price of that day, on the same
+        adjustment basis as trade prices. Empty items means the symbol was never held (or the
+        run has no position snapshots), not an error.
+      parameters:
+        - {'$ref': '#/components/parameters/RunId'}
+        - {name: symbol, in: path, required: true, schema: {type: string, maxLength: 64}}
+      responses:
+        '200': {description: Per-symbol holding series, content: {application/json: {schema: {$ref: '#/components/schemas/SymbolPositionSeries'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/backtests/{runId}/logs:
     get:
       tags: [Backtests]
@@ -3199,6 +3216,23 @@ components:
               unrealizedPnl: {type: [number, 'null']}
               weight: {type: [number, 'null']}
         capabilityMessage: {type: [string, 'null']}
+    SymbolPositionSeries:
+      type: object
+      required: [symbol, items]
+      description: Per-symbol daily holding records; marketValue / quantity is the close price of that day.
+      properties:
+        symbol: {type: string}
+        from: {type: [string, 'null'], format: date}
+        to: {type: [string, 'null'], format: date}
+        items:
+          type: array
+          items:
+            type: object
+            required: [date, quantity, marketValue]
+            properties:
+              date: {type: string, format: date}
+              quantity: {type: [number, 'null']}
+              marketValue: {type: [number, 'null']}
     LogEntry:
       type: object
       required: [sequence, occurredAt, level, stage, message]

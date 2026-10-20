@@ -13,6 +13,16 @@ import java.util.Optional;
 public interface BacktestPositionRepository {
     Optional<BacktestPositionSnapshot> findSnapshot(String runId, String ownerId, LocalDate date);
 
+    /**
+     * 按标的取回逐日持仓序列（只含日期/数量/市值）。
+     *
+     * <p>用于在净值图上叠加个股价格线：{@code marketValue / quantity} 即当日收盘价。
+     * 缺省返回空序列，供未启用持仓落库的部署降级。</p>
+     */
+    default List<BacktestSymbolPosition> findBySymbol(String runId, String ownerId, String symbol) {
+        return List.of();
+    }
+
     default boolean hasSnapshots(String runId) {
         return false;
     }

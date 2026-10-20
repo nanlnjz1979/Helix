@@ -49,6 +49,22 @@ public class JdbcBacktestPositionRepository implements BacktestPositionRepositor
     }
 
     @Override
+    public List<BacktestSymbolPosition> findBySymbol(String runId, String ownerId, String symbol) {
+        // 与 findSnapshot 同一套归属校验：联 backtest_runs 比对 owner_id，
+        // 否则只要猜到 runId 就能读到别人的持仓价格。
+        return jdbc.query(
+                "SELECT p.trade_date, p.quantity, p.market_value FROM backtest_position_snapshots p "
+                        + "JOIN backtest_runs r ON r.run_id = p.run_id "
+                        + "WHERE p.run_id = ? AND r.owner_id = ? AND p.symbol = ? "
+                        + "ORDER BY p.trade_date ASC",
+                (rs, rowNum) -> new BacktestSymbolPosition(
+                        rs.getObject("trade_date", LocalDate.class),
+                        rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("market_value")),
+                runId, ownerId, symbol);
+    }
+
+    @Override
     public boolean hasSnapshots(String runId) {
         Boolean exists = jdbc.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM backtest_position_snapshots WHERE run_id = ?)",

@@ -74,4 +74,31 @@ class BacktestDetailControllerTest {
                 .andExpect(jsonPath("$.date").value("2024-01-02"))
                 .andExpect(jsonPath("$.items").isArray());
     }
+
+    @Test
+    void getsOneSymbolsDailyPositionSeries() throws Exception {
+        when(positions.getSymbolSeries("bt_1", "user-1", "600519")).thenReturn(new BacktestSymbolPositionSeries(
+                "600519", LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3),
+                List.of(new BacktestSymbolPosition(LocalDate.of(2024, 1, 2), new java.math.BigDecimal("100"),
+                        new java.math.BigDecimal("100000")))));
+
+        mockMvc.perform(get("/api/v1/backtests/bt_1/positions/600519/series")
+                        .header("X-Helix-User-Id", "user-1"))
+                .andExpect(status().isOk())
+                // 日期统一按 yyyy-MM-dd 输出，前端要拿它直接当净值图的 x 轴键
+                .andExpect(jsonPath("$.symbol").value("600519"))
+                .andExpect(jsonPath("$.from").value("2024-01-02"))
+                .andExpect(jsonPath("$.items[0].marketValue").value(100000));
+    }
+
+    @Test
+    void rejectsAnOverlongSymbolOnTheSeriesEndpoint() throws Exception {
+        String symbol = "6".repeat(65);
+        when(positions.getSymbolSeries("bt_1", "user-1", symbol))
+                .thenThrow(new BacktestValidationException("symbol 过长"));
+
+        mockMvc.perform(get("/api/v1/backtests/bt_1/positions/" + symbol + "/series")
+                        .header("X-Helix-User-Id", "user-1"))
+                .andExpect(status().isBadRequest());
+    }
 }

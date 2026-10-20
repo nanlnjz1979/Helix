@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class BacktestPositionQueryServiceTest {
@@ -62,8 +63,43 @@ class BacktestPositionQueryServiceTest {
         assertThat(snapshot.capabilityMessage()).isNull();
     }
 
-    private BacktestRunSnapshot run() {
-        return new BacktestRunSnapshot("bt_1", "user-1", "sv_1", BacktestRunStatus.SUCCEEDED,
+    @Test
+    void returnsSymbolSeriesWithItsDateRange() {
+        when(runs.findByIdForOwner("bt_1", "user-1")).thenReturn(Optional.of(run()));
+        when(positions.findBySymbol("bt_1", "user-1", "600519")).thenReturn(List.of(
+                new BacktestSymbolPosition(LocalDate.of(2024, 1, 2), new BigDecimal("100"), new BigDecimal("100000")),
+                new BacktestSymbolPosition(LocalDate.of(2024, 1, 5), new BigDecimal("100"), new BigDecimal("130000"))));
+
+        BacktestSymbolPositionSeries series = service.getSymbolSeries("bt_1", "user-1", "600519");
+
+        assertThat(series.symbol()).isEqualTo("600519");
+        // 区间取首末两条快照，前端据此知道价格线覆盖到哪一天
+        assertThat(series.from()).isEqualTo(LocalDate.of(2024, 1, 2));
+        assertThat(series.to()).isEqualTo(LocalDate.of(2024, 1, 5));
+        assertThat(series.items()).hasSize(2);
+    }
+
+    @Test
+    void returnsEmptySymbolSeriesInsteadOfFailingWhenTheSymbolWasNeverHeld() {
+        when(runs.findByIdForOwner("bt_1", "user-1")).thenReturn(Optional.of(run()));
+        when(positions.findBySymbol("bt_1", "user-1", "000001")).thenReturn(List.of());
+
+        BacktestSymbolPositionSeries series = service.getSymbolSeries("bt_1", "user-1", "000001");
+
+        // 空序列是「这只票没持有过」，不是错误：前端要靠它区分「没数据」和「请求失败」
+        assertThat(series.items()).isEmpty();
+        assertThat(series.from()).isNull();
+        assertThat(series.to()).isNull();
+    }
+
+    @Test
+    void rejectsBlankSymbol() {
+        assertThatThrownBy(() -> service.getSymbolSeries("bt_1", "user-1", " "))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("symbol");
+    }
+
+    private BacktestRunSnapshot run() {        return new BacktestRunSnapshot("bt_1", "user-1", "sv_1", BacktestRunStatus.SUCCEEDED,
                 100, "result_persisted", "idem-123", java.util.Map.of(),
                 OffsetDateTime.now(ZoneOffset.UTC));
     }

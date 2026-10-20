@@ -32,6 +32,15 @@
 .result-stage{display:flex;flex:1;min-height:340px;padding:8px 12px 12px}
 .result-stage>div{display:flex;flex:1;min-width:0}
 .result-stage>div>div{flex:1;min-width:0}
+/* 净值卡片在有叠加时顶部多一条说明：舞台改成纵向排布，图表仍撑满剩余高度。
+   叠加条必须 flex:0 0 auto，否则会跟图表平分高度（.result-stage>div 默认 flex:1）。 */
+.result-equity-stage{flex-direction:column;gap:4px}
+.result-equity-stage>.result-overlay-bar{flex:0 0 auto;align-items:center;gap:8px;flex-wrap:wrap;padding:0 0 4px;border-bottom:1px solid var(--rs-line)}
+.result-overlay-name{color:var(--rs-ink);font-size:12px;font-variant-numeric:tabular-nums}
+.result-overlay-name b{font-weight:600}
+.result-overlay-note{color:var(--rs-muted);font-size:12px;line-height:1.45}
+.result-overlay-note--error{color:var(--rs-up)}
+.result-overlay-bar .ant-btn{margin-left:auto;color:var(--rs-muted)}
 .result-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0;padding:0}
 .result-figure{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--rs-surface);border:1px solid var(--rs-line);padding:16px 12px}
 .result-figure-value{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;color:var(--rs-ink)}

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Spin, Tabs, Tag, Tooltip, Typography } from 'antd';
-import Table from '../components/SkeletonTable';
+import { CloseOutlined } from '@ant-design/icons';import Table from '../components/SkeletonTable';
 import dayjs from 'dayjs';
 import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DownloadOutlined, DoubleLeftOutlined, DoubleRightOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -151,6 +151,8 @@ const TRADE_PAGE_SIZE = 20;
 // 个股盈亏聚合按 /trades 的最大页长拉，减少串行翻页次数；页数上限兜住极端高频策略。
 const PNL_PAGE_SIZE = 100;
 const PNL_MAX_PAGES = 40;
+/** 叠加个股时逐笔取成交的页数上限：一只票正常 1~2 页，上限只兜极端高频策略。 */
+const OVERLAY_MAX_TRADE_PAGES = 5;
 /** 单只标的在本次回测里的盈亏贡献：净现金流累加即盈亏（回测结束强制平仓，持仓必归零）。 */
 type PnlRow = {
   symbol: string;
@@ -166,6 +168,16 @@ type PnlRow = {
 };
 /** treemap 数据项：节点名用代码，中文名另存 nameLabel 供 tooltip 使用。 */
 type PnlTreemapDatum = { name: string; nameLabel: string; value: number; pnl: number; turnover: number; tradeCount: number; returnRate: number | null };
+/** 叠加在净值图上的个股：价格线 + 该股全部成交（用于标买卖点）。 */
+type OverlayState = {
+  symbol: string;
+  name: string;
+  loading: boolean;
+  error: string | null;
+  /** 按日期升序的收盘价；marketValue / quantity 反推，与成交价同口径。 */
+  prices: Array<{ date: string; price: number }>;
+  trades: Array<{ date: string; side: 'buy' | 'sell'; price: number; quantity: number }>;
+};
 
 function ResultPagination({
   currentPage,
@@ -331,6 +343,42 @@ function pnlHoldingRange(row: PnlRow): string {
   return `${firstAt.slice(0, 10)} → ${lastAt.slice(0, 10)}（${days} 天）`;
 }
 
+/** 成交时间（UTC ISO 串）取自然日，与净值曲线的日期键对齐。 */
+function tradeDateKey(executedAt: string): string {
+  return String(executedAt || '').slice(0, 10);
+}
+
+/**
+ * 把持仓快照反推成收盘价序列。
+ *
+ * <p>结果里没有逐日行情，但持仓快照的 marketValue / quantity 就是当日收盘价——这个结论
+ * 用 002027 的成交价核过：成交价 123.6516 ≈ 当日 open 123.6416 + 0.01 滑点，而
+ * marketValue/quantity = 123.148 = 当日 close。数量为 0 或市值缺失的日期直接跳过，
+ * 否则会算出 0 或 Infinity 并在图上画出一条垂直掉到 0 的线。</p>
+ */
+function pricesFromPositions(items: Array<{ date: string; quantity: number | null; marketValue: number | null }>) {
+  return items
+    .map((item) => {
+      const quantity = Number(item.quantity);
+      const marketValue = Number(item.marketValue);
+      if (!Number.isFinite(quantity) || !Number.isFinite(marketValue) || quantity <= 0) return null;
+      const price = marketValue / quantity;
+      return Number.isFinite(price) && price > 0 ? { date: item.date, price } : null;
+    })
+    .filter((point): point is { date: string; price: number } => point !== null)
+    .sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
+}
+
+/**
+ * 把价格序列归一到首个价格 = 1，好和账户净值（同样从 1 起）画在同一根轴上。
+ * 这样两条线的斜率可以直接比，读者不需要在脑子里换算价格量纲。
+ */
+function normalizePrices(points: Array<{ date: string; price: number }>) {
+  const base = points.find((point) => point.price > 0)?.price;
+  if (!base) return points.map((point) => ({ date: point.date, value: null as number | null }));
+  return points.map((point) => ({ date: point.date, value: point.price / base }));
+}
+
 function MetricLabel({ label, note, placement = 'top' }: { label: string; note: string; placement?: 'top' | 'topLeft' }) {
   return (
     <Tooltip
@@ -454,6 +502,9 @@ export default function BacktestResultSummary() {
   const [pnlRows, setPnlRows] = useState<PnlRow[] | null>(null);
   const [pnlLoading, setPnlLoading] = useState(false);
   const [pnlTruncated, setPnlTruncated] = useState(false);
+  // 叠加在净值图上的个股；null 表示没开叠加。请求带序号，避免连点两只票时旧响应盖掉新的。
+  const [overlay, setOverlay] = useState<OverlayState | null>(null);
+  const overlayRequest = useRef(0);
   const pnlCache = useRef<Map<string, PnlRow[]>>(new Map());
   const pnlLoadingRef = useRef<string | null>(null);
   const { theme } = useThemePreference();
@@ -784,6 +835,9 @@ export default function BacktestResultSummary() {
   useEffect(() => {
     setPnlRows(null);
     setPnlTruncated(false);
+    // 叠加的个股属于上一个 run，换任务时必须一起清掉，否则会把旧价格线画到新净值上。
+    overlayRequest.current += 1;
+    setOverlay(null);
   }, [runId]);
 
   // 必须排在下面「交易明细」那个 effect 之前：同一轮提交里先发出聚合请求，
@@ -792,14 +846,73 @@ export default function BacktestResultSummary() {
     if (result?.status === 'succeeded') void loadPnlBySymbol();
   }, [loadPnlBySymbol, result?.status]);
 
+  /**
+   * 在净值图上叠加一只票：价格线走持仓快照，买卖点走成交记录。
+   *
+   * <p>成交记录复用已有的全量聚合（pnlCache 里就是这只票的全部成交），但那个聚合只留了
+   * 首末时间和笔数，没有逐笔。所以这里按 symbol 单独翻页取成交——一只票通常只有几笔到
+   * 几十笔，一两页就够；页数仍设上限，避免极端高频策略把页面拖死。</p>
+   */
+  const loadOverlay = useCallback(async (symbol: string, name = '') => {
+    if (!runId || !symbol) return;
+    const requestId = overlayRequest.current + 1;
+    overlayRequest.current = requestId;
+    const requestRunId = runId;
+    setOverlay({ symbol, name, loading: true, error: null, prices: [], trades: [] });
+    try {
+      const [series, trades] = await Promise.all([
+        typedBacktestClient.getSymbolPositionSeries(requestRunId, symbol, currentDevelopmentUserId()),
+        (async () => {
+          const collected: OverlayState['trades'] = [];
+          let cursor: string | undefined;
+          for (let page = 0; page < OVERLAY_MAX_TRADE_PAGES; page += 1) {
+            const chunk = await typedBacktestClient.getTrades(requestRunId, { cursor, pageSize: PNL_PAGE_SIZE, symbol }, currentDevelopmentUserId());
+            for (const trade of chunk?.items || []) {
+              if (!trade?.executedAt || (trade.side !== 'buy' && trade.side !== 'sell')) continue;
+              collected.push({
+                date: tradeDateKey(trade.executedAt),
+                side: trade.side,
+                price: Number(trade.price || 0),
+                quantity: Number(trade.quantity || 0)
+              });
+            }
+            if (!chunk?.hasNext || !chunk.nextCursor) break;
+            cursor = chunk.nextCursor;
+          }
+          return collected;
+        })()
+      ]);
+      if (overlayRequest.current !== requestId || activeRunIdRef.current !== requestRunId) return;
+      setOverlay({
+        symbol,
+        name,
+        loading: false,
+        error: null,
+        prices: pricesFromPositions(series?.items || []),
+        trades
+      });
+    } catch (loadError) {
+      if (overlayRequest.current !== requestId || activeRunIdRef.current !== requestRunId) return;
+      setOverlay({ symbol, name, loading: false, error: resultErrorMessage(loadError), prices: [], trades: [] });
+    }
+  }, [runId]);
+
+  const clearOverlay = useCallback(() => {
+    overlayRequest.current += 1;
+    setOverlay(null);
+  }, []);
+
   const handlePnlSelect = useCallback((symbol: string) => {
     if (!symbol) return;
     setTradeSymbol(symbol);
     setDetailTab('trades');
     void loadTradesRef.current(1, symbol);
+    // 同一个动作同时开叠加：点格子的意图是「看这只票」，价格线和明细是同一件事的两面。
+    const row = (pnlRows || []).find((item) => item.symbol === symbol);
+    void loadOverlay(symbol, row?.name || '');
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     detailSectionRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-  }, []);
+  }, [loadOverlay, pnlRows]);
 
   const pnlChartEvents = useMemo(() => ({
     click: (params: { name?: unknown }) => handlePnlSelect(String(params?.name || ''))
@@ -860,12 +973,60 @@ export default function BacktestResultSummary() {
   const chartOption = useMemo(() => {
     const equityByDate = new Map(equityCurve.map((point) => [point.date, point.normalizedValue] as const));
     const benchmarkByDate = new Map(benchmarkCurve.map((point) => [point.date, point.normalizedValue] as const));
+    // 叠加层：价格归一到区间首日 = 1，和账户净值同尺度；买卖点画在同一根轴上，
+    // 位置取当日净值（用户选的是「标在净值曲线上」），成交价放进 tooltip。
+    const overlayPrices = overlay ? normalizePrices(overlay.prices) : [];
+    const overlayPriceByDate = new Map(overlayPrices.map((point) => [point.date, point.value] as const));
+    const markerSeries = overlay && overlay.trades.length > 0
+      ? [{
+        name: `${overlay.symbol} 买卖点`,
+        type: 'scatter',
+        symbolSize: 9,
+        z: 6,
+        data: overlay.trades.map((trade) => {
+          // 成交日的净值；当天没有净值点（停牌等）时留 null，下面整条过滤掉——不硬塞到别的日期上。
+          const value = equityByDate.get(trade.date) ?? null;
+          return {
+            value: [trade.date, value],
+            symbol: 'triangle',
+            // 买点朝上、卖点朝下：同一个三角形转 180° 就是「进」和「出」。
+            symbolRotate: trade.side === 'buy' ? 0 : 180,
+            itemStyle: { color: trade.side === 'buy' ? '#C7362F' : '#1F7A4D' },
+            label: {
+              show: true,
+              position: trade.side === 'buy' ? 'bottom' : 'top',
+              fontSize: 10,
+              color: trade.side === 'buy' ? '#C7362F' : '#1F7A4D',
+              formatter: trade.side === 'buy' ? '买' : '卖'
+            },
+            trade
+          };
+        }).filter((datum) => datum.value[1] !== null)
+      }]
+      : [];
     return {
       tooltip: {
         trigger: 'axis',
-        valueFormatter: (value: number | string) => value === null || value === undefined || value === '' ? '--' : Number(value).toFixed(2)
+        // 两条线的量纲不同（净值是 1.x，价格是元），所以各自带单位，不共用一个格式化函数。
+        valueFormatter: (value: number | string) => value === null || value === undefined || value === '' ? '--' : Number(value).toFixed(2),
+        formatter: (params: unknown) => {
+          const points = Array.isArray(params) ? params as Array<{ seriesName?: string; axisValue?: string; data?: { trade?: OverlayState['trades'][number] }; value?: unknown }> : [];
+          if (points.length === 0) return '';
+          const lines = [points[0].axisValue || ''];
+          points.forEach((point) => {
+            const trade = point.data?.trade;
+            if (trade) {
+              lines.push(`${point.seriesName}：${trade.side === 'buy' ? '买入' : '卖出'} ${numberOrDash(trade.price, 2)} × ${numberOrDash(trade.quantity, 0)}`);
+              return;
+            }
+            const raw = Array.isArray(point.value) ? point.value[1] : point.value;
+            if (raw === null || raw === undefined || raw === '') return;
+            lines.push(`${point.seriesName}：${Number(raw).toFixed(2)}`);
+          });
+          return lines.join('<br/>');
+        }
       },
-      legend: { data: ['账户净值', '沪深300'] },
+      legend: { data: ['账户净值', '沪深300', ...(overlay ? [`${overlay.symbol}（归一）`] : [])] },
       dataZoom: [
         { id: 'result-inside-zoom', type: 'inside', xAxisIndex: 0, filterMode: 'none' },
         { id: 'result-time-axis', type: 'slider', xAxisIndex: 0, height: 20, bottom: 4, showDetail: true, brushSelect: false, filterMode: 'none' }
@@ -879,10 +1040,22 @@ export default function BacktestResultSummary() {
       grid: { left: 8, right: 16, top: 32, bottom: 40, containLabel: true },
       series: [
         { name: '账户净值', type: 'line', showSymbol: false, lineStyle: { width: 1.5, color: '#1A2332' }, itemStyle: { color: '#1A2332' }, data: chartDates.map((date) => equityByDate.get(date) ?? null) },
-        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#5C6B7A' }, itemStyle: { color: '#5C6B7A' }, data: chartDates.map((date) => benchmarkByDate.get(date) ?? null) }
+        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#5C6B7A' }, itemStyle: { color: '#5C6B7A' }, data: chartDates.map((date) => benchmarkByDate.get(date) ?? null) },
+        // 只持有该股的那些交易日才有价格，断档就是「当时没持有」。不连 null：
+        // 连起来会画出一段并不存在的平滑走势，看着像这只票一直持有、价格一路这样走。
+        ...(overlay ? [{
+          name: `${overlay.symbol}（归一）`,
+          type: 'line',
+          showSymbol: false,
+          connectNulls: false,
+          lineStyle: { width: 1.2, color: '#B7791F' },
+          itemStyle: { color: '#B7791F' },
+          data: chartDates.map((date) => overlayPriceByDate.get(date) ?? null)
+        }] : []),
+        ...markerSeries
       ]
     };
-  }, [benchmarkCurve, chartDates, equityCurve]);
+  }, [benchmarkCurve, chartDates, equityCurve, overlay]);
 
   // 选中日高亮：用 action 而不是重建 option 数据，缩放就不会被重置。
   useEffect(() => {
@@ -1279,7 +1452,28 @@ export default function BacktestResultSummary() {
               </section>
             )}
             {(equityCurve.length > 0 || benchmarkCurve.length > 0) && (
-              <section className="result-stage" aria-label="净值曲线" data-chart-group={resultChartGroup}>
+              <section className="result-stage result-equity-stage" aria-label="净值曲线" data-chart-group={resultChartGroup}>
+                {overlay && (
+                  <div className="result-overlay-bar" role="status" data-testid="result-overlay-bar">
+                    <span className="result-overlay-name">
+                      叠加 <b>{overlay.symbol}</b>{overlay.name ? ` ${overlay.name}` : ''}
+                    </span>
+                    {overlay.loading && <span className="result-overlay-note">加载中…</span>}
+                    {!overlay.loading && overlay.error && (
+                      <span className="result-overlay-note result-overlay-note--error">价格线加载失败：{overlay.error}</span>
+                    )}
+                    {!overlay.loading && !overlay.error && overlay.prices.length === 0 && (
+                      <span className="result-overlay-note">本次回测没有该股的持仓快照，画不出价格线</span>
+                    )}
+                    {!overlay.loading && !overlay.error && overlay.prices.length > 0 && (
+                      <span className="result-overlay-note">
+                        价格按区间首日归一，与净值同尺度；买卖点标在当日净值上
+                        {overlay.trades.length > 0 ? `，共 ${overlay.trades.length} 笔` : '，没有成交'}
+                      </span>
+                    )}
+                    <Button size="small" type="text" icon={<CloseOutlined />} onClick={clearOverlay} aria-label="清除叠加">清除</Button>
+                  </div>
+                )}
                 <ResponsiveECharts
                   option={chartOption}
                   syncGroup={resultChartGroup}

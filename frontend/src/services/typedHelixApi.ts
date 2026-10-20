@@ -506,6 +506,23 @@ export const typedBacktestClient = {
       'positions'
     );
   },
+  /**
+   * 取单个标的的逐日持仓序列，用于在净值图上叠加个股价格线。
+   * marketValue / quantity 即当日收盘价（与成交价同一复权口径），前端据此反推价格。
+   */
+  getSymbolPositionSeries(
+    runId: string,
+    symbol: string,
+    developmentUserId?: string
+  ): Promise<components['schemas']['SymbolPositionSeries']> {
+    return readBacktestResponse(
+      helixApi.GET('/api/v1/backtests/{runId}/positions/{symbol}/series', {
+        params: { path: { runId, symbol } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'symbol position series'
+    );
+  },
   generateReport(
     runId: string,
     developmentUserId?: string

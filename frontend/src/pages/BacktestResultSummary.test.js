@@ -38,6 +38,16 @@ jest.mock('echarts-for-react', () => {
         data-zoom-types={JSON.stringify(zoomTypes)}
         data-zoom-ids={JSON.stringify(zoomIds)}
         data-treemap-symbols={JSON.stringify(treemapItems.map((item) => item.name))}
+        // 净值图的叠加层：把系列名和每个点摊到 data 属性上，测试不依赖 echarts 内部状态。
+        data-series-names={JSON.stringify((option?.series || []).map(({ name }) => name))}
+        data-overlay-line={JSON.stringify(
+          (option?.series || []).find(({ name }) => String(name || '').endsWith('（归一）'))?.data || []
+        )}
+        data-overlay-markers={JSON.stringify(
+          (option?.series || []).filter(({ type }) => type === 'scatter')
+            .flatMap(({ data }) => data || [])
+            .map((datum) => ({ value: datum.value, rotate: datum.symbolRotate, label: datum.label?.formatter }))
+        )}
         style={style}
       >
         {isReturnCandle && <span data-testid="return-candle-axis-label">{option.yAxis.axisLabel.formatter(0.05)}</span>}
@@ -64,6 +74,7 @@ jest.mock('../services/typedHelixApi', () => ({
     getUsage: jest.fn(),
     getTrades: jest.fn(),
     getPositions: jest.fn(),
+    getSymbolPositionSeries: jest.fn(),
     generateReport: jest.fn(),
     getReport: jest.fn(),
     getQuality: jest.fn(),
@@ -878,4 +889,133 @@ test('clicking a pnl treemap cell filters the trade list by that symbol', async 
     'bt_1', expect.objectContaining({ symbol: '600519', pageSize: 20 }), undefined
   ));
   expect(screen.getByLabelText('交易标的')).toHaveValue('600519');
+});
+
+/** 一次「点格子 → 叠加个股」的公共准备：净值两天，个股持仓两天、买卖各一笔。 */
+function overlayFixture() {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1',
+    status: 'succeeded',
+    summary: {},
+    series: {
+      equityCurve: [
+        { date: '2024-01-02', normalizedValue: 1 },
+        { date: '2024-01-03', normalizedValue: 1.1 }
+      ],
+      benchmarkCurve: []
+    },
+    warnings: [],
+    runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockImplementation((_runId, query) => {
+    if (query?.pageSize === 100) {
+      return Promise.resolve({
+        items: [
+          { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000, executedAt: '2024-01-02T01:30:00Z' },
+          { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000, executedAt: '2024-01-03T01:30:00Z' }
+        ],
+        nextCursor: null,
+        hasNext: false
+      });
+    }
+    // 叠加层按 symbol 单独翻页取成交：这一页就是该股的全部成交。
+    return Promise.resolve({
+      items: [
+        { tradeId: 't1', executedAt: '2024-01-02T01:30:00Z', symbol: '600519', side: 'buy', quantity: 100, price: 1000 },
+        { tradeId: 't2', executedAt: '2024-01-03T01:30:00Z', symbol: '600519', side: 'sell', quantity: 100, price: 1300 }
+      ],
+      nextCursor: null,
+      hasNext: false
+    });
+  });
+  typedBacktestClient.getSymbolPositionSeries.mockResolvedValue({
+    symbol: '600519',
+    from: '2024-01-02',
+    to: '2024-01-03',
+    items: [
+      { date: '2024-01-02', quantity: 100, marketValue: 100000 },
+      { date: '2024-01-03', quantity: 100, marketValue: 130000 }
+    ]
+  });
+}
+
+test('clicking a pnl cell overlays that symbol on the NAV chart, normalized to the first day', async () => {
+  overlayFixture();
+
+  renderPage();
+
+  await screen.findByTestId('result-pnl-panel');
+  await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
+
+  // 点下去会先渲染一条空叠加线（loading），等价格真正到位再断言，
+  // 否则读到的是一整排 null。
+  const overlayLine = await waitFor(() => {
+    const node = screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-overlay-line]');
+    const parsed = JSON.parse(node.getAttribute('data-overlay-line'));
+    if (parsed.every((value) => value === null)) throw new Error('叠加价格还没加载');
+    return parsed;
+  });
+  // 叠加线以「（归一）」结尾，和净值/基准区分开；图例里也要带上它。
+  const chart = screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-series-names]');
+  expect(JSON.parse(chart.getAttribute('data-series-names'))).toEqual(
+    expect.arrayContaining(['账户净值', '沪深300', '600519（归一）'])
+  );
+  // 首日收盘 1000 归一到 1，次日 1300 归一到 1.3；两天之外没有价格点。
+  expect(overlayLine).toEqual([1, 1.3]);
+
+  expect(await screen.findByTestId('result-overlay-bar')).toHaveTextContent('叠加 600519 贵州茅台');
+  expect(typedBacktestClient.getSymbolPositionSeries).toHaveBeenCalledWith('bt_1', '600519', undefined);
+});
+
+test('marks buy and sell points on the NAV curve at the trade day NAV', async () => {
+  overlayFixture();
+
+  renderPage();
+
+  await screen.findByTestId('result-pnl-panel');
+  await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
+
+  const markers = await waitFor(() => {
+    const node = screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-overlay-markers]');
+    const parsed = JSON.parse(node.getAttribute('data-overlay-markers'));
+    if (parsed.length === 0) throw new Error('买卖点还没画出来');
+    return parsed;
+  });
+  // 买卖点标在当日净值上（1.00 / 1.10），而不是个股价格上；买点朝上、卖点朝下。
+  expect(markers).toEqual([
+    { value: ['2024-01-02', 1], rotate: 0, label: '买' },
+    { value: ['2024-01-03', 1.1], rotate: 180, label: '卖' }
+  ]);
+});
+
+test('clearing the overlay drops the symbol line and markers', async () => {
+  overlayFixture();
+
+  renderPage();
+
+  await screen.findByTestId('result-pnl-panel');
+  await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
+  await screen.findByTestId('result-overlay-bar');
+
+  await userEvent.click(screen.getByRole('button', { name: '清除叠加' }));
+
+  await waitFor(() => expect(screen.queryByTestId('result-overlay-bar')).not.toBeInTheDocument());
+  const names = JSON.parse(
+    screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-series-names]').getAttribute('data-series-names')
+  );
+  expect(names).toEqual(['账户净值', '沪深300']);
+});
+
+test('says so when the overlaid symbol has no position snapshots', async () => {
+  overlayFixture();
+  typedBacktestClient.getSymbolPositionSeries.mockResolvedValue({ symbol: '600519', from: null, to: null, items: [] });
+
+  renderPage();
+
+  await screen.findByTestId('result-pnl-panel');
+  await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
+
+  expect(await screen.findByText(/没有该股的持仓快照/)).toBeInTheDocument();
 });

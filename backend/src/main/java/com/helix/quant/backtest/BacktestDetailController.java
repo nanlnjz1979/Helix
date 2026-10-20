@@ -18,7 +18,8 @@ import java.time.LocalDate;
  * 回测明细查询接口（成交与持仓）。
  *
  * <p>{@code GET /api/v1/backtests/{runId}/trades}：游标分页查询成交，支持 symbol/side/date 过滤；
- * {@code GET /api/v1/backtests/{runId}/positions}：查询指定日期（缺省为最新）的持仓快照。
+ * {@code GET /api/v1/backtests/{runId}/positions}：查询指定日期（缺省为最新）的持仓快照；
+ * {@code GET /api/v1/backtests/{runId}/positions/{symbol}/series}：查询单个标的的逐日持仓序列。
  * 均需 BACKTEST_READ 权限。</p>
  */
 @RestController
@@ -62,6 +63,22 @@ public class BacktestDetailController {
         String ownerId = resolveOwner(headerOwner);
         permissions.requirePermission(ownerId, "BACKTEST_READ");
         return positions.get(runId, ownerId, date);
+    }
+
+    /**
+     * 查询单个标的的逐日持仓序列。
+     *
+     * <p>与上面的「某日快照」共用同一张表，但语义正交，所以拆成独立端点：
+     * 混在一个端点里靠 {@code symbol} 是否为空来切换返回结构，调用方就没法用类型表达意图了。</p>
+     */
+    @GetMapping("/{runId}/positions/{symbol}/series")
+    public BacktestSymbolPositionSeries getSymbolPositionSeries(
+            @PathVariable String runId,
+            @PathVariable String symbol,
+            @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {
+        String ownerId = resolveOwner(headerOwner);
+        permissions.requirePermission(ownerId, "BACKTEST_READ");
+        return positions.getSymbolSeries(runId, ownerId, symbol);
     }
 
     private String resolveOwner(String headerOwner) {
