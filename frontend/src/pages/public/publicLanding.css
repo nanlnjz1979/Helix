@@ -1,39 +1,54 @@
+/*
+ * 公开首页。
+ *
+ * 视觉方向：把「可复现」当成页面主题本身——右栏不是一张仪表盘截图，而是一次回测
+ * 留下的运行清单。所以整页的装饰都收进结构里：细线分隔、等宽字承载标识符与版本、
+ * 方角（2px，与工作区页一致）。青绿色只留给主按钮和状态点——颜色一多就显廉价，
+ * 而这套配色的价值恰恰在于「有颜色 = 有状态」。
+ */
+
 .public-page {
+  --portal-mono: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   background: var(--portal-bg);
   color: var(--portal-text);
-  position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
 }
 
-.public-page::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 520px;
-  pointer-events: none;
-  background: #102526;
-  opacity: .38;
-}
+/* ── 顶栏 ─────────────────────────────────────────────────────────────── */
 
 .public-page .public-header {
   height: 64px;
-  padding: 0 56px;
-  background: rgba(11, 17, 20, .96);
+  padding: 0 48px;
+  background: rgba(11, 17, 20, .92);
   border-bottom: 1px solid var(--portal-border);
+  backdrop-filter: blur(8px);
 }
 
 .public-page .helix-brand { color: var(--portal-text); }
 .public-page .helix-mark {
   background: var(--portal-accent);
   color: #0b1114;
-  border-radius: 4px;
+  border-radius: 2px;
+}
+.public-page .public-header a { color: var(--portal-muted); }
+.public-page .public-header a:hover { color: var(--portal-text); }
+
+/* ── 按钮 ─────────────────────────────────────────────────────────────── */
+
+.public-page .public-primary,
+.public-page .public-outline {
+  border-radius: 2px;
+  height: 36px;
+  font-size: 13px;
 }
 
-.public-page .public-header a {
-  color: var(--portal-muted);
+.public-page .public-primary {
+  color: #071311;
+  background: var(--portal-accent);
+  border-color: var(--portal-accent);
 }
 
-.public-page .public-header a:hover { color: var(--portal-accent); }
+.public-page .public-primary:hover { background: #a1efd7; border-color: #a1efd7; }
 
 .public-page .public-outline {
   color: var(--portal-text);
@@ -46,95 +61,488 @@
   border-color: var(--portal-accent);
 }
 
-.public-page .public-primary {
-  color: #071311;
-  background: var(--portal-accent);
-  border-color: var(--portal-accent);
+.public-page .public-primary.large,
+.public-page .public-outline.large {
+  height: 44px;
+  padding: 0 26px;
+  font-size: 14px;
 }
 
-.public-page .public-primary:hover { background: #a1efd7; border-color: #a1efd7; }
+.public-page a:focus-visible,
+.public-page button:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
+
+/* ── 首屏 ─────────────────────────────────────────────────────────────── */
 
 .public-page .landing-hero {
   position: relative;
-  max-width: 1344px;
-  padding: 96px 48px 82px;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 104px 48px 88px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: 80px;
+  align-items: center;
+}
+
+.public-page .hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-family: var(--portal-mono);
+  font-size: 11.5px;
+  letter-spacing: .04em;
+  color: var(--portal-muted);
+}
+
+.public-page .hero-meta i {
+  width: 24px;
+  height: 1px;
+  background: var(--portal-border);
+}
+
+.public-page .hero-meta span:last-child { color: var(--portal-faint); }
+
+.public-page .hero-copy h1 {
+  margin: 26px 0 0;
+  font-size: clamp(42px, 4.6vw, 68px);
+  line-height: 1.12;
+  letter-spacing: -.01em;
+  font-weight: 600;
+}
+
+.public-page .hero-lede {
+  margin: 24px 0 0;
+  max-width: 33em;
+  font-size: 15.5px;
+  line-height: 1.9;
+  color: var(--portal-muted);
+}
+
+.public-page .hero-actions {
+  display: flex;
+  gap: 12px;
+  margin: 36px 0 0;
+}
+
+.public-page .hero-disclaimer {
+  margin: 22px 0 0;
+  max-width: 30em;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--portal-faint);
+}
+
+/* ── 运行清单 ─────────────────────────────────────────────────────────── */
+
+.public-page .hero-manifest {
+  border: 1px solid var(--portal-border);
+  border-radius: 2px;
+  background: var(--portal-surface);
+}
+
+.public-page .manifest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--portal-border);
+}
+
+.public-page .manifest-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--portal-text);
+}
+
+/* 页面里唯一的「实时」标记：一个小方块，而不是会呼吸的圆点 */
+.public-page .manifest-label::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--portal-accent);
+}
+
+.public-page .manifest-head code {
+  font-family: var(--portal-mono);
+  font-size: 11px;
+  color: var(--portal-faint);
+}
+
+.public-page .manifest-rows {
+  margin: 0;
+  padding: 2px 20px;
+}
+
+.public-page .manifest-row {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(38, 53, 58, .5);
+}
+
+.public-page .manifest-row:last-child { border-bottom: 0; }
+
+.public-page .manifest-row dt {
+  padding-top: 2px;
+  font-family: var(--portal-mono);
+  font-size: 11px;
+  letter-spacing: .02em;
+  color: var(--portal-faint);
+}
+
+.public-page .manifest-row dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.public-page .manifest-row dd span {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--portal-text);
+}
+
+.public-page .manifest-row dd small {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--portal-muted);
+}
+
+.public-page .manifest-foot {
+  margin: 0;
+  padding: 13px 20px 14px;
+  border-top: 1px solid var(--portal-border);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--portal-faint);
+}
+
+/* ── 摘要带 ───────────────────────────────────────────────────────────── */
+
+.public-page .landing-band {
+  border-top: 1px solid var(--portal-border);
+  border-bottom: 1px solid var(--portal-border);
+  background: #0e171a;
+}
+
+.public-page .band-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 48px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.public-page .band-inner > div {
+  padding: 26px 24px 26px 0;
+  border-left: 1px solid var(--portal-border);
+  padding-left: 24px;
+}
+
+.public-page .band-inner > div:first-child { border-left: 0; padding-left: 0; }
+
+.public-page .band-inner b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--portal-text);
+}
+
+.public-page .band-inner span {
+  display: block;
+  margin-top: 7px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--portal-muted);
+}
+
+/* ── 策略模板 ─────────────────────────────────────────────────────────── */
+
+.public-page .landing-section {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 88px 48px 8px;
+}
+
+.public-page .section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+
+.public-page .section-heading h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--portal-text);
+}
+
+.public-page .section-heading p {
+  margin: 9px 0 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--portal-muted);
+}
+
+/* 表格不再套一层圆角卡片：直接压在页面上，用横线分隔 */
+.public-page .template-table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.public-page .template-table-wrap table {
+  min-width: 720px;
+  font-size: 13.5px;
+}
+
+.public-page .template-table-wrap th {
+  padding: 0 16px 11px 0;
+  background: transparent;
+  border-bottom: 1px solid var(--portal-border);
+  font-family: var(--portal-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: .02em;
+  color: var(--portal-faint);
+}
+
+/* 自动布局会把剩余宽度整块塞给某一列，模板名那列被撑到 800px 全是空白。
+   改成固定布局按比例分，操作列靠右收边，和上面的「登录后查看全部」对齐。 */
+.public-page .template-table-wrap table { table-layout: fixed; }
+
+.public-page .template-table-wrap th:nth-child(1) { width: 46%; }
+.public-page .template-table-wrap th:nth-child(2) { width: 14%; }
+.public-page .template-table-wrap th:nth-child(3) { width: 16%; }
+.public-page .template-table-wrap th:nth-child(4) { width: 12%; }
+.public-page .template-table-wrap th:nth-child(5) { width: 12%; text-align: right; }
+
+.public-page .template-table-wrap td:nth-child(5) { text-align: right; }
+.public-page .template-table-wrap th:nth-child(5),
+.public-page .template-table-wrap td:nth-child(5) { padding-right: 0; }
+
+.public-page .template-table-wrap td {
+  padding: 17px 16px 17px 0;
+  border-top: 1px solid rgba(38, 53, 58, .5);
+}
+
+.public-page .template-table-wrap tbody tr:first-child td { border-top: 0; }
+.public-page .template-table-wrap tbody tr:hover { background: rgba(125, 227, 193, .035); }
+
+.public-page .template-name {
+  color: var(--portal-text);
+  font-weight: 500;
+}
+
+.public-page .risk {
+  border: 1px solid transparent;
+  border-radius: 2px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  background: transparent;
+}
+
+.public-page .risk.low { color: #9bddae; border-color: rgba(155, 221, 174, .3); }
+.public-page .risk.medium { color: var(--portal-warning); border-color: rgba(240, 184, 110, .3); }
+
+.public-page .template-table-wrap code {
+  padding: 0;
+  background: transparent;
+  font-family: var(--portal-mono);
+  font-size: 12px;
+  color: var(--portal-muted);
+}
+
+.public-page .link-button {
+  padding: 0;
+  color: var(--portal-muted);
+  font-size: 13px;
+  border-bottom: 1px solid transparent;
+}
+
+.public-page .link-button:hover {
+  color: var(--portal-accent);
+  border-bottom-color: rgba(125, 227, 193, .5);
+}
+
+.public-page .table-note {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--portal-faint);
+}
+
+/* ── 平台能力 ─────────────────────────────────────────────────────────── */
+
+.public-page .landing-capabilities {
+  margin-top: 80px;
+  border-top: 1px solid var(--portal-border);
+  background: #0d1417;
+}
+
+.public-page .capability-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 80px 48px 92px;
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
   gap: 72px;
 }
 
-.public-page .version-pill {
-  color: var(--portal-accent);
-  background: rgba(125, 227, 193, .08);
-  border-color: rgba(125, 227, 193, .34);
-  border-radius: 4px;
+/* 左栏导语和右栏第一条共用同一条横线，两列从同一水平线起排 */
+.public-page .capability-intro {
+  padding-top: 22px;
+  border-top: 1px solid var(--portal-border);
 }
 
-.public-page .version-pill i { background: var(--portal-accent); }
-.public-page .hero-copy h1 { letter-spacing: 0; font-weight: 650; }
-.public-page .hero-copy p { color: var(--portal-muted); max-width: 510px; }
-.public-page .hero-copy > small { color: var(--portal-faint); }
-.public-page .landing-preview {
-  background: var(--portal-surface);
-  border-color: var(--portal-border);
-  box-shadow: 0 22px 60px rgba(0, 0, 0, .28);
+.public-page .capability-intro h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--portal-text);
 }
 
-.public-page .preview-bar { background: #0e171a; border-color: var(--portal-border); }
-.public-page .preview-bar b { color: var(--portal-faint); background: #172126; }
-.public-page .preview-body { background: var(--portal-surface); }
-.public-page .preview-kpi,.public-page .preview-chart { background: var(--portal-surface-raised); border-color: var(--portal-border); }
-.public-page .preview-kpi small,.public-page .chart-title,.public-page .preview-task span { color: var(--portal-muted); }
-.public-page .preview-task { border-color: var(--portal-border); }
-.public-page .preview-kpi strong { color: var(--portal-text); }
-.public-page .preview-kpi strong.teal,.public-page .teal { color: var(--portal-accent); }
-.public-page .preview-kpi strong.blue,.public-page .blue { color: #8fc4ff; }
-.public-page .green { color: #8ed8a8; }
-.public-page .red { color: var(--portal-danger); }
-.public-page .chart-line { background: none; position: relative; }
-.public-page .chart-line::before {
-  content: '';
-  position: absolute;
-  inset: 8px 2px;
-  border-top: 2px solid var(--portal-accent);
-  transform: skewY(-8deg) translateY(15px);
-  opacity: .95;
+.public-page .capability-intro p {
+  margin: 16px 0 0;
+  font-size: 13.5px;
+  line-height: 1.85;
+  color: var(--portal-muted);
 }
 
-.public-page .proof-strip {
-  position: relative;
-  border-color: var(--portal-border);
-  background: #0e171a;
+.public-page .capability-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 48px;
+  align-content: start;
 }
-.public-page .proof-strip div { border-color: var(--portal-border); }
-.public-page .proof-strip b { color: var(--portal-accent); }
-.public-page .proof-strip span { color: var(--portal-muted); }
-.public-page .public-section { position: relative; }
-.public-page .section-heading h2,.public-page .feature-band h2 { color: var(--portal-text); }
-.public-page .section-heading p { color: var(--portal-muted); }
-.public-page .template-table-wrap { border-color: var(--portal-border); background: var(--portal-surface); }
-.public-page .template-table-wrap th { color: var(--portal-faint); background: #0e171a; }
-.public-page .template-table-wrap td { border-color: var(--portal-border); }
-.public-page .template-table-wrap tbody tr:hover { background: var(--portal-surface-raised); }
-.public-page .template-name,.public-page .link-button { color: var(--portal-accent); }
-.public-page .risk.low { color: #9bddae; background: rgba(90, 170, 117, .14); }
-.public-page .risk.medium { color: var(--portal-warning); background: rgba(240, 184, 110, .12); }
-.public-page .positive { color: #9bddae; }
-.public-page .negative { color: var(--portal-danger); }
-.public-page .template-table-wrap code { color: var(--portal-text); background: #202e33; }
-.public-page .table-note { color: var(--portal-muted); background: #0e171a; border-color: var(--portal-border); }
-.public-page .feature-band { background: #0e171a; border-color: var(--portal-border); }
-.public-page .feature-grid article { background: var(--portal-surface); border-color: var(--portal-border); }
-.public-page .feature-grid strong { color: var(--portal-accent); }
-.public-page .feature-grid p { color: var(--portal-muted); }
-.public-page .public-footer { color: var(--portal-faint); border-color: var(--portal-border); background: var(--portal-bg); }
-.public-page .portal-evidence-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 600px; margin-top: 28px; }
-.public-page .portal-evidence-row span { display: flex; flex-direction: column; gap: 5px; padding: 12px; background: rgba(17, 26, 30, .9); border: 1px solid var(--portal-border); border-radius: 4px; }
-.public-page .portal-evidence-row b { color: var(--portal-text); font-size: 12px; }
-.public-page .portal-evidence-row small { color: var(--portal-faint); font-size: 10px; }
+
+.public-page .capability-list article {
+  padding: 22px 0 26px;
+  border-top: 1px solid var(--portal-border);
+}
+
+.public-page .capability-list h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--portal-text);
+}
+
+.public-page .capability-list p {
+  margin: 9px 0 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--portal-muted);
+}
+
+/* ── 页脚 ─────────────────────────────────────────────────────────────── */
+
+.public-page .public-footer {
+  border-top: 1px solid var(--portal-border);
+  background: var(--portal-bg);
+  padding: 0 48px;
+  color: var(--portal-faint);
+}
+
+.public-page .footer-inner {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 26px 0 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  font-size: 12px;
+}
+
+.public-page .footer-inner > span:nth-child(2) {
+  display: flex;
+  gap: 24px;
+}
+
+/* 页脚链接原先没定义颜色，浏览器默认蓝在深色底上非常扎眼 */
+.public-page .footer-inner a {
+  color: var(--portal-muted);
+  text-decoration: none;
+}
+
+.public-page .footer-inner a:hover { color: var(--portal-text); }
+
+/* ── 入场：只做一次，且只给首屏 ───────────────────────────────────────── */
+
+@keyframes landing-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.public-page .hero-copy,
+.public-page .hero-manifest {
+  animation: landing-rise .5s ease-out both;
+}
+
+.public-page .hero-manifest { animation-delay: .08s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .public-page .hero-copy,
+  .public-page .hero-manifest { animation: none; }
+}
+
+/* ── 窄屏 ─────────────────────────────────────────────────────────────── */
+
+@media (max-width: 1080px) {
+  .public-page .landing-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 48px;
+    padding: 72px 40px 64px;
+  }
+  .public-page .capability-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+    padding: 64px 40px 72px;
+  }
+  /* 两栏并排时那条横线是用来对齐右栏的；堆叠后它变成多余的一道 */
+  .public-page .capability-intro { padding-top: 0; border-top: 0; }
+}
 
 @media (max-width: 800px) {
-  .public-page .public-header { padding: 0 18px; }
+  .public-page .public-header { padding: 0 20px; }
   .public-page .landing-hero { padding: 56px 20px 48px; }
-  .public-page .hero-copy h1 { font-size: 36px; }
-  .public-page .proof-strip { background: #0e171a; }
-  .public-page .portal-evidence-row { grid-template-columns: 1fr; }
+  .public-page .hero-copy h1 { font-size: 38px; }
+  .public-page .hero-actions { flex-wrap: wrap; }
+  .public-page .band-inner { grid-template-columns: 1fr 1fr; padding: 0 20px; }
+  .public-page .band-inner > div { padding: 20px 16px 20px 16px; }
+  .public-page .band-inner > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .public-page .band-inner > div:nth-child(n + 3) { border-top: 1px solid var(--portal-border); }
+  .public-page .landing-section { padding: 60px 20px 8px; }
+  .public-page .section-heading { flex-direction: column; align-items: flex-start; }
+  /* 窄屏放不下五列，操作列隐去——整行本来就可点，上面还有「登录后查看全部」 */
+  .public-page .template-table-wrap table { min-width: 0; }
+  .public-page .template-table-wrap th:nth-child(1) { width: 52%; }
+  .public-page .template-table-wrap th:nth-child(2) { width: 16%; }
+  .public-page .template-table-wrap th:nth-child(3) { width: 18%; }
+  .public-page .template-table-wrap th:nth-child(4) { width: 14%; }
+  .public-page .template-table-wrap th:nth-child(5),
+  .public-page .template-table-wrap td:nth-child(5) { display: none; }
+  .public-page .capability-inner { padding: 56px 20px 64px; }
+  .public-page .capability-list { grid-template-columns: minmax(0, 1fr); }
+  .public-page .public-footer { padding: 0 20px; }
+  .public-page .footer-inner { flex-wrap: wrap; gap: 14px; }
+  .public-page .footer-inner > span:nth-child(2) { flex-wrap: wrap; gap: 14px; }
 }
