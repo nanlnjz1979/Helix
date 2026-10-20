@@ -973,21 +973,25 @@ export default function BacktestResultSummary() {
   const chartOption = useMemo(() => {
     const equityByDate = new Map(equityCurve.map((point) => [point.date, point.normalizedValue] as const));
     const benchmarkByDate = new Map(benchmarkCurve.map((point) => [point.date, point.normalizedValue] as const));
-    // 叠加层：价格归一到区间首日 = 1，和账户净值同尺度；买卖点画在同一根轴上，
-    // 位置取当日净值（用户选的是「标在净值曲线上」），成交价放进 tooltip。
+    // 叠加层：价格归一到区间首日 = 1，和账户净值同尺度。
     const overlayPrices = overlay ? normalizePrices(overlay.prices) : [];
     const overlayPriceByDate = new Map(overlayPrices.map((point) => [point.date, point.value] as const));
+    // 买卖点标在个股自己的价格线上：看图的人关心的是「这只票在这个价位进、那个价位出」，
+    // 标在净值上还得在脑子里换算。纵坐标取归一后的价格，所以和价格线同一条曲线。
+    // 卖出的那天通常已经清仓，持仓快照里没有这只票（191 笔卖出里 185 笔如此），
+    // 价格线在那里本来就是断的——用成交价/首日价补一个点，标记才不会整条消失。
+    const basePrice = overlay?.prices.find((point) => point.price > 0)?.price;
     const markerSeries = overlay && overlay.trades.length > 0
       ? [{
         name: `${overlay.symbol} 买卖点`,
         type: 'scatter',
-        symbolSize: 9,
-        z: 6,
+        symbolSize: 10,
+        z: 7,
         data: overlay.trades.map((trade) => {
-          // 成交日的净值；当天没有净值点（停牌等）时留 null，下面整条过滤掉——不硬塞到别的日期上。
-          const value = equityByDate.get(trade.date) ?? null;
+          const fromSnapshot = overlayPriceByDate.get(trade.date);
+          const normalized = fromSnapshot ?? (basePrice && trade.price > 0 ? trade.price / basePrice : null);
           return {
-            value: [trade.date, value],
+            value: [trade.date, normalized ?? null],
             symbol: 'triangle',
             // 买点朝上、卖点朝下：同一个三角形转 180° 就是「进」和「出」。
             symbolRotate: trade.side === 'buy' ? 0 : 180,
@@ -1007,7 +1011,7 @@ export default function BacktestResultSummary() {
     return {
       tooltip: {
         trigger: 'axis',
-        // 两条线的量纲不同（净值是 1.x，价格是元），所以各自带单位，不共用一个格式化函数。
+        // 净值和价格同轴（价格已归一），但买卖点要额外给出真实成交价，所以自己拼 tooltip。
         valueFormatter: (value: number | string) => value === null || value === undefined || value === '' ? '--' : Number(value).toFixed(2),
         formatter: (params: unknown) => {
           const points = Array.isArray(params) ? params as Array<{ seriesName?: string; axisValue?: string; data?: { trade?: OverlayState['trades'][number] }; value?: unknown }> : [];
@@ -1016,6 +1020,7 @@ export default function BacktestResultSummary() {
           points.forEach((point) => {
             const trade = point.data?.trade;
             if (trade) {
+              // 标记落在价格线上（归一值），真实成交价和股数只有这里能看到。
               lines.push(`${point.seriesName}：${trade.side === 'buy' ? '买入' : '卖出'} ${numberOrDash(trade.price, 2)} × ${numberOrDash(trade.quantity, 0)}`);
               return;
             }
@@ -1467,7 +1472,7 @@ export default function BacktestResultSummary() {
                     )}
                     {!overlay.loading && !overlay.error && overlay.prices.length > 0 && (
                       <span className="result-overlay-note">
-                        价格按区间首日归一，与净值同尺度；买卖点标在当日净值上
+                        价格按区间首日归一，与净值同尺度；买卖点标在该股价格线上
                         {overlay.trades.length > 0 ? `，共 ${overlay.trades.length} 笔` : '，没有成交'}
                       </span>
                     )}

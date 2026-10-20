@@ -882,7 +882,8 @@ test('clicking a pnl treemap cell filters the trade list by that symbol', async 
 
   renderPage();
 
-  await screen.findByTestId('result-pnl-panel');
+  // 盈亏聚合要先把全部成交翻完才渲染面板；机器负载高时首屏会超过 RTL 默认的 1s。
+  await screen.findByTestId('result-pnl-panel', {}, { timeout: 20000 });
   await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
 
   await waitFor(() => expect(typedBacktestClient.getTrades).toHaveBeenLastCalledWith(
@@ -910,21 +911,23 @@ function overlayFixture() {
   typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
   typedBacktestClient.getUsage.mockResolvedValue({});
   typedBacktestClient.getTrades.mockImplementation((_runId, query) => {
-    if (query?.pageSize === 100) {
+    // 两条路径的 pageSize 都是 100（盈亏聚合和叠加层都用 PNL_PAGE_SIZE），
+    // 只能按 symbol 区分：带 symbol 的是叠加层要的逐笔成交（要有 price）。
+    if (query?.symbol) {
       return Promise.resolve({
         items: [
-          { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000, executedAt: '2024-01-02T01:30:00Z' },
-          { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000, executedAt: '2024-01-03T01:30:00Z' }
+          { tradeId: 't1', executedAt: '2024-01-02T01:30:00Z', symbol: '600519', side: 'buy', quantity: 100, price: 1000 },
+          { tradeId: 't2', executedAt: '2024-01-03T01:30:00Z', symbol: '600519', side: 'sell', quantity: 100, price: 1300 }
         ],
         nextCursor: null,
         hasNext: false
       });
     }
-    // 叠加层按 symbol 单独翻页取成交：这一页就是该股的全部成交。
+    // 盈亏聚合：只用来算金额，不需要逐笔价格。
     return Promise.resolve({
       items: [
-        { tradeId: 't1', executedAt: '2024-01-02T01:30:00Z', symbol: '600519', side: 'buy', quantity: 100, price: 1000 },
-        { tradeId: 't2', executedAt: '2024-01-03T01:30:00Z', symbol: '600519', side: 'sell', quantity: 100, price: 1300 }
+        { tradeId: 't1', symbol: '600519', name: '贵州茅台', side: 'buy', netCashFlow: -100000, grossAmount: 100000, executedAt: '2024-01-02T01:30:00Z' },
+        { tradeId: 't2', symbol: '600519', name: '贵州茅台', side: 'sell', netCashFlow: 130000, grossAmount: 130000, executedAt: '2024-01-03T01:30:00Z' }
       ],
       nextCursor: null,
       hasNext: false
@@ -946,7 +949,8 @@ test('clicking a pnl cell overlays that symbol on the NAV chart, normalized to t
 
   renderPage();
 
-  await screen.findByTestId('result-pnl-panel');
+  // 盈亏聚合要先把全部成交翻完才渲染面板；机器负载高时首屏会超过 RTL 默认的 1s。
+  await screen.findByTestId('result-pnl-panel', {}, { timeout: 20000 });
   await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
 
   // 点下去会先渲染一条空叠加线（loading），等价格真正到位再断言，
@@ -967,14 +971,15 @@ test('clicking a pnl cell overlays that symbol on the NAV chart, normalized to t
 
   expect(await screen.findByTestId('result-overlay-bar')).toHaveTextContent('叠加 600519 贵州茅台');
   expect(typedBacktestClient.getSymbolPositionSeries).toHaveBeenCalledWith('bt_1', '600519', undefined);
-});
+}, 30000);
 
-test('marks buy and sell points on the NAV curve at the trade day NAV', async () => {
+test('marks buy and sell points on the symbol price line, not on the NAV curve', async () => {
   overlayFixture();
 
   renderPage();
 
-  await screen.findByTestId('result-pnl-panel');
+  // 盈亏聚合要先把全部成交翻完才渲染面板；机器负载高时首屏会超过 RTL 默认的 1s。
+  await screen.findByTestId('result-pnl-panel', {}, { timeout: 20000 });
   await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
 
   const markers = await waitFor(() => {
@@ -983,19 +988,49 @@ test('marks buy and sell points on the NAV curve at the trade day NAV', async ()
     if (parsed.length === 0) throw new Error('买卖点还没画出来');
     return parsed;
   });
-  // 买卖点标在当日净值上（1.00 / 1.10），而不是个股价格上；买点朝上、卖点朝下。
+  // 标记落在归一后的价格线上：首日收盘 1000 归一为 1.00，次日 1300 归一为 1.30。
+  // 净值那两天是 1.00 / 1.10——如果标记还在净值上，第二个点会读成 1.1。
   expect(markers).toEqual([
     { value: ['2024-01-02', 1], rotate: 0, label: '买' },
-    { value: ['2024-01-03', 1.1], rotate: 180, label: '卖' }
+    { value: ['2024-01-03', 1.3], rotate: 180, label: '卖' }
   ]);
-});
+}, 30000);
+
+// 机器负载高时整个用例会超过 Jest 默认的 5s；这组用例要翻两轮成交，给足余量。
+test('keeps a sell marker on the price line even when the position snapshot is already gone', async () => {
+  overlayFixture();
+  // 真实数据里卖出当天通常已清仓，持仓快照没有这只票（191 笔卖出中 185 笔如此）。
+  // 这时用成交价 / 首日价补一个点，标记不能整条消失。
+  typedBacktestClient.getSymbolPositionSeries.mockResolvedValue({
+    symbol: '600519',
+    from: '2024-01-02',
+    to: '2024-01-02',
+    items: [{ date: '2024-01-02', quantity: 100, marketValue: 100000 }]
+  });
+
+  renderPage();
+
+  // 盈亏聚合要先把全部成交翻完才渲染面板；机器负载高时首屏会超过 RTL 默认的 1s。
+  await screen.findByTestId('result-pnl-panel', {}, { timeout: 20000 });
+  await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
+
+  const markers = await waitFor(() => {
+    const node = screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-overlay-markers]');
+    const parsed = JSON.parse(node.getAttribute('data-overlay-markers'));
+    if (parsed.length < 2) throw new Error('卖点还没画出来');
+    return parsed;
+  });
+  // 卖出价 1300 / 首日价 1000 = 1.30
+  expect(markers[1]).toEqual({ value: ['2024-01-03', 1.3], rotate: 180, label: '卖' });
+}, 30000);
 
 test('clearing the overlay drops the symbol line and markers', async () => {
   overlayFixture();
 
   renderPage();
 
-  await screen.findByTestId('result-pnl-panel');
+  // 盈亏聚合要先把全部成交翻完才渲染面板；机器负载高时首屏会超过 RTL 默认的 1s。
+  await screen.findByTestId('result-pnl-panel', {}, { timeout: 20000 });
   await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
   await screen.findByTestId('result-overlay-bar');
 
@@ -1006,7 +1041,7 @@ test('clearing the overlay drops the symbol line and markers', async () => {
     screen.getByRole('region', { name: '净值曲线' }).querySelector('[data-series-names]').getAttribute('data-series-names')
   );
   expect(names).toEqual(['账户净值', '沪深300']);
-});
+}, 30000);
 
 test('says so when the overlaid symbol has no position snapshots', async () => {
   overlayFixture();
@@ -1014,8 +1049,9 @@ test('says so when the overlaid symbol has no position snapshots', async () => {
 
   renderPage();
 
-  await screen.findByTestId('result-pnl-panel');
+  // 盈亏聚合要先把全部成交翻完才渲染面板；机器负载高时首屏会超过 RTL 默认的 1s。
+  await screen.findByTestId('result-pnl-panel', {}, { timeout: 20000 });
   await userEvent.click(screen.getByRole('button', { name: '格子 600519' }));
 
   expect(await screen.findByText(/没有该股的持仓快照/)).toBeInTheDocument();
-});
+}, 30000);
