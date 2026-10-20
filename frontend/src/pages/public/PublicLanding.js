@@ -31,30 +31,43 @@ const manifest = [
   ['结构化结果', '收益、回撤、交易、持仓', '统一口径，结果之间可直接比对']
 ];
 
+// 一次运行的阶段，用来示意「提交之后平台做了什么」。时间戳是示意的，不是真实运行。
+const runLog = [
+  ['09:30:12', '提交', '队列 #3'],
+  ['09:30:13', '锁定', '数据集 · 后复权 · 区间固定'],
+  ['09:31:02', '完成', 'checksum 8a1f…c04d', 'ok']
+];
+
 function Brand() {
   return <div className="helix-brand"><span className="helix-mark">H</span><span>Helix 量化</span></div>;
 }
 
-function RunManifest() {
+function RunPanel() {
   return (
-    <aside className="hero-manifest" aria-label="回测运行清单示意">
-      <div className="manifest-head">
-        <span className="manifest-label">运行清单</span>
-        <code>bt_20261018T093012Z_7F3A2C91</code>
-      </div>
-      <dl className="manifest-rows">
-        {manifest.map(([key, value, note]) => (
-          <div className="manifest-row" key={key}>
-            <dt>{key}</dt>
-            <dd>
-              <span>{value}</span>
-              <small>{note}</small>
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <p className="manifest-foot">以上为字段示意。登录后可查看自己每次运行的完整记录。</p>
-    </aside>
+    <div className="hero-record">
+      <aside className="hero-panel" aria-label="回测运行记录示意">
+        <div className="panel-head">
+          <span className="panel-label"><i />运行记录</span>
+          <code>bt_20261018T093012Z_7F3A2C91</code>
+        </div>
+        <dl className="panel-rows">
+          {manifest.map(([key, value, note]) => (
+            <div className="panel-row" key={key}>
+              <dt>{key}</dt>
+              <dd><span>{value}</span><small>{note}</small></dd>
+            </div>
+          ))}
+        </dl>
+        <div className="panel-log" aria-hidden="true">
+          {runLog.map(([time, stage, detail, tone]) => (
+            <div key={time}>
+              <span>{time}</span><em>{stage}</em><span className={tone}>{detail}</span>
+            </div>
+          ))}
+        </div>
+      </aside>
+      <p className="panel-note">以上为界面示意，不含真实运行数据。登录后可查看自己每次运行的完整记录。</p>
+    </div>
   );
 }
 
@@ -66,7 +79,7 @@ export default function PublicLanding() {
         <Brand />
         <nav>
           <a href="#templates">策略模板</a><a href="#capabilities">平台能力</a>
-          <button className="public-outline" onClick={() => navigate('/login')}>登录</button>
+          <button className="public-light" onClick={() => navigate('/login')}>登录</button>
           <button className="public-primary" onClick={() => navigate('/register')}>免费开始研究</button>
         </nav>
       </header>
@@ -74,16 +87,16 @@ export default function PublicLanding() {
       <main>
         <section className="landing-hero">
           <div className="hero-copy">
-            <p className="hero-meta"><span>Helix Quant</span><i /><span>公开研究门户</span></p>
+            <p className="hero-tag"><span>Helix Quant · 公开研究门户</span></p>
             <h1>可复现的量化<br />研究与回测</h1>
             <p className="hero-lede">从版本化策略和真实数据开始，提交异步回测，查看统一口径的收益、风险、交易和运行环境。每个结果都能追溯到代码、参数、数据和 SDK 版本。</p>
             <div className="hero-actions">
               <button className="public-primary large" onClick={() => navigate('/register')}>免费开始研究</button>
               <button className="public-outline large" onClick={() => navigate('/login')}>登录账号</button>
             </div>
-            <p className="hero-disclaimer">回测结果仅用于研究，不代表未来收益，不构成投资建议。</p>
+            <p className="hero-fine">回测结果仅用于研究，不代表未来收益，不构成投资建议。</p>
           </div>
-          <RunManifest />
+          <RunPanel />
         </section>
 
         <section className="landing-band" aria-label="平台摘要">
