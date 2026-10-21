@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Collapse, Empty, InputNumber, Modal, Select, Space, Tabs, Tag, Timeline, Tooltip, Typography, message, theme } from 'antd';
 import Table from '../components/SkeletonTable';
 import { ArrowLeftOutlined, PlayCircleOutlined, PauseCircleOutlined, PlusOutlined, ReloadOutlined, StepForwardOutlined, StopOutlined } from '@ant-design/icons';
@@ -63,7 +63,13 @@ function moneyDelta(value) {
   return abs;
 }
 
-/** Next calendar weekday after isoDate (UTC date parts). */
+/**
+ * 下一个工作日（UTC 日期，只跳周末）。
+ *
+ * 这是给「推进到最新」做的预估值：Helix 后端没有对外暴露交易日历，前端拿不到
+ * 法定节假日，只能按工作日近似。实际推进多少个交易日由后端按行情判定，
+ * 因此界面文案必须说「约」，不能把它当成交易日历真值。
+ */
 export function nextWeekday(isoDate) {
   if (!isoDate) return null;
   const date = new Date(`${isoDate}T00:00:00Z`);
@@ -1102,6 +1108,18 @@ function SimulatorSessionDetail({ sessionId }) {
     [equityCurve, selectedTradeDate]);
   const selectedAdvance = useMemo(() => advanceHistory.find((row) => row.tradeDate === selectedTradeDate),
     [advanceHistory, selectedTradeDate]);
+  // 点曲线选日期：处理器身份必须固定。onEvents 每次渲染换一个对象，echarts-for-react
+  // 会重新绑定事件、连带重建图表，推进轮询每 1.5 秒就把用户的 dataZoom 缩放重置一次。
+  // 用 ref 取最新的权益点，处理器本身用空依赖钉死。
+  const equityCurveRef = useRef(equityCurve);
+  equityCurveRef.current = equityCurve;
+  const equityChartEvents = useMemo(() => ({
+    click: (event) => {
+      const point = equityCurveRef.current[event.dataIndex];
+      if (point?.tradeDate) setSelectedTradeDate(point.tradeDate);
+    }
+  }), []);
+
   const equityOption = useMemo(() => ({
     animation: false,
     color: ['#188a76'],
@@ -1183,7 +1201,9 @@ function SimulatorSessionDetail({ sessionId }) {
     }
     Modal.confirm({
       title: '推进到最新',
-      content: `将推进 ${catchUpPreview.from} → ${catchUpPreview.to}（共 ${catchUpPreview.days} 个交易日，单次最多 20 日）。`,
+      // 这是工作日估算，不含法定节假日：真正的交易日由后端推进时按行情判定，
+      // 所以文案只能说「约」，不能说死「共 N 个交易日」。
+      content: `预计推进 ${catchUpPreview.from} → ${catchUpPreview.to}（约 ${catchUpPreview.days} 个工作日，不含法定节假日；实际以交易日历为准，单次最多 20 日）。`,
       okText: '开始推进',
       cancelText: '取消',
       onOk: () => runAction('已提交推进到最新', async () => {
@@ -1421,12 +1441,7 @@ function SimulatorSessionDetail({ sessionId }) {
           <ReactECharts
             option={equityOption}
             style={{ height: 300, width: '100%' }}
-            onEvents={{
-              click: (event) => {
-                const point = equityCurve[event.dataIndex];
-                if (point?.tradeDate) setSelectedTradeDate(point.tradeDate);
-              }
-            }}
+            onEvents={equityChartEvents}
           />
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无完整估值的权益点" />

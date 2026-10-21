@@ -770,8 +770,8 @@ test('previews catch-up span and starts a durable job with live progress', async
   renderDetail();
 
   await userEvent.click(await screen.findByText('推进到最新'));
-  expect(await screen.findByText(/将推进 2026-08-31 → 2026-09-02/)).toBeInTheDocument();
-  expect(screen.getByText(/共 3 个交易日/)).toBeInTheDocument();
+  expect(await screen.findByText(/预计推进 2026-08-31 → 2026-09-02/)).toBeInTheDocument();
+  expect(screen.getByText(/约 3 个工作日/)).toBeInTheDocument();
   expect(typedSimulatorClient.catchUp).not.toHaveBeenCalled();
   await userEvent.click(latestConfirm().getByRole('button', { name: '开始推进' }));
   await waitFor(() => {
