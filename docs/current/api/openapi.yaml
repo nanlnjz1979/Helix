@@ -2710,7 +2710,7 @@ components:
       type: object
       required: [name, code]
       properties:
-        name: {type: string, minLength: 1, maxLength: 128}
+        name: {type: string, minLength: 1, maxLength: 160}
         description: {type: string, maxLength: 2000}
         strategyType: {type: string, maxLength: 80, deprecated: true, description: 'Deprecated: ignored on write (the flat column is frozen). Use categoryIds instead.'}
         code: {type: string, minLength: 1}

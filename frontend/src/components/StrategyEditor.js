@@ -294,7 +294,7 @@ const StrategyEditor = ({ mode = 'edit', strategyId }) => {
             </div>
             <Form className="se-form se-basic-form" form={form} layout="vertical">
               <Form.Item name="name" label="策略名称" rules={[{ required: true, message: '请输入策略名称' }]}>
-                <Input placeholder="请输入策略名称" maxLength={100} />
+                <Input placeholder="请输入策略名称" maxLength={160} />
               </Form.Item>
               <Form.Item label="策略分类" extra="可多选；分类由管理员维护，如列表中没有合适的可稍后请管理员补充。">
                 <TreeSelect
@@ -320,7 +320,7 @@ const StrategyEditor = ({ mode = 'edit', strategyId }) => {
                 />
               </Form.Item>
               <Form.Item name="description" label="策略描述" rules={[{ required: true, message: '请输入策略描述' }]}>
-                <TextArea rows={5} placeholder="描述策略逻辑和适用场景" maxLength={1000} showCount />
+                <TextArea rows={5} placeholder="描述策略逻辑和适用场景" maxLength={2000} showCount />
               </Form.Item>
             </Form>
           </section>
