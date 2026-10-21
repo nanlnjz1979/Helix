@@ -84,7 +84,29 @@ describe('StrategyClone', () => {
     expect(await screen.findByText('qwesdk')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: '克隆为策略' }));
 
-    await waitFor(() => expect(typedTemplateClient.clone).toHaveBeenCalledWith('tpl_1'));
+    await waitFor(() => expect(typedTemplateClient.clone).toHaveBeenCalledWith('tpl_1', expect.any(String)));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/my-strategies'));
+  });
+
+  test('reuses the same idempotency key when retrying a failed clone', async () => {
+    // 克隆要结算积分，重试必须复用同一个键，否则网络抖动一次就扣两次。
+    typedTemplateClient.clone
+      .mockRejectedValueOnce(new Error('网络中断'))
+      .mockResolvedValueOnce({ id: 'st_1', name: template.name });
+
+    renderPage();
+    fireEvent.click(await screen.findByText('均线模板'));
+    expect(await screen.findByText('qwesdk')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '克隆为策略' }));
+    expect(await screen.findByText('网络中断')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '克隆为策略' }));
+    await waitFor(() => expect(typedTemplateClient.clone).toHaveBeenCalledTimes(2));
+
+    const firstKey = typedTemplateClient.clone.mock.calls[0][1];
+    const secondKey = typedTemplateClient.clone.mock.calls[1][1];
+    expect(firstKey).toBeTruthy();
+    expect(secondKey).toBe(firstKey);
   });
 });

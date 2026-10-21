@@ -850,10 +850,14 @@ paths:
       tags: [Templates]
       operationId: cloneTemplate
       security: [{bearerAuth: []}]
-      parameters: [{'$ref': '#/components/parameters/TemplateId'}]
+      parameters:
+        - {'$ref': '#/components/parameters/TemplateId'}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 200}}
       responses:
         '201': {description: Strategy created from template, content: {application/json: {schema: {$ref: '#/components/schemas/Strategy'}}}}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
         '403': {$ref: '#/components/responses/ForbiddenError'}
+        '422': {description: Insufficient points, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
   /api/v1/templates/{templateId}/versions/{versionId}:
     get:
       tags: [Templates]

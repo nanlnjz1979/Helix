@@ -945,9 +945,11 @@ export const typedTemplateClient = {
       'Template version request'
     );
   },
-  clone(templateId: string): Promise<components['schemas']['Strategy']> {
+  clone(templateId: string, idempotencyKey: string): Promise<components['schemas']['Strategy']> {
     return readTypedResponse(
-      helixApi.POST('/api/v1/templates/{templateId}/clone', { params: { path: { templateId } } }),
+      helixApi.POST('/api/v1/templates/{templateId}/clone', {
+        params: { path: { templateId }, header: { 'Idempotency-Key': idempotencyKey } }
+      }),
       'Template clone request'
     );
   },

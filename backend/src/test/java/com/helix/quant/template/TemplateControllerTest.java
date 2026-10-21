@@ -98,11 +98,12 @@ class TemplateControllerTest {
 
     @Test
     void clonesTemplateForAuthenticatedOwnerUsingServerSideSource() throws Exception {
-        when(service.cloneTemplate("usr_1", "tpl_1")).thenReturn(new StrategyCreated(
+        when(service.cloneTemplate("usr_1", "tpl_1", "idem-clone-1")).thenReturn(new StrategyCreated(
                 "st_1", "均线模板", null, "draft", "sv_1", 1, "sha256:abc", null));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
                         "/api/v1/templates/tpl_1/clone")
+                        .header("Idempotency-Key", "idem-clone-1")
                         .principal(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                                 new AuthPrincipal("usr_1", "ses_1"), null, List.of())))
                 .andExpect(status().isCreated())
@@ -110,6 +111,6 @@ class TemplateControllerTest {
                 .andExpect(jsonPath("$.currentVersionId").value("sv_1"));
 
         verify(permissions).requirePermission("usr_1", "STRATEGY_WRITE");
-        verify(service).cloneTemplate("usr_1", "tpl_1");
+        verify(service).cloneTemplate("usr_1", "tpl_1", "idem-clone-1");
     }
 }

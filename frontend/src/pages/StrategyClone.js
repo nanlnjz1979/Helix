@@ -33,6 +33,11 @@ const riskColor = {
 
 const errorMessage = (error) => error?.message || '未知错误';
 
+// 克隆按模板价格结算积分，所以必须带幂等键：同一次点击的重试要复用同一个键，
+// 否则网络抖动重试一次就扣两次。换模板或克隆成功后重新生成。
+const newIdempotencyKey = (templateId) =>
+  `clone-${templateId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 const StrategyClone = () => {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState([]);
@@ -46,6 +51,7 @@ const StrategyClone = () => {
   const [riskLevel, setRiskLevel] = useState('all');
   const [cloning, setCloning] = useState(false);
   const [cloneError, setCloneError] = useState(null);
+  const [cloneRequestKey, setCloneRequestKey] = useState(null);
 
   const fetchTemplates = useCallback(async (keyword = searchKeyword, risk = riskLevel) => {
     setLoading(true);
@@ -89,6 +95,7 @@ const StrategyClone = () => {
   const onSelectTemplate = (id) => {
     setSelectedTemplateId(id);
     setCloneError(null);
+    setCloneRequestKey(null);
     fetchTemplateDetail(id);
   };
 
@@ -96,9 +103,12 @@ const StrategyClone = () => {
     if (!selectedTemplateId) return;
     setCloning(true);
     setCloneError(null);
+    const requestKey = cloneRequestKey || newIdempotencyKey(selectedTemplateId);
+    setCloneRequestKey(requestKey);
     try {
-      const created = await typedTemplateClient.clone(selectedTemplateId);
+      const created = await typedTemplateClient.clone(selectedTemplateId, requestKey);
       if (!created?.id) throw new Error('服务器未返回创建的策略');
+      setCloneRequestKey(null);
       message.success('策略克隆成功');
       navigate('/my-strategies');
     } catch (error) {

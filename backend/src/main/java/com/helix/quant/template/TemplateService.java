@@ -59,18 +59,17 @@ public class TemplateService {
     }
 
     /**
-     * 克隆模板的最新发布版本（无幂等键、不结算积分）。
-     * 源码未就绪时抛 {@link TemplateCloneUnavailableException}。
+     * 克隆模板的最新发布版本。
+     *
+     * <p>与 {@link #cloneTemplateVersion} 走同一条结算路径：按最新发布版本的价格在克隆者与作者之间
+     * 转移积分。这里曾经是一条独立的「不结算积分」捷径，而前端克隆页调的正是它——克隆价大于 0 的
+     * 模板因此可以被免费复制，作者分账与 clone_count 恒为 0。</p>
      */
-    public StrategyCreated cloneTemplate(String ownerId, String templateId) {
+    @Transactional
+    public StrategyCreated cloneTemplate(String ownerId, String templateId, String idempotencyKey) {
         TemplateCloneSource source = repository.findCloneSource(templateId)
                 .orElseThrow(() -> new TemplateNotFoundException(templateId));
-        if (source.code() == null || source.code().isBlank()) {
-            throw new TemplateCloneUnavailableException(templateId);
-        }
-        CreateStrategyRequest request = new CreateStrategyRequest(
-                source.template().name(), null, null, source.code(), Map.of());
-        return strategyService.createFromTemplate(ownerId, request, source.templateVersionId());
+        return cloneResolved(ownerId, source, idempotencyKey);
     }
 
     /**
@@ -82,6 +81,19 @@ public class TemplateService {
     @Transactional
     public StrategyCreated cloneTemplateVersion(String ownerId, String templateId, String versionId,
                                                 String idempotencyKey) {
+        TemplateCloneSource source = repository.findCloneSource(templateId, versionId)
+                .orElseThrow(() -> new TemplateNotFoundException(templateId));
+        return cloneResolved(ownerId, source, idempotencyKey);
+    }
+
+    /**
+     * 两个克隆入口共用的建策略与结算逻辑。
+     *
+     * <p>刻意写成私有方法、由两个公开入口各自调用，而不是让 {@code cloneTemplate} 调用
+     * {@code cloneTemplateVersion}：同类内部调用不经过 Spring 代理，{@code @Transactional} 会失效，
+     * 建策略与积分结算就会落进两个事务。</p>
+     */
+    private StrategyCreated cloneResolved(String ownerId, TemplateCloneSource source, String idempotencyKey) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new TemplateValidationException("克隆请求缺少 Idempotency-Key");
         }
@@ -94,10 +106,8 @@ public class TemplateService {
                         detail.currentVersionId(), detail.versionNo(), detail.codeHash(), detail.updatedAt());
             }
         }
-        TemplateCloneSource source = repository.findCloneSource(templateId, versionId)
-                .orElseThrow(() -> new TemplateNotFoundException(templateId));
         if (source.code() == null || source.code().isBlank()) {
-            throw new TemplateCloneUnavailableException(templateId);
+            throw new TemplateCloneUnavailableException(source.template().id());
         }
         StrategyCreated created = strategyService.createFromTemplate(ownerId,
                 new CreateStrategyRequest(source.template().name(), null, null, source.code(), Map.of()),

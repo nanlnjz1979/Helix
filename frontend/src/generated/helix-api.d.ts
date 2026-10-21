@@ -4228,6 +4228,9 @@ export interface operations {
   };
   cloneTemplate: {
     parameters: {
+      header: {
+        "Idempotency-Key": string;
+      };
       path: {
         templateId: components["parameters"]["TemplateId"];
       };
@@ -4239,7 +4242,14 @@ export interface operations {
           "application/json": components["schemas"]["Strategy"];
         };
       };
+      401: components["responses"]["AuthenticationError"];
       403: components["responses"]["ForbiddenError"];
+      /** @description Insufficient points */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   getTemplateVersion: {

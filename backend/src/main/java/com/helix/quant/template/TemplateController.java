@@ -53,14 +53,20 @@ public class TemplateController {
         return service.get(templateId);
     }
 
-    /** 把模板最新发布版本克隆为当前用户的一份新策略，返回 201。 */
+    /**
+     * 把模板最新发布版本克隆为当前用户的一份新策略，返回 201。
+     *
+     * <p>与按版本克隆一样需要 {@code Idempotency-Key}：这条路径同样按模板价格结算积分，
+     * 没有幂等键时一次网络重试就会重复扣费。</p>
+     */
     @org.springframework.web.bind.annotation.PostMapping("/{templateId}/clone")
     public ResponseEntity<StrategyCreated> cloneTemplate(Authentication authentication,
-                                                          @PathVariable String templateId) {
+                                                          @PathVariable String templateId,
+                                                          @RequestHeader("Idempotency-Key") String idempotencyKey) {
         AuthPrincipal principal = requirePrincipal(authentication);
         permissions.requirePermission(principal.userId(), "STRATEGY_WRITE");
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(service.cloneTemplate(principal.userId(), templateId));
+                .body(service.cloneTemplate(principal.userId(), templateId, idempotencyKey));
     }
 
     /** 取指定版本的元信息。 */

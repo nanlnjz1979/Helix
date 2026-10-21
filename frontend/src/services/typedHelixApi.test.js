@@ -313,12 +313,13 @@ describe('typed health client', () => {
     await expect(typedTemplateClient.list({ q: '均线', pageSize: 10 }))
       .resolves.toMatchObject({ items: [{ id: 'tpl_1' }] });
     await expect(typedTemplateClient.get('tpl_1')).resolves.toMatchObject({ id: 'tpl_1' });
-    await expect(typedTemplateClient.clone('tpl_1')).resolves.toMatchObject({ id: 'st_1' });
+    await expect(typedTemplateClient.clone('tpl_1', 'idem-clone-1')).resolves.toMatchObject({ id: 'st_1' });
 
     expect(global.fetch.mock.calls[0][0].url).toContain('/api/v1/templates?q=%E5%9D%87%E7%BA%BF&pageSize=10');
     expect(global.fetch.mock.calls[1][0].url).toContain('/api/v1/templates/tpl_1');
     expect(global.fetch.mock.calls[2][0].url).toContain('/api/v1/templates/tpl_1/clone');
     expect(global.fetch.mock.calls[2][0].headers.get('Authorization')).toBe('Bearer access-token');
+    expect(global.fetch.mock.calls[2][0].headers.get('Idempotency-Key')).toBe('idem-clone-1');
   });
 
   test('lists backtests with typed status and pagination filters', async () => {
