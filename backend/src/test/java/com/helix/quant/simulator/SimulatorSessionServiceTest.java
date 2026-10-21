@@ -210,17 +210,28 @@ class SimulatorSessionServiceTest {
 
     @Test
     void stopsAndSettlesBeforeDeletingARunningSession() {
-        // stop() 是先读状态、再写 STOPPED，所以两次读都应返回 RUNNING（写回 STOPPED 由 updateStatus 负责）
         when(sessions.findByIdForOwner("sims_1", "owner-1"))
                 .thenReturn(Optional.of(sessionRecord("RUNNING")));
         when(sessions.hasInFlightWork("sims_1")).thenReturn(false);
-        when(sessions.updateStatus("sims_1", "owner-1", "STOPPED")).thenReturn(true);
+        when(sessions.updateStatus("sims_1", "owner-1", "RUNNING", "STOPPED")).thenReturn(true);
         when(sessions.deleteByIdForOwner("sims_1", "owner-1")).thenReturn(true);
 
         service.delete("owner-1", "sims_1");
 
-        verify(sessions).updateStatus("sims_1", "owner-1", "STOPPED");
+        verify(sessions).updateStatus("sims_1", "owner-1", "RUNNING", "STOPPED");
         verify(sessions).deleteByIdForOwner("sims_1", "owner-1");
+    }
+
+    @Test
+    void aSecondConcurrentStopLosesTheStateTransitionInsteadOfSettlingAgain() {
+        // 两个并发 stop 都读到 RUNNING；只有第一个能把状态改成 STOPPED 并结算，
+        // 第二个的条件更新影响 0 行，必须抛冲突而不是再结算一次。
+        when(sessions.findByIdForOwner("sims_1", "owner-1"))
+                .thenReturn(Optional.of(sessionRecord("RUNNING")));
+        when(sessions.updateStatus("sims_1", "owner-1", "RUNNING", "STOPPED")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.stop("owner-1", "sims_1", false))
+                .isInstanceOf(SimulatorStateConflictException.class);
     }
 
     @Test

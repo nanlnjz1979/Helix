@@ -298,7 +298,9 @@ public class SimulatorSessionService {
         if ("STOPPED".equals(session.status())) {
             return SimulatorSessionResponse.from(session);
         }
-        if (!sessions.updateStatus(sessionId, ownerId, "STOPPED")) {
+        // 必须带 fromStatus 做条件更新：无状态谓词的 UPDATE 在并发下两个请求都会成功，
+        // 于是各自结算一次，资金账户被加回两次（现金 0、净值 1200 万的会话会变成 2400 万）。
+        if (!sessions.updateStatus(sessionId, ownerId, session.status(), "STOPPED")) {
             throw new SimulatorStateConflictException(sessionId);
         }
         // 结算：按当前总市值归还资金账户（尚未推进过时回退到启动资金），并记入流水
