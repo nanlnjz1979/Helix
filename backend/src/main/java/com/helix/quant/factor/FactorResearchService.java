@@ -365,8 +365,9 @@ public class FactorResearchService {
      * 接收网关上报的运行事件回调（内部接口）。
      *
      * <p>幂等与顺序：先按 celeryTaskId 校验来源（见 {@link #verifyTask}），再以单调递增 sequence
-     * 去重——序号不大于已记录值的事件直接丢弃，并以 callback_id 唯一约束兜底重复投递。终态运行不再
-     * 被事件改写；cancelling 期间除 cancelled 外只更新进度、不改变状态。</p>
+     * 去重——序号不大于已记录值的事件直接丢弃，并以 callback_id 唯一约束兜底重复投递。运行行在处理
+     * 期间加行锁，保证序号分配不被并发回调撞号。终态运行不再被事件改写；cancelling 期间除 cancelled
+     * 外只更新进度、不改变状态。</p>
      */
     @Transactional
     public void acceptEvent(String runId, Map<String, Object> event) {
@@ -374,7 +375,7 @@ public class FactorResearchService {
                 || !(event.get("sequence") instanceof Number sequence) || !(event.get("type") instanceof String type)) {
             throw new IllegalArgumentException("因子运行回调事件无效");
         }
-        Map<String, Object> run = rawRun(runId);
+        Map<String, Object> run = rawRunForUpdate(runId);
         verifyTask(run, event.get("celeryTaskId"));
         long seq = sequence.longValue();
         if (seq <= ((Number) run.get("callback_sequence")).longValue()) return;
@@ -413,7 +414,7 @@ public class FactorResearchService {
         if (!runId.equals(result.get("runId")) || !Set.of("succeeded", "failed", "cancelled").contains(result.get("status"))) {
             throw new IllegalArgumentException("因子运行结果无效");
         }
-        Map<String, Object> run = rawRun(runId);
+        Map<String, Object> run = rawRunForUpdate(runId);
         verifyTask(run, result.get("celeryTaskId"));
         Map<String, Object> requestSnapshot = objectMap(run.get("request_snapshot"));
         if (requestSnapshot.containsKey("contractVersion")) {
@@ -570,6 +571,21 @@ public class FactorResearchService {
     }
 
     // 内部回调路径专用：按 run_id 取原始行，不附加 owner 过滤（来源已由内部签名过滤器鉴权）。
+    /**
+     * 读取运行行并加行锁（{@code SELECT ... FOR UPDATE}）。
+     *
+     * <p>回调处理是「读 callback_sequence → 加一 → 插入 → 写回」的读-改-写。两个事件并发到达时会
+     * 算出同一个序号，撞上 {@code (run_id, sequence)} 唯一约束，被 {@code ON CONFLICT DO NOTHING}
+     * 静默吞掉——事件就此丢失，运行状态也停在上一条。行锁把同一运行的回调串行化，不同运行之间
+     * 互不阻塞。</p>
+     */
+    private Map<String, Object> rawRunForUpdate(String runId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT * FROM factor_research_runs WHERE run_id=? FOR UPDATE", runId);
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(runId);
+        return rows.get(0);
+    }
+
     private Map<String, Object> rawRun(String runId) {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM factor_research_runs WHERE run_id=?", runId);
         if (rows.isEmpty()) throw new FactorResearchNotFoundException(runId);

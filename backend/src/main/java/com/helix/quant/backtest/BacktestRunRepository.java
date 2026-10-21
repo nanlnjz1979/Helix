@@ -29,7 +29,17 @@ public interface BacktestRunRepository {
     /** 插入新运行；幂等键冲突时抛 DuplicateKeyException，由上层回查已有记录。 */
     BacktestRunSnapshot insert(BacktestRunSnapshot snapshot);
 
-    void updateStatus(String runId, BacktestRunStatus status, int progress, String currentStage);
+    /**
+     * 条件推进状态：仅当运行仍处于 {@code expected} 时才写入。
+     *
+     * <p>状态机的合法性判断是「先读后写」，读到的状态在写入时可能已经过时。回调并发到达时，
+     * 一条晚到的 running 事件会把刚写进去的 failed 又改回 running；带上读到的状态做谓词，
+     * 后到者影响 0 行，由调用方决定是否放弃副作用。</p>
+     *
+     * @return 是否真的发生了迁移
+     */
+    boolean updateStatus(String runId, BacktestRunStatus expected, BacktestRunStatus status,
+                         int progress, String currentStage);
 
     void recordErrorCode(String runId, String errorCode);
 

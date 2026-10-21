@@ -82,11 +82,16 @@ public class BacktestEventService {
         progress = Math.max(current.progress(), Math.min(100, progress));
         if (next == null || !canAdvance(current.status(), next)) {
             if ("progress".equalsIgnoreCase(event.type()) && !isTerminal(current.status())) {
-                runs.updateStatus(runId, current.status(), progress, stage);
+                // 只刷新进度：同样带上读到的状态，并发下状态已被推进时这次刷新作废，不能把状态改回去
+                runs.updateStatus(runId, current.status(), current.status(), progress, stage);
             }
             return new BacktestEventAcceptance(event.eventId(), false);
         }
-        runs.updateStatus(runId, next, progress, stage);
+        if (!runs.updateStatus(runId, current.status(), next, progress, stage)) {
+            // 状态已被并发事件推进（典型是一条 failed 已经落库，这条 running 才到）。
+            // 事件本身已入库留痕，但迁移和副作用都归赢家，这里不能再结算一次。
+            return new BacktestEventAcceptance(event.eventId(), false);
+        }
         if (isTerminal(next)) {
             if (quotaService != null) quotaService.release(current.ownerId(), runId);
             if (resourceUsage != null) {

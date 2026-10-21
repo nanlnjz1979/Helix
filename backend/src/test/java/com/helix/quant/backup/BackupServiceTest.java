@@ -69,7 +69,7 @@ class BackupServiceTest {
     }
 
     @Test
-    void unparseableDumpIsRecordedAsChecksumFailed(@TempDir Path dir) {
+    void unparseableDumpIsRecordedAsFailedSnapshot(@TempDir Path dir) {
         CommandRunner commands = mock(CommandRunner.class);
         // 第一次 pg_dump 成功；第二次 pg_restore --list 失败 → 校验 FAILED
         when(commands.run(anyList(), anyMap(), any()))
@@ -78,9 +78,12 @@ class BackupServiceTest {
 
         BackupService service = new BackupService(properties(dir), new BackupTarget("h", "5432", "helix", "u", "p"),
                 commands, repository, overviewWithRetention(30), CLOCK);
-        service.runBackup();
+        BackupService.BackupOutcome outcome = service.runBackup();
 
-        verify(repository).completeSnapshot(anyString(), eq("SUCCEEDED"), any(), anyLong(), eq("FAILED"));
+        // 校验失败必须整条记失败：记成 SUCCEEDED 会让巡检和恢复演练以为有可用备份。
+        assertThat(outcome.succeeded()).isFalse();
+        assertThat(outcome.message()).contains("校验失败");
+        verify(repository).completeSnapshot(anyString(), eq("FAILED"), any(), anyLong(), eq("FAILED"));
     }
 
     @Test

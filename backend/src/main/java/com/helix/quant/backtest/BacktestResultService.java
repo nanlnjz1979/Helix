@@ -107,7 +107,8 @@ public class BacktestResultService {
         boolean canTransition = canRecordTerminalResult(run.status());
         if ("succeeded".equals(result.status())) {
             if (canTransition) {
-                runs.updateStatus(runId, BacktestRunStatus.SUCCEEDED, 100, "result_persisted");
+                // 带读到的状态做谓词：并发下另一条回调已把运行推到终态时，这次不覆盖它的结论
+                runs.updateStatus(runId, run.status(), BacktestRunStatus.SUCCEEDED, 100, "result_persisted");
             }
             if (pointsLedger != null) {
                 pointsLedger.settle(run.ownerId(), runId, actualPoints(result, run), "backtest_succeeded");
@@ -116,7 +117,8 @@ public class BacktestResultService {
             boolean timedOut = "timed_out".equals(result.status());
             runs.recordErrorCode(runId, stableErrorCode(result.errorCode()));
             if (canTransition) {
-                runs.updateStatus(runId, timedOut ? BacktestRunStatus.TIMED_OUT : BacktestRunStatus.FAILED,
+                runs.updateStatus(runId, run.status(),
+                        timedOut ? BacktestRunStatus.TIMED_OUT : BacktestRunStatus.FAILED,
                         100, timedOut ? "result_timed_out" : "result_failed");
             }
             if (pointsLedger != null) {

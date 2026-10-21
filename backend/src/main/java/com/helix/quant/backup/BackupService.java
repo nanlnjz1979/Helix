@@ -73,8 +73,15 @@ public class BackupService {
         }
 
         long size = sizeOf(dump);
-        String checksumStatus = verifyDump(dump) ? "VERIFIED" : "FAILED";
-        repository.completeSnapshot(id, "SUCCEEDED", OffsetDateTime.now(clock), size, checksumStatus);
+        if (!verifyDump(dump)) {
+            // 校验失败说明 dump 结构不可解析，真出事时恢复必然失败。这种情况不能记 SUCCEEDED：
+            // 巡检、告警和恢复演练都以快照状态为准，记成功等于把坏备份当好备份，
+            // 等真正需要恢复时才发现没有可用备份。
+            repository.completeSnapshot(id, "FAILED", OffsetDateTime.now(clock), size, "FAILED");
+            return new BackupOutcome(id, false,
+                    "备份文件校验失败：pg_restore 无法解析 " + dump.getFileName() + "，已保留文件待排查");
+        }
+        repository.completeSnapshot(id, "SUCCEEDED", OffsetDateTime.now(clock), size, "VERIFIED");
         runPostBackupCommand();
         cleanupRetention();
         return new BackupOutcome(id, true, "备份成功");

@@ -134,9 +134,14 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     }
 
     @Override
-    public void updateStatus(String runId, BacktestRunStatus status, int progress, String currentStage) {
-        jdbc.update("UPDATE backtest_runs SET status = ?, progress = ?, current_stage = ? WHERE run_id = ?",
-                status.name().toLowerCase(), progress, currentStage, runId);
+    public boolean updateStatus(String runId, BacktestRunStatus expected, BacktestRunStatus status,
+                                int progress, String currentStage) {
+        // fromStatus 谓词不能省：状态库是共享的，两个回调可以同时读到 RUNNING，
+        // 一个写 FAILED、一个写 RUNNING，谁后写谁生效——结果取决于提交顺序而不是事实。
+        return jdbc.update("UPDATE backtest_runs SET status = ?, progress = ?, current_stage = ? "
+                        + "WHERE run_id = ? AND status = ?",
+                status.name().toLowerCase(), progress, currentStage, runId,
+                expected.name().toLowerCase()) == 1;
     }
 
     @Override

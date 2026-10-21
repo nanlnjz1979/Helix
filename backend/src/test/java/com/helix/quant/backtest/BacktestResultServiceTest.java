@@ -50,7 +50,8 @@ class BacktestResultServiceTest {
                 "startValue", 100000, "endValue", 101000, "totalReturn", 0.01,
                 "maxDrawdown", 0.02, "tradeCount", 1)));
 
-        verify(runs).updateStatus("bt_1", BacktestRunStatus.SUCCEEDED, 100, "result_persisted");
+        verify(runs).updateStatus("bt_1", BacktestRunStatus.QUEUED, BacktestRunStatus.SUCCEEDED,
+                100, "result_persisted");
     }
 
     @Test
@@ -63,7 +64,8 @@ class BacktestResultServiceTest {
 
         assertThat(accepted.duplicate()).isFalse();
         verify(results).insertIfAbsent(result);
-        verify(runs).updateStatus("bt_1", BacktestRunStatus.SUCCEEDED, 100, "result_persisted");
+        verify(runs).updateStatus("bt_1", BacktestRunStatus.PERSISTING, BacktestRunStatus.SUCCEEDED,
+                100, "result_persisted");
         verify(points).settle("usr_1", "bt_1", new BigDecimal("7"), "backtest_succeeded");
     }
 
@@ -107,7 +109,8 @@ class BacktestResultServiceTest {
 
         service.accept("bt_1", result);
 
-        verify(runs).updateStatus("bt_1", BacktestRunStatus.FAILED, 100, "result_failed");
+        verify(runs).updateStatus("bt_1", BacktestRunStatus.RUNNING, BacktestRunStatus.FAILED,
+                100, "result_failed");
         verify(points).refund("usr_1", "bt_1", "execution_failed");
     }
 
@@ -119,7 +122,7 @@ class BacktestResultServiceTest {
         BacktestResultAcceptance accepted = service.accept("bt_1", result(Map.of("totalReturn", 0.12)));
 
         assertThat(accepted.duplicate()).isTrue();
-        verify(runs, never()).updateStatus(anyString(), any(), anyInt(), anyString());
+        verify(runs, never()).updateStatus(anyString(), any(), any(), anyInt(), anyString());
         verifyNoInteractions(points);
     }
 
@@ -131,7 +134,7 @@ class BacktestResultServiceTest {
         service.accept("bt_1", result(Map.of("totalReturn", 0.12)));
 
         verify(points).settle("usr_1", "bt_1", new BigDecimal("7"), "backtest_succeeded");
-        verify(runs, never()).updateStatus(anyString(), any(), anyInt(), anyString());
+        verify(runs, never()).updateStatus(anyString(), any(), any(), anyInt(), anyString());
     }
 
     @Test
@@ -267,7 +270,8 @@ class BacktestResultServiceTest {
 
         service.accept("bt_1", timedOut);
 
-        verify(runs).updateStatus("bt_1", BacktestRunStatus.TIMED_OUT, 100, "result_timed_out");
+        verify(runs).updateStatus("bt_1", BacktestRunStatus.RUNNING, BacktestRunStatus.TIMED_OUT,
+                100, "result_timed_out");
         verify(runs).recordErrorCode("bt_1", "WALL_TIME_LIMIT_EXCEEDED");
         verify(points).refund("usr_1", "bt_1", "execution_timeout");
     }
