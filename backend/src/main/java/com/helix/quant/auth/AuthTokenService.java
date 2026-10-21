@@ -27,7 +27,8 @@ public class AuthTokenService implements AuthTokenPort {
 
     public AuthTokenService(String signingSecret, Clock clock, long accessTtlSeconds) {
         if (signingSecret == null || signingSecret.length() < 32) {
-            throw new IllegalArgumentException("认证签名密钥至少需要 32 个字符");
+            throw new IllegalArgumentException(
+                    "认证签名密钥未配置或过短：请通过 HELIX_AUTH_SIGNING_SECRET 注入至少 32 个字符的随机值");
         }
         this.signingKey = signingSecret.getBytes(StandardCharsets.UTF_8);
         this.clock = clock;

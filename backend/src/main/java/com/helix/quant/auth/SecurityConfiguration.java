@@ -23,7 +23,7 @@ public class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http, AuthTokenPort tokens,
                                             ApiAuthenticationEntryPoint authenticationEntryPoint,
                                             @Value("${helix.dev.user-header-enabled:false}") boolean devHeaderEnabled,
-                                            @Value("${helix.execution.internal-signing-secret:change-me-in-local-only-internal-secret}") String internalSecret) throws Exception {
+                                            @Value("${helix.execution.internal-signing-secret:}") String internalSecret) throws Exception {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authz -> {

@@ -15,7 +15,9 @@ public final class InternalRequestSignatureVerifier {
     private final String secret;
 
     public InternalRequestSignatureVerifier(String secret) {
-        if (secret == null || secret.isBlank()) throw new IllegalArgumentException("内部签名密钥不能为空");
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalArgumentException("内部签名密钥未配置：请通过 HELIX_INTERNAL_SIGNING_SECRET 注入随机值");
+        }
         this.secret = secret;
     }
 

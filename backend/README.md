@@ -23,14 +23,21 @@ HELIX_E2E_ADMIN_PASSWORD=密码管理器生成的16位以上随机密码
 
 ## 启动
 
-需要 Java 21 和 Maven。先启动隔离的 PostgreSQL，并配置稳定的 MFA 加密密钥，再执行：
+需要 Java 21 和 Maven。先启动隔离的 PostgreSQL，再执行：
 
 ```bash
-export HELIX_AUTH_MFA_ENCRYPTION_KEY="$(openssl rand -base64 32)"
-./scripts/helix-java21.sh mvn spring-boot:run
+./scripts/helix-dev.sh ./scripts/helix-java21.sh mvn spring-boot:run
 ```
 
-`HELIX_AUTH_MFA_ENCRYPTION_KEY` 必须在后续重启时保持不变，否则已保存的 MFA 密文无法解密。首次管理员 bootstrap 还要求邮箱格式的账号和至少 16 位、排除常见词与账号信息的随机密码；固定默认密码不会通过校验。
+`helix-dev.sh` 首次运行会在仓库根目录生成 `.helix-dev.env`（已 git 忽略），写入
+`HELIX_AUTH_SIGNING_SECRET`、`HELIX_AUTH_MFA_ENCRYPTION_KEY`、`HELIX_INTERNAL_SIGNING_SECRET`
+三个随机密钥，之后每次复用同一份再执行命令。
+
+这三个变量**没有默认值**，缺失时应用启动即失败并指出缺的是哪一个。曾经留过 `change-me` 占位串，
+它能通过 32 字符长度校验，漏配环境变量时就会用一个人人皆知的密钥签名，令牌可被伪造——所以删掉了。
+`HELIX_AUTH_MFA_ENCRYPTION_KEY` 必须在后续重启时保持不变，否则已保存的 MFA 密文无法解密。
+
+`HELIX_MAIL_PASSWORD`（QQ 邮箱授权码）同样没有默认值，开启邮件时需显式注入。首次管理员 bootstrap 还要求邮箱格式的账号和至少 16 位、排除常见词与账号信息的随机密码；固定默认密码不会通过校验。
 
 `HELIX_ADMIN_BOOTSTRAP_ENABLED` 只控制管理员初始化/恢复流程，不是 MFA 开关。首次初始化时，服务从 `HELIX_E2E_ADMIN_EMAIL` 和 `HELIX_E2E_ADMIN_PASSWORD` 读取管理员凭据，密码以 BCrypt 哈希写入数据库，并要求首次登录改密。bootstrap guard 完成后，普通启动不会覆盖已有密码。
 

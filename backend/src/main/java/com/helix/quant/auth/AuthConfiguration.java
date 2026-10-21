@@ -21,8 +21,8 @@ public class AuthConfiguration {
         return new MfaSecretCipher(encryptionKey);
     }
     @Bean AuthTokenService authTokenService(
-            // 默认值为仅供本地开发的占位密钥，生产环境必须通过配置覆盖。
-            @Value("${helix.auth.signing-secret:change-me-in-local-only-01234567890123456789}") String secret,
+            // 不设默认值：占位串一旦能通过长度校验，漏配环境变量时就会用公开密钥签名。
+            @Value("${helix.auth.signing-secret:}") String secret,
             Clock clock,
             // 访问令牌有效期，单位秒，默认 900（15 分钟）。
             @Value("${helix.auth.access-ttl-seconds:900}") long ttl) { return new AuthTokenService(secret, clock, ttl); }

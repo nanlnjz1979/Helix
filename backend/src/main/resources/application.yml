@@ -16,9 +16,10 @@ spring:
     test-connection: false
     host: ${HELIX_MAIL_HOST:smtp.qq.com}
     port: ${HELIX_MAIL_PORT:465}
-    username: ${HELIX_MAIL_USERNAME:291645836@qq.com}
-    # 这里必须填 QQ 邮箱授权码，不是 QQ 登录密码；真实授权码只通过环境变量注入。
-    password: ${HELIX_MAIL_PASSWORD:ybkfanxcarifbjbe}
+    username: ${HELIX_MAIL_USERNAME:}
+    # 这里必须填 QQ 邮箱授权码，不是 QQ 登录密码。
+    # 不提供默认值：授权码只通过环境变量注入，缺失时发信会在运行时失败，而不是用仓库里那把。
+    password: ${HELIX_MAIL_PASSWORD:}
     properties:
       mail.smtp.auth: ${HELIX_MAIL_SMTP_AUTH:true}
       mail.smtp.ssl.enable: ${HELIX_MAIL_SMTP_SSL_ENABLED:true}
@@ -43,19 +44,21 @@ helix:
     # 仅供本地开发联调使用的身份适配器。非本地环境必须保持关闭。
     user-header-enabled: ${HELIX_DEV_USER_HEADER_ENABLED:false}
   auth:
-    signing-secret: ${HELIX_AUTH_SIGNING_SECRET:change-me-in-local-only-01234567890123456789}
+    # 无默认值。曾经留过一个 change-me 占位串，它能通过 32 字符长度校验，
+    # 于是漏配环境变量时会用一个人人皆知的密钥签名，令牌可被伪造。缺失时启动即失败。
+    signing-secret: ${HELIX_AUTH_SIGNING_SECRET:}
     access-ttl-seconds: ${HELIX_AUTH_ACCESS_TTL_SECONDS:900}
     mail:
       # 启用后使用 SMTP 发送邮箱验证和密码重置邮件；默认关闭，使用时显式设置为 true。
       enabled: ${HELIX_MAIL_ENABLED:true}
       # 发件人地址，通常应与 SMTP 登录邮箱一致。
-      from: ${HELIX_MAIL_FROM:${HELIX_MAIL_USERNAME:291645836@qq.com}}
+      from: ${HELIX_MAIL_FROM:${HELIX_MAIL_USERNAME:}}
       # 邮件链接使用的前端公网地址，不要填写后端 API 地址。
       reset-base-url: ${HELIX_PASSWORD_RESET_BASE_URL:http://47.97.155.189:8085}
     # MFA 加密密钥与管理员 bootstrap 相互独立。
     # 必须是稳定的 Base64 编码 32 字节密钥，应从密钥管理器注入。
     # 修改密钥会导致已保存的 MFA 密文无法解密。
-    mfa-encryption-key: ${HELIX_AUTH_MFA_ENCRYPTION_KEY:rQCCp1KVRiQDEonsFpQlt10WA9yJ5zOAa/Ac/5f/8vg=}
+    mfa-encryption-key: ${HELIX_AUTH_MFA_ENCRYPTION_KEY:}
     bootstrap:
       # 一次性管理员初始化开关，默认关闭。
       enabled: ${HELIX_ADMIN_BOOTSTRAP_ENABLED:false}
@@ -72,13 +75,13 @@ helix:
       password: ${HELIX_E2E_ADMIN_PASSWORD:}
   execution:
     outbox-poll-ms: ${HELIX_OUTBOX_POLL_MS:1000}
-    internal-signing-secret: ${HELIX_INTERNAL_SIGNING_SECRET:change-me-in-local-only-internal-secret}
+    internal-signing-secret: ${HELIX_INTERNAL_SIGNING_SECRET:}
     gateway:
       enabled: ${HELIX_EXECUTION_GATEWAY_ENABLED:false}
       base-url: ${HELIX_EXECUTION_GATEWAY_URL:}
       request-timeout-ms: ${HELIX_EXECUTION_GATEWAY_TIMEOUT_MS:5000}
       ops-timeout-ms: ${HELIX_EXECUTION_GATEWAY_OPS_TIMEOUT_MS:1000}
-      signing-secret: ${HELIX_EXECUTION_GATEWAY_SIGNING_SECRET:${HELIX_INTERNAL_SIGNING_SECRET:change-me-in-local-only-internal-secret}}
+      signing-secret: ${HELIX_EXECUTION_GATEWAY_SIGNING_SECRET:${HELIX_INTERNAL_SIGNING_SECRET:}}
   simulator:
     catch-up-jobs:
       # Durable catch-up progresses one day per pass; it remains independent of the session auto-advance scan.

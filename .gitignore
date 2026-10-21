@@ -173,3 +173,6 @@ screenlog.*
 
 # Playwright 全部产物（上面只忽略了 release-gate / test-agent 两个子目录）
 test-results/
+
+# 本地开发密钥（scripts/helix-dev.sh 生成）
+.helix-dev.env

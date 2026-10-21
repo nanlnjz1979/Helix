@@ -27,7 +27,8 @@ public class MfaSecretCipher {
     /** 以 Base64 编码的 32 字节密钥构造；密钥缺失、非 Base64 或长度不符时抛 IllegalArgumentException。 */
     public MfaSecretCipher(String base64Key) {
         if (base64Key == null || base64Key.isBlank()) {
-            throw new IllegalArgumentException("MFA 加密密钥未配置");
+            throw new IllegalArgumentException(
+                    "MFA 加密密钥未配置：请通过 HELIX_AUTH_MFA_ENCRYPTION_KEY 注入 Base64 编码的 32 字节密钥");
         }
         byte[] decoded;
         try {
