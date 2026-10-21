@@ -67,7 +67,12 @@ class BacktestLogControllerTest {
                         .header("X-Helix-User-Id", "user-1")
                         .param("cursor", "5")
                         .param("limit", "25"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].sequence").value(7));
+
+        // 开发态用户头要原样传给 service，游标和上限也不能被丢掉。
+        verify(service).list("bt_1", "user-1", "5", 25);
+        verify(permissions).requirePermission("user-1", "BACKTEST_READ");
     }
 
     @Test

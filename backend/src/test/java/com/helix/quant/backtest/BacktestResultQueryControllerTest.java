@@ -41,7 +41,13 @@ class BacktestResultQueryControllerTest {
                         java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), "sha256:x")));
 
         mockMvc.perform(get("/api/v1/backtests/bt_1/result").header("X-Helix-User-Id", "usr_1"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                // 只断言 200 的话，返回空对象或错字段都能过——把关键字段钉住。
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.resultId").value("res_1"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.runId").value("bt_1"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("succeeded"));
+
+        verify(service).getForOwner("bt_1", "usr_1");
     }
 
     @Test
