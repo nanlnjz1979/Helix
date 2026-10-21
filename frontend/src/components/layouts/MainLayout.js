@@ -7,7 +7,6 @@ import {
   DashboardOutlined,
   CodeOutlined,
   ExperimentOutlined,
-  SwapOutlined,
   UserOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -75,12 +74,6 @@ const MainLayout = ({ children }) => {
       icon: <ExperimentOutlined />,
       label: '策略回测',
       onClick: () => navigate('/backtest')
-    },
-    {
-      key: 'trading',
-      icon: <SwapOutlined />,
-      label: '自动交易',
-      onClick: () => navigate('/trading')
     },
     {
       key: 'faq',

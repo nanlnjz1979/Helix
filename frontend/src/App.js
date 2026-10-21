@@ -15,7 +15,6 @@ import BacktestRunDetail from './pages/BacktestRunDetail';
 import BacktestRunList from './pages/BacktestRunList';
 import BacktestComparison from './pages/BacktestComparison';
 import FactorResearch from './pages/FactorResearch';
-import Trading from './pages/Trading';
 import Profile from './pages/Profile';
 import SecurityCenter from './pages/SecurityCenter';
 import Entitlements from './pages/Entitlements';
@@ -471,13 +470,6 @@ function App() {
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
               <DevelopmentInProgress featureName="系统公告" />
-            </HelixWorkspaceLayout>
-          </AuthPrivateRoute>
-        } />
-        <Route path="/trading" element={
-          <AuthPrivateRoute>
-            <HelixWorkspaceLayout>
-              <Trading />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />
