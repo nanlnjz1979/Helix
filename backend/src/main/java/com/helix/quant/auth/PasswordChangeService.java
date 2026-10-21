@@ -53,6 +53,9 @@ public class PasswordChangeService {
             throw new AuthenticationFailureException("密码修改挑战无效或已消费");
         }
         users.updateCredentials(user.id(), user.email(), passwords.hash(rawPassword), false, now());
+        // 强制改密（通常是管理员重置口令）后，旧会话必须立刻作废：
+        // 否则重置之前流出去的 refresh token 还能继续换新令牌，等于没重置。
+        sessions.revokeAllForUser(user.id(), "password_changed");
         if (mfa != null && mfa.isEnabled(user.id())) return mfa.createChallenge(user.id());
         AuthSessionResponse response = issueSession(new UserRecord(user.id(), user.email(), "updated", user.status(), false, now(), user.createdAt()));
         // 强制改密完成后直接签发会话，等同一次登录完成，累加登录次数（走 MFA 分支时由 MfaService 累加）。
@@ -69,7 +72,8 @@ public class PasswordChangeService {
      * {@link PasswordChangeValidationException} 而不是认证失败异常（后者对外会被抹成「认证失败」）。</p>
      */
     @Transactional
-    public void changeWithCurrentPassword(String userId, String currentPassword, String newPassword) {
+    public void changeWithCurrentPassword(String userId, String currentSessionId,
+                                          String currentPassword, String newPassword) {
         UserRecord user = users.findById(userId)
                 .filter(candidate -> "active".equals(candidate.status()))
                 .orElseThrow(() -> new AuthenticationFailureException("账号不可用"));
@@ -78,6 +82,13 @@ public class PasswordChangeService {
         }
         validateSelfServicePassword(newPassword, currentPassword);
         users.updateCredentials(user.id(), user.email(), passwords.hash(newPassword), false, now());
+        // 改密后让其他设备下线，当前设备保留——否则被盗的 refresh token 在受害者改密后
+        // 仍能换出新令牌，改密就白改了。
+        if (currentSessionId == null || currentSessionId.isBlank()) {
+            sessions.revokeAllForUser(user.id(), "password_changed");
+        } else {
+            sessions.revokeAllExcept(user.id(), currentSessionId, "password_changed");
+        }
     }
 
     /** 自助改密的口令强度：与注册一致，另禁止新旧相同。 */

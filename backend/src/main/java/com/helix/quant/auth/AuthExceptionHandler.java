@@ -20,6 +20,13 @@ public class AuthExceptionHandler {
                 .body(new ErrorResponse("AUTHENTICATION_ERROR", "认证失败", UUID.randomUUID().toString()));
     }
 
+    @ExceptionHandler(TooManyLoginAttemptsException.class)
+    ResponseEntity<ErrorResponse> tooManyAttempts(TooManyLoginAttemptsException exception) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", "300")
+                .body(new ErrorResponse("TOO_MANY_ATTEMPTS", exception.getMessage(), UUID.randomUUID().toString()));
+    }
+
     @ExceptionHandler(EmailNotVerifiedException.class)
     ResponseEntity<ErrorResponse> emailNotVerified(EmailNotVerifiedException exception) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)

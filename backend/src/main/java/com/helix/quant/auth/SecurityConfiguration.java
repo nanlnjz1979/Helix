@@ -21,11 +21,12 @@ import org.springframework.beans.factory.annotation.Value;
 public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, AuthTokenPort tokens,
+                                            SessionRepository sessions,
                                             ApiAuthenticationEntryPoint authenticationEntryPoint,
                                             @Value("${helix.dev.user-header-enabled:false}") boolean devHeaderEnabled,
                                             @Value("${helix.execution.internal-signing-secret:}") String internalSecret) throws Exception {
         return http.csrf(csrf -> csrf.disable())
-                .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(sessionPolicy -> sessionPolicy.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authz -> {
                     authz.requestMatchers("/api/v1/my/templates", "/api/v1/my/templates/**").authenticated();
                     authz.requestMatchers("/health/**", "/api/v1/auth/**", "/api/v1/templates", "/api/v1/templates/*",
@@ -38,7 +39,7 @@ public class SecurityConfiguration {
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new DevUserHeaderAuthenticationFilter(devHeaderEnabled),
                         UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(new BearerAuthenticationFilter(tokens), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new BearerAuthenticationFilter(tokens, sessions), UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 }

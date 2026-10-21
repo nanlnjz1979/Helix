@@ -14,6 +14,8 @@ import java.time.Clock;
 public class AuthConfiguration {
     // 统一时钟：全部认证时间判定走 UTC，避免宿主机时区差异导致令牌/挑战过期判断不一致。
     @Bean Clock authClock() { return Clock.systemUTC(); }
+    /** 登录失败限速；与认证共用同一个 UTC 时钟，便于测试注入固定时间。 */
+    @Bean LoginAttemptLimiter loginAttemptLimiter(Clock clock) { return new LoginAttemptLimiter(clock); }
     @Bean TotpProvider totpProvider() { return new LibraryTotpProvider(); }
     // 缺省为空字符串，此时 MfaSecretCipher 构造即失败（fail-fast）：启用 MFA 前必须配置该密钥。
     @Bean MfaSecretCipher mfaSecretCipher(

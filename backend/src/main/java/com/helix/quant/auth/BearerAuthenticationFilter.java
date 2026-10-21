@@ -17,14 +17,22 @@ import java.io.IOException;
  */
 public class BearerAuthenticationFilter extends OncePerRequestFilter {
     private final AuthTokenPort tokens;
-    public BearerAuthenticationFilter(AuthTokenPort tokens) { this.tokens = tokens; }
+    private final SessionRepository sessions;
+    public BearerAuthenticationFilter(AuthTokenPort tokens, SessionRepository sessions) {
+        this.tokens = tokens;
+        this.sessions = sessions;
+    }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7)) {
             try {
                 AuthPrincipal principal = tokens.parseAccessToken(header.substring(7).trim());
-                var authentication = new UsernamePasswordAuthenticationToken(principal, null, AuthorityUtils.NO_AUTHORITIES);
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                // 签名有效不等于会话还有效：登出、改密、管理员禁用账号之后，令牌必须立刻失效，
+                // 而不是继续用到过期。代价是每个已认证请求多一次主键查询（sessions JOIN users）。
+                if (sessions.isUsable(principal.sessionId(), principal.userId())) {
+                    var authentication = new UsernamePasswordAuthenticationToken(principal, null, AuthorityUtils.NO_AUTHORITIES);
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             } catch (AuthenticationFailureException ignored) {
                 // Security chain returns 401 for protected routes; public routes remain accessible.
             }

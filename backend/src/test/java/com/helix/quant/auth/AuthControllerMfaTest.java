@@ -20,7 +20,7 @@ class AuthControllerMfaTest {
     @BeforeEach
     void setUp() {
         service = mock(AuthService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(service))
+        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(service, new LoginAttemptLimiter(java.time.Clock.systemUTC())))
                 .setControllerAdvice(new AuthExceptionHandler(), new AuthorizationExceptionHandler()).build();
     }
 

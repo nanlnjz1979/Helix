@@ -121,6 +121,7 @@ class AuthServiceTest {
         when(sessions.findById(session.id())).thenReturn(Optional.of(session));
         when(sessions.findUser(session.userId())).thenReturn(Optional.of(user));
         when(tokens.hashRefreshToken("refresh-old")).thenReturn("hash-old");
+        when(sessions.revoke(session.id(), "rotated")).thenReturn(true);
         when(tokens.issueRefreshToken(any(SessionRecord.class))).thenReturn("refresh-new");
         when(tokens.issueAccessToken(any(UserRecord.class), any(SessionRecord.class))).thenReturn("access-new");
         when(sessions.insert(any(SessionRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -130,6 +131,24 @@ class AuthServiceTest {
         assertThat(response.refreshToken()).isEqualTo("refresh-new");
         verify(sessions).revoke(session.id(), "rotated");
         verify(sessions).insert(any(SessionRecord.class));
+    }
+
+    @Test
+    void refreshRejectsWhenAnotherRequestAlreadyRotatedTheSameToken() {
+        // 同一个 refresh token 被并发提交两次：撤销是抢占式的，第二个拿不到撤销权就必须被拒，
+        // 否则一个令牌能换出两个会话，旧的也无法回收。
+        UserRecord user = user();
+        SessionRecord session = session();
+        when(tokens.verifyRefreshToken("refresh-old")).thenReturn(session.id());
+        when(sessions.findById(session.id())).thenReturn(Optional.of(session));
+        when(sessions.findUser(session.userId())).thenReturn(Optional.of(user));
+        when(tokens.hashRefreshToken("refresh-old")).thenReturn("hash-old");
+        when(sessions.revoke(session.id(), "rotated")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.refresh("refresh-old"))
+                .isInstanceOf(AuthenticationFailureException.class);
+
+        verify(sessions, never()).insert(any(SessionRecord.class));
     }
 
     private static UserRecord user() {

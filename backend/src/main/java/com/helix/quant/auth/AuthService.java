@@ -28,6 +28,12 @@ public class AuthService {
     private final PasswordChangeService passwordChanges;
     private final EmailVerificationService emailVerification;
     private final Clock clock;
+    /**
+     * 账号不存在时用来「陪跑」一次哈希比较的占位值。
+     * 不这么做的话，未注册邮箱会在 BCrypt 之前就短路返回，响应时间明显短于已注册邮箱，
+     * 等于把「这个邮箱有没有注册」告诉任何人。
+     */
+    private final String absentAccountHash;
 
     public AuthService(UserRepository users, SessionRepository sessions, AuthTokenPort tokens,
                        PasswordService passwords, Clock clock) {
@@ -49,6 +55,7 @@ public class AuthService {
         this.passwordChanges = passwordChanges;
         this.emailVerification = emailVerification;
         this.clock = clock;
+        this.absentAccountHash = passwords.hash("helix-absent-account-placeholder");
     }
 
     public AuthService(UserRepository users, SessionRepository sessions, AuthTokenPort tokens,
@@ -92,7 +99,12 @@ public class AuthService {
     public AuthSessionResponse login(String email, String rawPassword) {
         UserRecord user = users.findByEmail(normalizeEmail(email))
                 .filter(candidate -> "active".equals(candidate.status()))
-                .orElseThrow(() -> new AuthenticationFailureException("账号或密码错误"));
+                .orElse(null);
+        if (user == null) {
+            // 陪跑一次同等代价的哈希比较再报错，避免用响应时间判断邮箱是否已注册。
+            passwords.matches(rawPassword, absentAccountHash);
+            throw new AuthenticationFailureException("账号或密码错误");
+        }
         if (!passwords.matches(rawPassword, user.passwordHash())) {
             throw new AuthenticationFailureException("账号或密码错误");
         }
@@ -125,7 +137,11 @@ public class AuthService {
         UserRecord user = sessions.findUser(old.userId())
                 .filter(candidate -> "active".equals(candidate.status()))
                 .orElseThrow(() -> new AuthenticationFailureException("账号不可用"));
-        sessions.revoke(old.id(), "rotated");
+        // 抢占式撤销：并发提交同一个 refresh token 时只有一个能撤销成功，
+        // 另一个必须被拒绝，否则一个令牌能换出两个会话。
+        if (!sessions.revoke(old.id(), "rotated")) {
+            throw new AuthenticationFailureException("刷新令牌无效或已撤销");
+        }
         return issueSession(user);
     }
 

@@ -54,7 +54,7 @@ public class CurrentUserController {
     public ResponseEntity<Void> changePassword(Authentication authentication,
                                                @RequestBody(required = false) ChangePasswordRequest request) {
         AuthPrincipal principal = requirePrincipal(authentication);
-        passwordChanges.changeWithCurrentPassword(principal.userId(),
+        passwordChanges.changeWithCurrentPassword(principal.userId(), principal.sessionId(),
                 request == null ? null : request.currentPassword(),
                 request == null ? null : request.newPassword());
         return ResponseEntity.noContent().build();
