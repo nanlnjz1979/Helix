@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import * as echarts from 'echarts';
@@ -1055,3 +1055,71 @@ test('says so when the overlaid symbol has no position snapshots', async () => {
 
   expect(await screen.findByText(/没有该股的持仓快照/)).toBeInTheDocument();
 }, 30000);
+
+test('collapses rapid symbol typing into a single trades request', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockResolvedValue({
+    items: [{ tradeId: 'tr_1', symbol: '000001.SZ' }], nextCursor: null, hasNext: false
+  });
+  typedBacktestClient.getPositions.mockResolvedValue({ date: '2026-08-13', items: [] });
+
+  renderPage();
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+
+  // 盈亏面板会以 pageSize=100 全量翻页，只统计筛选请求（pageSize=20）才不会互相干扰。
+  const filterCalls = () => typedBacktestClient.getTrades.mock.calls.filter(([, query]) => query?.pageSize === 20);
+  const before = filterCalls().length;
+
+  const input = screen.getByLabelText('交易标的');
+  fireEvent.change(input, { target: { value: '6' } });
+  fireEvent.change(input, { target: { value: '60' } });
+  fireEvent.change(input, { target: { value: '600' } });
+
+  await waitFor(() => expect(filterCalls()).toHaveLength(before + 1), { timeout: 3000 });
+  expect(filterCalls()[before][1]).toEqual(expect.objectContaining({ symbol: '600' }));
+}, 20000);
+
+test('ignores a slow response that belongs to an older filter', async () => {
+  typedBacktestClient.getResult.mockResolvedValue({
+    runId: 'bt_1', status: 'succeeded', summary: {},
+    series: { equityCurve: [], benchmarkCurve: [] }, warnings: [], runtime: {}
+  });
+  typedBacktestClient.getBilling.mockResolvedValue({ status: 'pending' });
+  typedBacktestClient.getUsage.mockResolvedValue({});
+  typedBacktestClient.getTrades.mockResolvedValue({
+    items: [{ tradeId: 'tr_1', symbol: '000001.SZ' }], nextCursor: null, hasNext: false
+  });
+  typedBacktestClient.getPositions.mockResolvedValue({ date: '2026-08-13', items: [] });
+
+  renderPage();
+  expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
+
+  const slow = deferred();
+  let filterCall = 0;
+  typedBacktestClient.getTrades.mockImplementation((_runId, query) => {
+    if (query?.pageSize !== 20) return Promise.resolve({ items: [], nextCursor: null, hasNext: false });
+    filterCall += 1;
+    if (filterCall === 1) return slow.promise;
+    return Promise.resolve({
+      items: [{ tradeId: 'tr_fast', symbol: '600519.SH' }], nextCursor: null, hasNext: false
+    });
+  });
+
+  const input = screen.getByLabelText('交易标的');
+  fireEvent.change(input, { target: { value: '000001' } });
+  await waitFor(() => expect(filterCall).toBe(1));
+  fireEvent.change(input, { target: { value: '600519' } });
+  expect(await screen.findByText('600519.SH')).toBeInTheDocument();
+
+  // 第一次筛选的响应现在才回来：序号更旧，必须被丢弃，不能把 600519 的结果盖回去。
+  await act(async () => {
+    slow.resolve({ items: [{ tradeId: 'tr_stale', symbol: '000002.SZ' }], nextCursor: null, hasNext: false });
+  });
+  expect(screen.getByText('600519.SH')).toBeInTheDocument();
+  expect(screen.queryByText('000002.SZ')).not.toBeInTheDocument();
+}, 20000);

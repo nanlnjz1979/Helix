@@ -6,6 +6,9 @@ import '@testing-library/jest-dom';
 import FactorResearch, { buildFactorSelectionTree, matchesPortfolioSnapshot } from './FactorResearch';
 import { typedDatasetClient, typedFactorResearchClient, typedStrategyClient } from '../services/typedHelixApi';
 
+// 整页集成测试渲染较重（表格 + 图表 + 轮询），默认 5000ms 容易被同步渲染饿死。
+jest.setTimeout(20000);
+
 jest.mock('echarts-for-react', () => function MockChart({ 'data-testid': testId }) {
   return <div data-testid={testId || 'factor-chart'} />;
 });
@@ -468,3 +471,35 @@ test('renders monthly and yearly factor stability summaries', async () => {
   await userEvent.click(screen.getByRole('tab', { name: '按年' }));
   expect(screen.getByText('2026')).toBeInTheDocument();
 });
+
+test('ignores a slow run detail that resolves after a newer selection', async () => {
+  const slowRun = {
+    runId: 'fr_slow', factorVersionId: factors[0].versionId, status: 'running',
+    progress: 10, stage: 'running', analysisType: 'factor_evaluation'
+  };
+  const fastRun = {
+    runId: 'fr_fast', factorVersionId: factors[0].versionId, status: 'succeeded',
+    progress: 100, stage: 'completed', analysisType: 'factor_evaluation'
+  };
+  typedFactorResearchClient.listRuns.mockResolvedValue([slowRun, fastRun]);
+  const slow = deferred();
+  typedFactorResearchClient.getRun.mockImplementation((runId) => (
+    runId === 'fr_slow' ? slow.promise : Promise.resolve(fastRun)
+  ));
+  typedFactorResearchClient.getResult.mockResolvedValue({
+    factor: {}, universe: {}, coverage: {}, warnings: [], summary: {}, series: []
+  });
+
+  renderPage();
+  // 运行记录在独立页签下，先切过去才能点到具体运行。
+  await userEvent.click(await screen.findByRole('tab', { name: '运行记录' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'fr_slow' }));
+  // 选中运行会跳到结果页签，回运行记录再选第二个。
+  await userEvent.click(await screen.findByRole('tab', { name: '运行记录' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'fr_fast' }));
+  await waitFor(() => expect(document.querySelector('.factor-run-detail')).toHaveTextContent('fr_fast'));
+
+  // 先点的那个运行现在才返回详情：序号更旧，必须丢弃，不能把选中的运行改回去。
+  await act(async () => { slow.resolve(slowRun); });
+  expect(document.querySelector('.factor-run-detail')).toHaveTextContent('fr_fast');
+}, 20000);

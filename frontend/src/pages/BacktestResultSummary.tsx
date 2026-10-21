@@ -148,6 +148,8 @@ type QualityState = components['schemas']['BacktestQualityReport'];
 type QualityAlert = components['schemas']['BacktestQualityAlert'];
 type DetailTabKey = 'overview' | 'trades' | 'positions';
 const TRADE_PAGE_SIZE = 20;
+// 筛选条件变化后的合并窗口：连续敲字只发最后一次，避免每个字符一次请求。
+const FILTER_DEBOUNCE_MS = 300;
 // 个股盈亏聚合按 /trades 的最大页长拉，减少串行翻页次数；页数上限兜住极端高频策略。
 const PNL_PAGE_SIZE = 100;
 const PNL_MAX_PAGES = 40;
@@ -509,10 +511,18 @@ export default function BacktestResultSummary() {
   const pnlLoadingRef = useRef<string | null>(null);
   const { theme } = useThemePreference();
   const darkTheme = theme === 'dark';
+  // 图表用色：暗色面板的底色是 #111A1E，原来的深墨蓝净值线在它上面只有约 1.2:1 对比度，
+  // 等于看不见。亮色沿用原来的墨蓝，暗色换成浅墨。
+  const chartInk = useMemo(() => (darkTheme
+    ? { nav: '#E6EDF3', benchmark: '#9AA7B4', emphasis: '#E6EDF3' }
+    : { nav: '#1A2332', benchmark: '#5C6B7A', emphasis: '#1A2332' }), [darkTheme]);
   const [tradePage, setTradePage] = useState<TradePageState | null>(null);
   const [tradePageNumber, setTradePageNumber] = useState(1);
   const [tradeLoading, setTradeLoading] = useState(false);
   const tradeCursors = useRef<Array<string | null>>([null]);
+  // 查询序号：筛选条件连续变化、或翻页点得很快时，先发出的慢响应不能盖掉后发的结果。
+  const tradeRequest = useRef(0);
+  const positionRequest = useRef(0);
   const [tradeSymbol, setTradeSymbol] = useState('');
   const [tradeSide, setTradeSide] = useState<TradeQuery['side']>();
   const [tradeDate, setTradeDate] = useState('');
@@ -677,10 +687,14 @@ export default function BacktestResultSummary() {
   const loadTrades = useCallback(async (page = 1, symbolOverride?: string) => {
     if (!runId) return;
     const requestRunId = runId;
+    const requestId = ++tradeRequest.current;
     // symbolOverride 让「点 treemap 格子跳明细」能在 setTradeSymbol 生效前就用新标的查询。
     const symbol = symbolOverride ?? tradeSymbol;
     const cursor = page > 1 ? tradeCursors.current[page - 1] : null;
     if (page > 1 && !cursor) return;
+    // 只有最后一次发出的请求才有权写状态：否则连打三个字符时，第一个字符的慢响应
+    // 会最后落地，把筛选结果和页码一起改回去。
+    const isCurrent = () => requestId === tradeRequest.current && activeRunIdRef.current === requestRunId;
     setTradeLoading(true);
     try {
       const nextTradePage = await typedBacktestClient.getTrades(runId, {
@@ -690,24 +704,26 @@ export default function BacktestResultSummary() {
         side: tradeSide || undefined,
         date: tradeDate || undefined
       }, currentDevelopmentUserId());
-      if (activeRunIdRef.current !== requestRunId) return;
+      if (!isCurrent()) return;
       if (page === 1) tradeCursors.current = [null];
       if (nextTradePage.nextCursor) tradeCursors.current[page] = nextTradePage.nextCursor;
       setTradePageNumber(page);
       setTradePage(nextTradePage);
     } catch (loadError) {
-      if (activeRunIdRef.current === requestRunId) {
+      if (isCurrent()) {
         setTradePageNumber(page);
         setTradePage({ items: [], nextCursor: null, hasNext: false, error: resultErrorMessage(loadError) });
       }
     } finally {
-      if (activeRunIdRef.current === requestRunId) setTradeLoading(false);
+      if (isCurrent()) setTradeLoading(false);
     }
   }, [runId, tradeDate, tradeSide, tradeSymbol]);
 
   const loadLastTradePage = useCallback(async () => {
     if (!runId || !tradePage?.hasNext || tradeLoading) return;
     const requestRunId = runId;
+    const requestId = ++tradeRequest.current;
+    const isCurrent = () => requestId === tradeRequest.current && activeRunIdRef.current === requestRunId;
     const visited = new Set<string>();
     let page = tradePageNumber;
     let cursor = tradePage.nextCursor;
@@ -726,37 +742,39 @@ export default function BacktestResultSummary() {
           side: tradeSide || undefined,
           date: tradeDate || undefined
         }, currentDevelopmentUserId());
-        if (activeRunIdRef.current !== requestRunId) return;
+        if (!isCurrent()) return;
         page = nextPageNumber;
         cursor = lastPage.nextCursor;
       }
       setTradePageNumber(page);
       setTradePage(lastPage);
     } catch (loadError) {
-      if (activeRunIdRef.current === requestRunId) {
+      if (isCurrent()) {
         setTradePage({ ...lastPage, error: resultErrorMessage(loadError) });
       }
     } finally {
-      if (activeRunIdRef.current === requestRunId) setTradeLoading(false);
+      if (isCurrent()) setTradeLoading(false);
     }
   }, [runId, tradeDate, tradePage, tradePageNumber, tradeSide, tradeSymbol, tradeLoading]);
 
   const loadPositions = useCallback(async (date = positionDate) => {
     if (!runId) return;
     const requestRunId = runId;
+    const requestId = ++positionRequest.current;
+    const isCurrent = () => requestId === positionRequest.current && activeRunIdRef.current === requestRunId;
     const requestedDate = date || undefined;
     setPositionLoading(true);
     try {
       const nextPositionSnapshot = await typedBacktestClient.getPositions(runId, requestedDate, currentDevelopmentUserId());
-      if (activeRunIdRef.current === requestRunId) {
+      if (isCurrent()) {
         setPositionSnapshot(nextPositionSnapshot);
         setPositionPageNumber(1);
         if (!requestedDate && nextPositionSnapshot?.date) setPositionDate(nextPositionSnapshot.date);
       }
     } catch (loadError) {
-      if (activeRunIdRef.current === requestRunId) setPositionSnapshot({ date: requestedDate || null, items: [], capabilityMessage: resultErrorMessage(loadError) });
+      if (isCurrent()) setPositionSnapshot({ date: requestedDate || null, items: [], capabilityMessage: resultErrorMessage(loadError) });
     } finally {
-      if (activeRunIdRef.current === requestRunId) setPositionLoading(false);
+      if (isCurrent()) setPositionLoading(false);
     }
   }, [positionDate, runId]);
   // 图表事件处理器要稳定：echarts-for-react 一旦发现 onEvents 变了就会 dispose 重建图表，
@@ -918,10 +936,18 @@ export default function BacktestResultSummary() {
     click: (params: { name?: unknown }) => handlePnlSelect(String(params?.name || ''))
   }), [handlePnlSelect]);
 
+  // 切页签、改筛选条件都从这里发起查询。依赖只放筛选值，不放 loadTrades/loadPositions——
+  // 这两个函数的身份跟着筛选值变，放进依赖等于「每敲一个字符发一次请求」。
+  // 中间那 300ms 的合并窗口再挡一次，连打三个字符只会发一次。
   useEffect(() => {
-    if (detailTab === 'trades' && result?.status === 'succeeded') loadTrades();
-    if (detailTab === 'positions' && result?.status === 'succeeded') loadPositions();
-  }, [detailTab, loadPositions, loadTrades, result?.status]);
+    if (result?.status !== 'succeeded') return undefined;
+    if (detailTab !== 'trades' && detailTab !== 'positions') return undefined;
+    const timer = window.setTimeout(() => {
+      if (detailTab === 'trades') void loadTradesRef.current(1);
+      else void loadPositionsRef.current();
+    }, FILTER_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [detailTab, result?.status, tradeDate, tradeSide, tradeSymbol]);
 
   useEffect(() => {
     if (!tradeDate) return;
@@ -960,7 +986,7 @@ export default function BacktestResultSummary() {
         cursor: 'pointer',
         // 选中日的深色描边走 emphasis，由 dispatchAction 触发——不再把 tradeDate 编进 option，
         // 否则每次点选都会重建 option、setOption 把 dataZoom 的缩放重置回全区间。
-        emphasis: { itemStyle: { borderColor: '#1A2332', borderColor0: '#1A2332', borderWidth: 2 } },
+        emphasis: { itemStyle: { borderColor: chartInk.emphasis, borderColor0: chartInk.emphasis, borderWidth: 2 } },
         data: chartDates.map((date) => {
           const candle = candleByDate.get(date);
           if (!candle) return '-';
@@ -969,7 +995,7 @@ export default function BacktestResultSummary() {
         itemStyle: { color: '#cf1322', color0: '#389e0d', borderColor: '#cf1322', borderColor0: '#389e0d' }
       }]
     };
-  }, [chartDates, returnCandles]);
+  }, [chartDates, chartInk, returnCandles]);
   const chartOption = useMemo(() => {
     const equityByDate = new Map(equityCurve.map((point) => [point.date, point.normalizedValue] as const));
     const benchmarkByDate = new Map(benchmarkCurve.map((point) => [point.date, point.normalizedValue] as const));
@@ -1044,8 +1070,8 @@ export default function BacktestResultSummary() {
       },
       grid: { left: 8, right: 16, top: 32, bottom: 40, containLabel: true },
       series: [
-        { name: '账户净值', type: 'line', showSymbol: false, lineStyle: { width: 1.5, color: '#1A2332' }, itemStyle: { color: '#1A2332' }, data: chartDates.map((date) => equityByDate.get(date) ?? null) },
-        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#5C6B7A' }, itemStyle: { color: '#5C6B7A' }, data: chartDates.map((date) => benchmarkByDate.get(date) ?? null) },
+        { name: '账户净值', type: 'line', showSymbol: false, lineStyle: { width: 1.5, color: chartInk.nav }, itemStyle: { color: chartInk.nav }, data: chartDates.map((date) => equityByDate.get(date) ?? null) },
+        { name: '沪深300', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: chartInk.benchmark }, itemStyle: { color: chartInk.benchmark }, data: chartDates.map((date) => benchmarkByDate.get(date) ?? null) },
         // 只持有该股的那些交易日才有价格，断档就是「当时没持有」。不连 null：
         // 连起来会画出一段并不存在的平滑走势，看着像这只票一直持有、价格一路这样走。
         ...(overlay ? [{
@@ -1060,7 +1086,7 @@ export default function BacktestResultSummary() {
         ...markerSeries
       ]
     };
-  }, [benchmarkCurve, chartDates, equityCurve, overlay]);
+  }, [benchmarkCurve, chartDates, chartInk, equityCurve, overlay]);
 
   // 选中日高亮：用 action 而不是重建 option 数据，缩放就不会被重置。
   useEffect(() => {

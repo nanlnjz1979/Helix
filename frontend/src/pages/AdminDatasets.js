@@ -80,7 +80,11 @@ export default function AdminDatasets() {
   const [editTarget, setEditTarget] = useState(null);
   const [editError, setEditError] = useState(null);
 
+  const listRequest = useRef(0);
   const load = useCallback((nextQuery) => {
+    // 查询序号：改筛选或翻页很快时，先发出的慢响应不能覆盖后发的结果。
+    const requestId = ++listRequest.current;
+    const isCurrent = () => requestId === listRequest.current;
     setState({ loading: true, error: null });
     const params = {
       q: nextQuery.q?.trim() || undefined,
@@ -94,6 +98,7 @@ export default function AdminDatasets() {
       pageSize: nextQuery.pageSize
     };
     return typedAdminClient.listDatasets(params).then((response) => {
+      if (!isCurrent()) return;
       setItems(Array.isArray(response?.items) ? response.items : []);
       setPageInfo({
         total: response?.total ?? 0,
@@ -102,6 +107,7 @@ export default function AdminDatasets() {
       });
       setState({ loading: false, error: null });
     }).catch((error) => {
+      if (!isCurrent()) return;
       setItems([]);
       setState({ loading: false, error });
     });

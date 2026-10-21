@@ -1,7 +1,8 @@
 import React from 'react';
 import dayjs from 'dayjs';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import AdminDatasets from './AdminDatasets';
 import { typedAdminClient } from '../services/typedHelixApi';
 
@@ -362,4 +363,36 @@ test('shows the version count and drills into that dataset', async () => {
   await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
     expect.objectContaining({ datasetId: 'V', groupBy: undefined, page: 1 })
   ));
+});
+
+test('ignores a list response that arrives after a newer search', async () => {
+  const row = (id) => ({
+    id, version: '2026-08-11', sourceProvider: 'stockdata', market: 'CN_A_SHARE', frequency: '1d',
+    coverageStart: '2020-01-01', coverageEnd: '2026-08-11', qualityStatus: 'ready', lifecycleStatus: 'registered'
+  });
+  let resolveStale;
+  const staleResponse = new Promise((resolve) => { resolveStale = resolve; });
+  typedAdminClient.listDatasets.mockImplementation((params) => {
+    if (params?.q === 'stale') return staleResponse;            // 第一次搜索：慢
+    if (params?.q === 'newer') return Promise.resolve({ items: [row('newer-dataset')], total: 1 });
+    return Promise.resolve({ items: [row('cn-stock-daily')], total: 1 });
+  });
+
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+
+  const search = screen.getByPlaceholderText('搜索数据集 ID');
+  await userEvent.clear(search);
+  await userEvent.type(search, 'stale{enter}');
+
+  await userEvent.clear(search);
+  await userEvent.type(search, 'newer{enter}');
+  expect(await screen.findByText('newer-dataset')).toBeInTheDocument();
+
+  // 第一次搜索的响应现在才回来：序号更旧，必须丢弃，不能把表格改回旧结果。
+  await act(async () => {
+    resolveStale({ items: [row('stale-dataset')], total: 1 });
+  });
+  expect(screen.queryByText('stale-dataset')).not.toBeInTheDocument();
+  expect(screen.getByText('newer-dataset')).toBeInTheDocument();
 });

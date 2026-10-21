@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { Alert, Button, Collapse, Empty, Input, Modal, Progress, Select, TreeSelect, Space, Statistic, InputNumber, Tabs, Tag, Tooltip, Typography, message } from 'antd';
 import Table from '../components/SkeletonTable';
@@ -221,20 +221,28 @@ export default function FactorResearch() {
     });
   }, [factors, libraryCategory, librarySearch, librarySource]);
 
+  // 运行详情请求序号：快速切换运行、或轮询与手动刷新重叠时，
+  // 先发出的慢响应不能把后选中的运行覆盖掉。
+  const runRequest = useRef(0);
+
   const refreshRun = useCallback(async (runId) => {
+    const requestId = ++runRequest.current;
+    const isCurrent = () => requestId === runRequest.current;
     try {
       const run = await typedFactorResearchClient.getRun(runId);
+      if (!isCurrent()) return null;
       setSelectedRun(run);
       if (run.analysisType === 'portfolio_backtest') setActiveTab('portfolio');
       else setActiveTab('evaluation');
       setRuns((current) => [run, ...current.filter((item) => item.runId !== run.runId)]);
       if (run.status === 'succeeded') {
         const report = await typedFactorResearchClient.getResult(runId);
+        if (!isCurrent()) return run;
         setResult(report);
       } else if (!ACTIVE.has(run.status)) setResult(null);
       return run;
     } catch (error) {
-      setActionError(error);
+      if (isCurrent()) setActionError(error);
       return null;
     }
   }, []);
@@ -263,13 +271,19 @@ export default function FactorResearch() {
 
   const chooseRun = async (run) => {
     setActionError(null);
+    // 主动换运行：作废所有在途的详情请求，免得它们回来时把这次选择覆盖掉。
+    const requestId = ++runRequest.current;
     setSelectedRun(run);
     setActiveTab(run.analysisType === 'portfolio_backtest' ? 'portfolio' : 'evaluation');
     setResult(null);
     setSearchParams({ runId: run.runId });
     if (run.status === 'succeeded') {
-      try { setResult(await typedFactorResearchClient.getResult(run.runId)); }
-      catch (error) { setActionError(error); }
+      try {
+        const report = await typedFactorResearchClient.getResult(run.runId);
+        if (requestId === runRequest.current) setResult(report);
+      } catch (error) {
+        if (requestId === runRequest.current) setActionError(error);
+      }
     } else if (ACTIVE.has(run.status)) await refreshRun(run.runId);
   };
 
