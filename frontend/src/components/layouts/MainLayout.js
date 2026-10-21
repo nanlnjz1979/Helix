@@ -5,7 +5,6 @@ import '../Footer.css';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   DashboardOutlined,
-  LineChartOutlined,
   CodeOutlined,
   ExperimentOutlined,
   SwapOutlined,
@@ -58,12 +57,6 @@ const MainLayout = ({ children }) => {
       icon: <DashboardOutlined />,
       label: '仪表盘',
       onClick: () => navigate('/dashboard')
-    },
-    {
-      key: 'market',
-      icon: <LineChartOutlined />,
-      label: '市场行情',
-      onClick: () => navigate('/market')
     },
     {
       key: 'my-strategies',

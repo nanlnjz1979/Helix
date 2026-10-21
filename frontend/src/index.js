@@ -9,7 +9,6 @@ import RegisterModal from './components/modals/RegisterModal';
 import './index.css';
 import { loadUser } from './store/actions/authActions';
 import { fetchStrategies } from './store/actions/strategyActions';
-import { refreshMarketData } from './store/actions/marketActions';
 import { applyThemePreference } from './theme/theme';
 
 applyThemePreference();
@@ -20,7 +19,6 @@ store.dispatch(loadUser());
 if (window.localStorage.getItem('token')) {
   store.dispatch(fetchStrategies());
 }
-store.dispatch(refreshMarketData());
 
 // 创建应用包装器，包含登录模态框和注册模态框
 const AppWrapper = () => {

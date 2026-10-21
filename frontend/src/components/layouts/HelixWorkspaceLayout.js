@@ -58,7 +58,6 @@ const navGroups = [
     label: '交易',
     Icon: StockOutlined,
     items: [
-      { key: 'market', label: '行情监控', Icon: StockOutlined },
       { key: 'sim', label: '模拟交易', Icon: SwapOutlined },
       { key: 'risk', label: '风险监控', Icon: SafetyCertificateOutlined }
     ]
@@ -101,7 +100,7 @@ function NavigationItem({ item, selected, onNavigate, collapsed = false }) {
   );
 }
 
-const routeMap = { dashboard: '/dashboard', 'my-strategies': '/my-strategies', templates: '/templates', 'my-templates': '/my-templates', backtest: '/backtest', 'backtest-comparison': '/backtest-comparison', 'batch-backtest': '/batch-backtest', factors: '/factors', 'alpha-lab': '/alpha-lab', 'param-optimize': '/param-optimize', portfolio: '/portfolio', data: '/data', risk: '/risk', sim: '/sim', 'data-export': '/data-export', announcements: '/announcements', market: '/market', faq: '/faq', profile: '/profile', admin: '/admin/overview' };
+const routeMap = { dashboard: '/dashboard', 'my-strategies': '/my-strategies', templates: '/templates', 'my-templates': '/my-templates', backtest: '/backtest', 'backtest-comparison': '/backtest-comparison', 'batch-backtest': '/batch-backtest', factors: '/factors', 'alpha-lab': '/alpha-lab', 'param-optimize': '/param-optimize', portfolio: '/portfolio', data: '/data', risk: '/risk', sim: '/sim', 'data-export': '/data-export', announcements: '/announcements', faq: '/faq', profile: '/profile', admin: '/admin/overview' };
 const breadcrumbLabels = {
   dashboard: '研究工作台',
   'my-strategies': '我的策略',
@@ -119,7 +118,6 @@ const breadcrumbLabels = {
   sim: '模拟交易',
   'data-export': '数据导出',
   announcements: '系统公告',
-  market: '行情监控',
   credits: '积分与权益',
   profile: '个人资料',
   security: '安全与设备',

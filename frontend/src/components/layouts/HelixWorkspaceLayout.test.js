@@ -68,7 +68,9 @@ test('keeps primary destinations visible and groups secondary destinations', asy
   expect(screen.getByRole('button', { name: '研究工具' })).toHaveAttribute('aria-expanded', 'true');
   expect(within(navigation).getByRole('button', { name: 'Alpha 实验室' })).toBeInTheDocument();
   expect(within(navigation).getByRole('button', { name: '我的模板' })).toBeInTheDocument();
-  expect(navigation.querySelectorAll('.nav-icon svg')).toHaveLength(20);
+  // 「行情监控」已下线：那一页是随机生成的美股数据，Helix 没有行情接口
+  expect(within(navigation).queryByRole('button', { name: '行情监控' })).not.toBeInTheDocument();
+  expect(navigation.querySelectorAll('.nav-icon svg')).toHaveLength(19);
 });
 
 test('opens mobile navigation and closes it after selecting a destination', async () => {

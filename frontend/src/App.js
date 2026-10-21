@@ -7,7 +7,6 @@ import './App.css';
 // 导入页面组件
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
-import Market from './pages/Market';
 import Strategy from './pages/Strategy';
 import MyStrategies from './pages/MyStrategies';
 import BacktestCreate from './pages/BacktestCreate';
@@ -297,13 +296,6 @@ function App() {
                 <div className="helix-api-status inline-api-status" aria-label="服务连接状态"><ApiStatus /></div>
                 <Dashboard />
               </>
-            </HelixWorkspaceLayout>
-          </AuthPrivateRoute>
-        } />
-        <Route path="/market" element={
-          <AuthPrivateRoute>
-            <HelixWorkspaceLayout>
-              <Market />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

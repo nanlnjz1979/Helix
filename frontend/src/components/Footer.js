@@ -20,7 +20,6 @@ const Footer = () => {
           <Title level={4} style={{ marginBottom: '16px' }}>快速链接</Title>
           <Space direction="vertical" size="large">
             <Link to="/dashboard" className="footer-link">仪表盘</Link>
-            <Link to="/market" className="footer-link">市场行情</Link>
             <Link to="/strategy" className="footer-link">交易策略</Link>
             <Link to="/faq" className="footer-link highlight-link">
               <Space>
