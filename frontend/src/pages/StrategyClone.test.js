@@ -100,6 +100,9 @@ describe('StrategyClone', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '克隆为策略' }));
     expect(await screen.findByText('网络中断')).toBeInTheDocument();
+    // 错误提示先渲染、loading 后复位的情况在负载高时会出现；等按钮退出 loading 再点，
+    // 否则第二次点击会被 antd 吞掉，测试变成随机失败。
+    await waitFor(() => expect(screen.getByRole('button', { name: '克隆为策略' })).not.toHaveClass('ant-btn-loading'));
 
     fireEvent.click(screen.getByRole('button', { name: '克隆为策略' }));
     await waitFor(() => expect(typedTemplateClient.clone).toHaveBeenCalledTimes(2));
