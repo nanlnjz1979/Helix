@@ -58,17 +58,17 @@ test('submits two run ids and renders comparison warnings, metrics and charts', 
       runId: 'bt_left',
       summary: { startValue: 100, endValue: 112, totalReturn: 0.12, annualizedReturn: 0.1, maxDrawdown: -0.08, sharpeRatio: 1.2, tradeCount: 4 },
       parameters: { window: 5 },
-      environment: { sdkVersion: '1.0.0' }
+      environment: { qwesdkVersion: '1.0.0' }
     },
     right: {
       runId: 'bt_right',
       summary: { startValue: 100, endValue: 116, totalReturn: 0.16, annualizedReturn: 0.11, maxDrawdown: -0.05, sharpeRatio: 0.8, tradeCount: 7 },
       parameters: { window: 20 },
-      environment: { sdkVersion: '1.1.0' }
+      environment: { qwesdkVersion: '1.1.0' }
     },
     comparabilityWarnings: ['数据集版本不同'],
     parameterDiff: { 'parameters.window': { left: 5, right: 20 } },
-    environmentDiff: { 'runtime.sdkVersion': { left: '1.0.0', right: '1.1.0' } },
+    environmentDiff: { 'runtime.qwesdkVersion': { left: '1.0.0', right: '1.1.0' } },
     series: {
       equityCurve: [
         { date: '2024-01-02', left: 1, right: 1 },
@@ -96,7 +96,7 @@ test('submits two run ids and renders comparison warnings, metrics and charts', 
   expect(screen.getByText('10.00%')).toBeInTheDocument();
   expect(screen.getByText('11.00%')).toBeInTheDocument();
   expect(screen.getByText('parameters.window')).toBeInTheDocument();
-  expect(screen.getByText('runtime.sdkVersion')).toBeInTheDocument();
+  expect(screen.getByText('runtime.qwesdkVersion')).toBeInTheDocument();
   expect(screen.getByText('+4.00 个百分点')).toBeInTheDocument();
   expect(screen.getByText('7')).toBeInTheDocument();
   expect(screen.getByText('+3')).toBeInTheDocument();

@@ -201,14 +201,6 @@ paths:
                   - $ref: '#/components/schemas/MfaChallengeResponse'
         '401': {$ref: '#/components/responses/AuthenticationError'}
         '422': {$ref: '#/components/responses/ValidationError'}
-  /api/v1/auth/wechat/mini-program:
-    post:
-      tags: [Authentication]
-      operationId: loginWithWechatMiniProgram
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WechatLoginRequest'}}}}
-      responses:
-        '200': {description: Login or binding step, content: {application/json: {schema: {$ref: '#/components/schemas/AuthSessionResponse'}}}}
-        '202': {description: Binding required}
   /api/v1/me:
     get:
       tags: [Authentication]
@@ -1025,6 +1017,7 @@ paths:
     post:
       tags: [AdminTemplates]
       operationId: createAdminTemplatePolicy
+      description: 创建一版草稿策略。同一处理器也接受 POST /api/v1/admin/template-policy/versions（历史别名），行为完全一致。
       security: [{bearerAuth: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplatePolicyRequest'}}}}
       responses:
@@ -1126,6 +1119,30 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestResultCallback'}}}}
       responses:
         '202': {description: 结果已接收或已幂等确认, content: {application/json: {schema: {$ref: '#/components/schemas/BacktestResultAcceptance'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /internal/v1/factor-research/runs/{runId}/events:
+    post:
+      tags: [FactorResearch]
+      operationId: acceptInternalFactorResearchEvent
+      summary: 接收因子研究运行事件
+      description: 内部接口；由网关（QWeSDK）上报阶段/进度。签名走 X-Helix-Internal-Signature（v2：method+时间戳+body），幂等与顺序在 service 层保证。
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+      responses:
+        '202': {description: 事件已受理, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /internal/v1/factor-research/runs/{runId}/result:
+    post:
+      tags: [FactorResearch]
+      operationId: acceptInternalFactorResearchResult
+      summary: 接收因子研究最终结果
+      description: 内部接口；终态结果（succeeded/failed/cancelled）幂等落库，以 runId_result 作为固定 callback_id 保证只落一次。
+      parameters: [{'$ref': '#/components/parameters/RunId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+      responses:
+        '202': {description: 结果已受理, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
         '400': {$ref: '#/components/responses/ValidationError'}
         '404': {$ref: '#/components/responses/NotFoundError'}
   /internal/v1/simulator/advances/{advanceId}/result:
@@ -1476,14 +1493,6 @@ paths:
       parameters: [{'$ref': '#/components/parameters/Cursor'}, {'$ref': '#/components/parameters/PageSize'}]
       responses:
         '200': {description: Notification page, content: {application/json: {schema: {$ref: '#/components/schemas/PageNotification'}}}}
-  /api/v1/admin/member-categories:
-    get:
-      tags: [Entitlements]
-      operationId: adminListMemberCategories
-      security: [{bearerAuth: []}]
-      responses:
-        '200': {description: Admin category list, content: {application/json: {schema: {type: object}}}}
-        '403': {$ref: '#/components/responses/ForbiddenError'}
   /api/v1/admin/users:
     get:
       tags: [Admin]
@@ -2437,12 +2446,6 @@ components:
       properties:
         challengeId: {type: string, minLength: 1}
         newPassword: {type: string, format: password, minLength: 16, maxLength: 128}
-    WechatLoginRequest:
-      type: object
-      required: [code]
-      properties:
-        code: {type: string, minLength: 1}
-        clientType: {enum: [MINI_PROGRAM, WEB]}
     DeviceRegistrationRequest:
       type: object
       required: [platform, installationId, appVersion]

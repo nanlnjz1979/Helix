@@ -189,7 +189,7 @@ test('shows summary metrics, warnings, runtime and curve data for a succeeded re
       drawdownCurve: []
     },
     warnings: [{ code: 'INSUFFICIENT_TRADE_SAMPLES', message: '交易样本较少' }],
-    runtime: { sdkVersion: '1.0.3', workerImageDigest: 'sha256:test', dataSetVersion: '2026-08-11' }
+    runtime: { qwesdkVersion: '1.0.3', workerImageDigest: 'sha256:test', datasetManifestHash: '2026-08-11' }
   });
   typedBacktestClient.getBilling.mockResolvedValue({
     runId: 'bt_1', status: 'SETTLED', quotedPoints: 10, actualPoints: 7, releasedPoints: 3

@@ -49,9 +49,6 @@ export interface paths {
     /** Change a bootstrap password before issuing a session */
     post: operations["changePasswordAfterChallenge"];
   };
-  "/api/v1/auth/wechat/mini-program": {
-    post: operations["loginWithWechatMiniProgram"];
-  };
   "/api/v1/me": {
     get: operations["getCurrentUser"];
     /** @description Updates the caller's display profile (username, full name, phone). Email is the login identifier and cannot be changed here. Blank values clear the field. */
@@ -285,6 +282,7 @@ export interface paths {
   };
   "/api/v1/admin/template-policy": {
     get: operations["getAdminTemplatePolicy"];
+    /** @description 创建一版草稿策略。同一处理器也接受 POST /api/v1/admin/template-policy/versions（历史别名），行为完全一致。 */
     post: operations["createAdminTemplatePolicy"];
   };
   "/api/v1/admin/template-policy/versions/{versionNo}/publish": {
@@ -320,6 +318,20 @@ export interface paths {
      * @description 内部接口；结果仅允许 schema 1.0，payload checksum 校验通过后幂等持久化。
      */
     post: operations["acceptInternalBacktestResult"];
+  };
+  "/internal/v1/factor-research/runs/{runId}/events": {
+    /**
+     * 接收因子研究运行事件
+     * @description 内部接口；由网关（QWeSDK）上报阶段/进度。签名走 X-Helix-Internal-Signature（v2：method+时间戳+body），幂等与顺序在 service 层保证。
+     */
+    post: operations["acceptInternalFactorResearchEvent"];
+  };
+  "/internal/v1/factor-research/runs/{runId}/result": {
+    /**
+     * 接收因子研究最终结果
+     * @description 内部接口；终态结果（succeeded/failed/cancelled）幂等落库，以 runId_result 作为固定 callback_id 保证只落一次。
+     */
+    post: operations["acceptInternalFactorResearchResult"];
   };
   "/internal/v1/simulator/advances/{advanceId}/result": {
     /**
@@ -418,9 +430,6 @@ export interface paths {
   };
   "/api/v1/notifications": {
     get: operations["listNotifications"];
-  };
-  "/api/v1/admin/member-categories": {
-    get: operations["adminListMemberCategories"];
   };
   "/api/v1/admin/users": {
     /** List non-sensitive user summaries for administrators */
@@ -792,11 +801,6 @@ export interface components {
       challengeId: string;
       /** Format: password */
       newPassword: string;
-    };
-    WechatLoginRequest: {
-      code: string;
-      /** @enum {unknown} */
-      clientType?: "MINI_PROGRAM" | "WEB";
     };
     DeviceRegistrationRequest: {
       /** @enum {unknown} */
@@ -2929,14 +2933,21 @@ export interface external {
       log?: external["schemas/backtest-result-v1.schema.json"]["$defs"]["artifact"];
       report?: external["schemas/backtest-result-v1.schema.json"]["$defs"]["artifact"];
     };
+    /** @description Worker 结果里的 runtime 块（字段名以 QWeSDK 实际输出为准，见 m/worker/backtest.py），Helix 再叠加自己的时序与校验字段。 */
     runtime: {
-      sdkVersion: string;
-      workerImageDigest: string;
-      dataSetVersion: string;
+      qwesdkVersion: string | null;
+      workerImageDigest: string | null;
+      datasetManifestHash: string;
+      datasetStorageMode?: string | null;
+      datasetReadAt?: string | null;
       /** @description 信号/读取口径（none/qfq/hfq），即 dataset.adjustmentMode。 */
-      adjustmentMode?: string | null;
+      adjustmentMode: string | null;
       /** @description 成交价与账本口径；与 adjustmentMode 不同表示双口径回测。 */
-      executionAdjustmentMode?: string | null;
+      executionAdjustmentMode: string | null;
+      /** @description 仅行业轮动回测出现。 */
+      industryRotation?: Record<string, never> | null;
+      /** @description 仅策略声明了指数/观测股票池时出现。 */
+      stockPool?: Record<string, never> | null;
       celeryTaskId?: string | null;
       /** Format: date-time */
       queuedAt?: string | null;
@@ -3165,25 +3176,6 @@ export interface operations {
       };
       401: components["responses"]["AuthenticationError"];
       422: components["responses"]["ValidationError"];
-    };
-  };
-  loginWithWechatMiniProgram: {
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WechatLoginRequest"];
-      };
-    };
-    responses: {
-      /** @description Login or binding step */
-      200: {
-        content: {
-          "application/json": components["schemas"]["AuthSessionResponse"];
-        };
-      };
-      /** @description Binding required */
-      202: {
-        content: never;
-      };
     };
   };
   getCurrentUser: {
@@ -4539,6 +4531,7 @@ export interface operations {
       };
     };
   };
+  /** @description 创建一版草稿策略。同一处理器也接受 POST /api/v1/admin/template-policy/versions（历史别名），行为完全一致。 */
   createAdminTemplatePolicy: {
     requestBody: {
       content: {
@@ -4728,6 +4721,66 @@ export interface operations {
       202: {
         content: {
           "application/json": components["schemas"]["BacktestResultAcceptance"];
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
+   * 接收因子研究运行事件
+   * @description 内部接口；由网关（QWeSDK）上报阶段/进度。签名走 X-Helix-Internal-Signature（v2：method+时间戳+body），幂等与顺序在 service 层保证。
+   */
+  acceptInternalFactorResearchEvent: {
+    parameters: {
+      path: {
+        runId: components["parameters"]["RunId"];
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description 事件已受理 */
+      202: {
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      400: components["responses"]["ValidationError"];
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /**
+   * 接收因子研究最终结果
+   * @description 内部接口；终态结果（succeeded/failed/cancelled）幂等落库，以 runId_result 作为固定 callback_id 保证只落一次。
+   */
+  acceptInternalFactorResearchResult: {
+    parameters: {
+      path: {
+        runId: components["parameters"]["RunId"];
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description 结果已受理 */
+      202: {
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
         };
       };
       400: components["responses"]["ValidationError"];
@@ -5318,17 +5371,6 @@ export interface operations {
           "application/json": components["schemas"]["PageNotification"];
         };
       };
-    };
-  };
-  adminListMemberCategories: {
-    responses: {
-      /** @description Admin category list */
-      200: {
-        content: {
-          "application/json": Record<string, never>;
-        };
-      };
-      403: components["responses"]["ForbiddenError"];
     };
   };
   /** List non-sensitive user summaries for administrators */

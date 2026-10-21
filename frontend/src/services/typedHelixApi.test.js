@@ -502,7 +502,7 @@ describe('typed health client', () => {
       series: { equityCurve: [], benchmarkCurve: [], drawdownCurve: [] },
       warnings: [],
       artifacts: {},
-      runtime: { sdkVersion: '1.0.0', workerImageDigest: 'sha256:test', dataSetVersion: '2026.08' }
+      runtime: { qwesdkVersion: '1.0.0', workerImageDigest: 'sha256:test', datasetManifestHash: '2026.08' }
     }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' }

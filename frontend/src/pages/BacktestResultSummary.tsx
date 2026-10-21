@@ -107,8 +107,10 @@ type ResultWarning = {
   severity?: string;
 };
 type ResultRuntime = Partial<BacktestResult['runtime']> & {
-  qwesdkVersion?: string | null;
-  datasetManifestHash?: string | null;
+  // 早期世代的结果里 runtime 用的是 sdkVersion / dataSetVersion——这两个键 Worker 从来没输出过，
+  // 库里还有存量，所以读的时候留个兜底；写新代码一律用 qwesdkVersion / datasetManifestHash。
+  sdkVersion?: string | null;
+  dataSetVersion?: string | null;
 };
 type ArtifactView = {
   available?: boolean;
@@ -1383,8 +1385,8 @@ export default function BacktestResultSummary() {
       )
     }
   ];
-  const sdkLabel = result.runtime?.sdkVersion || result.runtime?.qwesdkVersion;
-  const datasetLabel = result.runtime?.dataSetVersion || result.runtime?.datasetManifestHash;
+  const sdkLabel = result.runtime?.qwesdkVersion || result.runtime?.sdkVersion;
+  const datasetLabel = result.runtime?.datasetManifestHash || result.runtime?.dataSetVersion;
   const imageLabel = result.runtime?.workerImageDigest;
   const hasRuntime = Boolean(sdkLabel || datasetLabel || imageLabel);
   const hasResultCharts = returnCandles.length > 0 || equityCurve.length > 0 || benchmarkCurve.length > 0;
@@ -1640,7 +1642,7 @@ export default function BacktestResultSummary() {
         <Card title="运行环境">
           <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }}>
             {sdkLabel && <Descriptions.Item label="QWeSDK">{`QWeSDK ${sdkLabel}`}</Descriptions.Item>}
-            {datasetLabel && <Descriptions.Item label="数据集版本"><span title={datasetLabel}>{result.runtime?.dataSetVersion || shortHash(datasetLabel)}</span></Descriptions.Item>}
+            {datasetLabel && <Descriptions.Item label="数据集版本"><span title={datasetLabel}>{datasetLabel.length > 24 ? shortHash(datasetLabel) : datasetLabel}</span></Descriptions.Item>}
             {imageLabel && <Descriptions.Item label="镜像摘要"><span title={imageLabel}>{shortHash(imageLabel)}</span></Descriptions.Item>}
           </Descriptions>
         </Card>
