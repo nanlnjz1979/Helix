@@ -11,17 +11,32 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 
 /**
  * 内部接口签名过滤器：仅拦截 {@code /internal/v1/**} 路径，校验 {@code X-Helix-Internal-Signature}
  * （对原始 body 的 HMAC），不通过即返回 401。校验通过后用 {@link CachedBodyRequest} 缓存 body，
  * 使下游 {@code @RequestBody} 仍能读取（Servlet 输入流默认只能读一次）。
+ *
+ * <p>签名有两代，见 {@link InternalRequestSignatureVerifier}：带 {@code X-Helix-Internal-Timestamp}
+ * 的请求按 v2（method + timestamp + body）校验，且时间戳必须落在
+ * {@link InternalRequestSignatureVerifier#MAX_SKEW_SECONDS} 之内；不带时间戳的按 v1 只校验 body。
+ * v1 是可重放的，{@code requireTimestamped} 打开后直接拒绝，用于网关升级完成后的收口。</p>
  */
 public class InternalSignatureFilter extends OncePerRequestFilter {
     private final InternalRequestSignatureVerifier verifier;
+    private final boolean requireTimestamped;
+    private final Clock clock;
 
+    /** 兼容构造器：不要求时间戳，使用系统时钟。 */
     public InternalSignatureFilter(InternalRequestSignatureVerifier verifier) {
+        this(verifier, false, Clock.systemUTC());
+    }
+
+    public InternalSignatureFilter(InternalRequestSignatureVerifier verifier, boolean requireTimestamped, Clock clock) {
         this.verifier = verifier;
+        this.requireTimestamped = requireTimestamped;
+        this.clock = clock;
     }
 
     @Override
@@ -33,11 +48,34 @@ public class InternalSignatureFilter extends OncePerRequestFilter {
         }
         byte[] body = request.getInputStream().readAllBytes();
         String signature = request.getHeader("X-Helix-Internal-Signature");
-        if (!verifier.matches(new String(body, StandardCharsets.UTF_8), signature)) {
+        if (!signed(request, body, signature)) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "invalid internal signature");
             return;
         }
         filterChain.doFilter(new CachedBodyRequest(request, body), response);
+    }
+
+    /** 按请求头决定走 v2 还是 v1 校验；带时间戳却校验不过时不做 v1 回退。 */
+    private boolean signed(HttpServletRequest request, byte[] body, String signature) {
+        String timestampHeader = request.getHeader(InternalRequestSignatureVerifier.TIMESTAMP_HEADER);
+        String text = new String(body, StandardCharsets.UTF_8);
+        if (timestampHeader == null || timestampHeader.isBlank()) {
+            // 没有时间戳只能按 v1 校验 body；这条路径可以被重放，收口后关闭。
+            return !requireTimestamped && verifier.matches(text, signature);
+        }
+        long timestamp;
+        try {
+            timestamp = Long.parseLong(timestampHeader.trim());
+        } catch (NumberFormatException exception) {
+            return false;
+        }
+        long now = clock.instant().getEpochSecond();
+        if (Math.abs(now - timestamp) > InternalRequestSignatureVerifier.MAX_SKEW_SECONDS) {
+            return false;
+        }
+        // 时间戳在签名原文里，改时间戳就验不过；这里不因为验签失败而回退到 v1，
+        // 否则攻击者只要附一个过期时间戳就能把请求降级成可重放的 v1。
+        return verifier.matchesV2(request.getMethod(), timestamp, text, signature);
     }
 
     private static final class CachedBodyRequest extends HttpServletRequestWrapper {

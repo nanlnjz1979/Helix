@@ -23,8 +23,10 @@ public class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http, AuthTokenPort tokens,
                                             SessionRepository sessions,
                                             ApiAuthenticationEntryPoint authenticationEntryPoint,
+                                            java.time.Clock clock,
                                             @Value("${helix.dev.user-header-enabled:false}") boolean devHeaderEnabled,
-                                            @Value("${helix.execution.internal-signing-secret:}") String internalSecret) throws Exception {
+                                            @Value("${helix.execution.internal-signing-secret:}") String internalSecret,
+                                            @Value("${helix.execution.require-timestamped-signature:false}") boolean requireTimestampedSignature) throws Exception {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(sessionPolicy -> sessionPolicy.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authz -> {
@@ -35,7 +37,8 @@ public class SecurityConfiguration {
                     authz.anyRequest().authenticated();
                 })
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(authenticationEntryPoint))
-                .addFilterBefore(new InternalSignatureFilter(new InternalRequestSignatureVerifier(internalSecret)),
+                .addFilterBefore(new InternalSignatureFilter(new InternalRequestSignatureVerifier(internalSecret),
+                                requireTimestampedSignature, clock),
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new DevUserHeaderAuthenticationFilter(devHeaderEnabled),
                         UsernamePasswordAuthenticationFilter.class)

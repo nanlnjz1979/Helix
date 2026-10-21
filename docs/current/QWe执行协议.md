@@ -90,6 +90,8 @@ Gateway 到达 deadline 后应撤销仍在运行的 Celery 任务，并通过标
 
 R3-02 起，Gateway 到 Java 的内部请求必须携带 `X-Helix-Internal-Signature: sha256=<HMAC-SHA256>`，签名原文是 UTF-8 原始 HTTP body；事件 payload 采用规范化 JSON 的 `sha256:<hex>` 校验。重复、乱序和签名校验由 R3 Gateway/Java 持久化层负责；Worker 不向公网发送事件。事件必须携带 `celeryTaskId`，Java 只接受与 Run 关联的任务回调。
 
+回调方向（Gateway → Java，`/internal/v1/**`）改用 v2 签名：签名原文为 `METHOD + "\n" + <UTC 秒级时间戳> + "\n" + <body>`，时间戳放在 `X-Helix-Internal-Timestamp`，Java 只接受与当前时间相差 300 秒以内的请求。只签 body 的旧签名对相同 payload 恒等，抓到一个请求就能无限重放；带时间戳却验签失败的请求不会回退到旧签名。过渡期两种签名都收，网关全部升级后把 `HELIX_INTERNAL_REQUIRE_TIMESTAMP` 置为 `true` 关掉旧签名。Java 发往 Gateway 的请求暂不变，仍签 body。
+
 ## 3. 终态与输出
 
 任务返回对象包含 `schemaVersion`、`runId`、`celeryTaskId`、`status`、`stdout`、`stderr`、`errorCode`、`exitCode`、`runtime` 和完整事件数组。R8 成功结果的核心字段如下：

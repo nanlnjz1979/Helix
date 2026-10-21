@@ -6,9 +6,17 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockFilterChain;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class InternalSignatureFilterTest {
+    private static final String BODY = "{\"event\":\"running\"}";
+    private static final long NOW = Instant.parse("2026-10-21T12:00:00Z").getEpochSecond();
+    private static final Clock CLOCK = Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC);
+
     @Test
     void rejectsUnsignedInternalRequestBeforeController() throws Exception {
         Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"));
@@ -23,16 +31,100 @@ class InternalSignatureFilterTest {
 
     @Test
     void allowsSignedInternalRequestAndPreservesBody() throws Exception {
-        String body = "{\"event\":\"running\"}";
         Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"));
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/v1/backtests/bt_1/events");
-        request.setContent(body.getBytes());
-        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", body));
+        request.setContent(BODY.getBytes());
+        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", BODY));
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
         filter.doFilter(request, response, chain);
 
-        assertThat(chain.getRequest().getInputStream().readAllBytes()).isEqualTo(body.getBytes());
+        assertThat(chain.getRequest().getInputStream().readAllBytes()).isEqualTo(BODY.getBytes());
+    }
+
+    @Test
+    void acceptsTimestampedSignatureWithinSkew() throws Exception {
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"), true, CLOCK);
+        MockHttpServletRequest request = signedV2(NOW - 30);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void rejectsTimestampedSignatureOutsideSkew() throws Exception {
+        // 抓到的请求过一会儿再重放：时间戳不在窗口内，直接拒。
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"), false, CLOCK);
+        MockHttpServletRequest request = signedV2(NOW - InternalRequestSignatureVerifier.MAX_SKEW_SECONDS - 1);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void rejectsFutureTimestampsBeyondSkew() throws Exception {
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"), false, CLOCK);
+        MockHttpServletRequest request = signedV2(NOW + InternalRequestSignatureVerifier.MAX_SKEW_SECONDS + 60);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void tamperedTimestampBreaksTheSignature() throws Exception {
+        // 时间戳在签名原文里，攻击者改时间戳想让重放生效，签名就对不上了。
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"), false, CLOCK);
+        MockHttpServletRequest request = signedV2(NOW - 3600);
+        request.removeHeader(InternalRequestSignatureVerifier.TIMESTAMP_HEADER);
+        request.addHeader(InternalRequestSignatureVerifier.TIMESTAMP_HEADER, String.valueOf(NOW));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void staleTimestampDoesNotFallBackToBodyOnlySignature() throws Exception {
+        // 带时间戳却验不过时不能回退到 v1：否则附一个过期时间戳就能降级成可重放的签名。
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"), false, CLOCK);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/v1/backtests/bt_1/events");
+        request.setContent(BODY.getBytes());
+        request.addHeader(InternalRequestSignatureVerifier.TIMESTAMP_HEADER, String.valueOf(NOW - 3600));
+        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", BODY));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void rejectsBodyOnlySignatureOnceTimestampsAreRequired() throws Exception {
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"), true, CLOCK);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/v1/backtests/bt_1/events");
+        request.setContent(BODY.getBytes());
+        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", BODY));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    private static MockHttpServletRequest signedV2(long timestamp) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/v1/backtests/bt_1/events");
+        request.setContent(BODY.getBytes());
+        request.addHeader(InternalRequestSignatureVerifier.TIMESTAMP_HEADER, String.valueOf(timestamp));
+        request.addHeader("X-Helix-Internal-Signature",
+                InternalRequestSignatureVerifier.signV2("secret", "POST", timestamp, BODY));
+        return request;
     }
 }
