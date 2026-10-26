@@ -212,9 +212,19 @@ public class BacktestRunService {
         StrategyVersionRecord strategyVersion = null;
         DatasetVersionRecord datasetVersion = null;
         TemplateVersionRecord templateVersion = null;
-        // 由策略源码推导出的执行口径。缺省是「等于信号口径」；策略调用成对读取面板时
-        // 会被 validateStrategySource 改写成 none（raw 成交）。
-        String derivedExecutionMode = normalizeAdjustmentMode(request.dataset().adjustmentMode());
+        String requestedEntryPoint = normalizeStrategyEntryPoint(request.strategyEntryPoint());
+        String requestedSignalMode = normalizeAdjustmentMode(request.dataset().adjustmentMode());
+        if ("qwesdk_callback_v1".equals(requestedEntryPoint) && !"hfq".equals(requestedSignalMode)) {
+            throw new BacktestValidationException("qwesdk_callback_v1 固定使用后复权(HFQ)信号数据");
+        }
+        if ("qwesdk_callback_v1".equals(requestedEntryPoint)
+                && request.executionAdjustmentMode() != null
+                && !"none".equals(normalizeExecutionAdjustmentMode(request.executionAdjustmentMode()))) {
+            throw new BacktestValidationException("qwesdk_callback_v1 固定使用不复权(raw)成交，executionAdjustmentMode=none");
+        }
+        // 回调 v1 的双口径由平台固定；脚本入口仍由源码推导执行口径。
+        String derivedExecutionMode = "qwesdk_callback_v1".equals(requestedEntryPoint)
+                ? "none" : requestedSignalMode;
         if (catalog != null) {
             strategyVersion = catalog.findStrategyVersion(request.strategyVersionId())
                     .orElseThrow(() -> new BacktestValidationException("strategyVersionId 不存在或不可用"));
@@ -230,7 +240,7 @@ public class BacktestRunService {
                     throw new BacktestValidationException("模板版本必须使用 Python QWeSDK");
                 }
             }
-            String strategyEntryPoint = normalizeStrategyEntryPoint(request.strategyEntryPoint());
+            String strategyEntryPoint = requestedEntryPoint;
             String compiledExecutionMode = validateStrategySource(strategyVersion, strategyEntryPoint);
             if (compiledExecutionMode != null) {
                 derivedExecutionMode = compiledExecutionMode;
@@ -277,16 +287,15 @@ public class BacktestRunService {
         dataset.put("id", request.dataset().id());
         dataset.put("version", request.dataset().version());
         dataset.put("manifestHash", request.dataset().manifestHash());
-        String adjustmentMode = datasetVersion == null
-                ? request.dataset().adjustmentMode()
-                : normalizeAdjustmentMode(request.dataset().adjustmentMode());
+        String adjustmentMode = normalizeAdjustmentMode(request.dataset().adjustmentMode());
         dataset.put("adjustmentMode", adjustmentMode);
         if (datasetVersion != null && datasetVersion.displayName() != null && !datasetVersion.displayName().isBlank()) {
             dataset.put("displayName", datasetVersion.displayName().trim());
         }
         snapshot.put("dataset", dataset);
-        // 冻结执行口径：不再看入口，而是用策略源码推导出的值。请求里显式给出的值必须与
-        // 推导值一致，否则就会出现「声称 raw 成交、实际按复权价成交」的静默不一致。
+        // 冻结执行口径：callback v1 由平台固定为 raw；脚本入口才使用源码推导值。
+        // 请求里显式给出的值必须与生效口径一致，否则就会出现「声称 raw 成交、实际按复权价成交」
+        // 的静默不一致。
         // 该值随快照进入 Outbox 与 RunSpec，也是重试重建请求的依据。
         String requestedExecutionMode = normalizeExecutionAdjustmentMode(request.executionAdjustmentMode());
         if (requestedExecutionMode != null && !requestedExecutionMode.equals(derivedExecutionMode)) {
@@ -333,7 +342,7 @@ public class BacktestRunService {
                 datasetVersion == null ? null : datasetVersion.manifestJson());
         snapshot.put("timeoutPolicy", timeoutEstimate.policy());
         snapshot.put("limits", defaultExecutionLimits(timeoutEstimate.seconds()));
-        snapshot.put("runtime", Map.of("qwesdkVersion", "1.0.4"));
+        snapshot.put("runtime", Map.of("qwesdkVersion", QweSdkRuntimeVersion.CURRENT));
         if (datasetVersion != null) {
             dataset.put("frequency", "daily");
             dataset.put("sourceRef", "dataset://" + datasetVersion.id() + "/" + datasetVersion.version());
@@ -649,10 +658,10 @@ public class BacktestRunService {
     /**
      * 校验策略源码，并返回由源码推导出的执行口径。
      *
-     * <p>执行口径不再由入口承载：源码调用了成对读取面板就说明它是双口径策略
+     * <p>脚本入口的执行口径不由入口名承载：源码调用了成对读取面板就说明它是双口径策略
      * （复权信号 + 不复权成交），返回 {@code none}；否则返回 {@code null}，由调用方
-     * 沿用「执行口径等于信号口径」的旧语义。这样「成交按 raw」不再是入口的声明，
-     * 而是从同一份源码推导出来的事实，不会再出现声称 raw 却按复权价成交的情况。
+     * 沿用「执行口径等于信号口径」的旧语义。callback v1 的固定 {@code none} 由调用方在
+     * 进入这里之前冻结，不依赖源码是否显式调用读取面板。
      */
     private String validateStrategySource(StrategyVersionRecord strategyVersion, String entryPoint) {
         String code = strategyVersion.code();

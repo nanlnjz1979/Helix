@@ -86,6 +86,8 @@ class BacktestRunServiceTest {
         assertThat(response.ownerId()).isEqualTo("user-1");
         assertThat(response.requestSnapshot()).containsEntry("strategyVersionId", "sv-1");
         assertThat(response.requestSnapshot()).containsKey("dataset");
+        assertThat(((Map<?, ?>) response.requestSnapshot().get("runtime")).get("qwesdkVersion"))
+                .isEqualTo("1.0.75");
         assertThat(response.requestSnapshot()).containsEntry("symbols", List.of("000001.SZ", "600000.SH"));
         assertThat(response.requestSnapshot()).containsKey("timeoutPolicy");
         assertThat(((Map<?, ?>) response.requestSnapshot().get("timeoutPolicy")).get("estimatedSeconds"))
@@ -179,16 +181,45 @@ class BacktestRunServiceTest {
     }
 
     @Test
-    void freezesExecutionAdjustmentModeToSignalModeWhenAbsent() {
+    void callbackV1FreezesHfqSignalsAndRawExecutionWhenModeIsAbsent() {
         when(repository.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
         when(repository.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(points.hold(anyString(), anyString(), any(BigDecimal.class))).thenReturn(
                 new PointsHold("pts_user-1", "bt_1", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "BACKTEST_HOLD:bt_1"));
 
-        BacktestRunResponse response = service.create("user-1", "idem-123", request());
+        CreateBacktestRequest input = callbackRequest("后复权", null);
+        BacktestRunResponse response = service.create("user-1", "idem-123", input);
 
-        // request() 的 dataset.adjustmentMode 是「前复权」，归一化后为 qfq。
-        assertThat(response.requestSnapshot()).containsEntry("executionAdjustmentMode", "qfq");
+        assertThat(((Map<?, ?>) response.requestSnapshot().get("dataset")).get("adjustmentMode"))
+                .isEqualTo("hfq");
+        assertThat(response.requestSnapshot()).containsEntry("executionAdjustmentMode", "none");
+    }
+
+    @Test
+    void callbackV1RejectsNonHfqDataset() {
+        CreateBacktestRequest input = callbackRequest("前复权", null);
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-callback-qfq", input))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("HFQ");
+    }
+
+    @Test
+    void callbackV1RejectsAdjustedExecutionMode() {
+        CreateBacktestRequest input = callbackRequest("后复权", "hfq");
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-callback-execution", input))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("executionAdjustmentMode=none");
+    }
+
+    private static CreateBacktestRequest callbackRequest(String adjustmentMode, String executionAdjustmentMode) {
+        CreateBacktestRequest base = request();
+        return new CreateBacktestRequest(
+                base.strategyVersionId(), base.parameters(), base.symbols(),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:manifest", adjustmentMode),
+                base.dateRange(), base.initialCapital(), base.benchmark(), base.costModelVersionId(),
+                base.riskRuleSetVersionId(), "qwesdk_callback_v1", executionAdjustmentMode);
     }
 
     @Test
@@ -304,7 +335,8 @@ class BacktestRunServiceTest {
         assertThat(retried.parentRunId()).isEqualTo("bt_failed");
         assertThat(retried.retryNo()).isEqualTo(1);
         assertThat(retried.requestSnapshot()).containsEntry("strategyVersionId", "sv-1");
-        assertThat(retried.requestSnapshot().get("dataset")).isEqualTo(failed.requestSnapshot().get("dataset"));
+        assertThat(retried.requestSnapshot().get("dataset")).isEqualTo(
+                Map.of("id", "data", "version", "v1", "manifestHash", "sha256:manifest", "adjustmentMode", "hfq"));
         assertThat(retried.requestSnapshot().get("dateRange").toString())
                 .contains("2024-01-01", "2024-01-02");
         assertThat(retried.requestSnapshot().get("parameters")).isEqualTo(failed.requestSnapshot().get("parameters"));
@@ -336,7 +368,7 @@ class BacktestRunServiceTest {
         return new CreateBacktestRequest(
                 "sv-1", Map.of("shortWindow", 5, "longWindow", 20),
                 List.of("000001.SZ", "600000.SH"),
-                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:manifest", "前复权"),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:manifest", "后复权"),
                 new CreateBacktestRequest.DateRange(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31")),
                 new BigDecimal("100000"), "000300.SH", "cm-1", "rr-1");
     }
@@ -354,7 +386,7 @@ class BacktestRunServiceTest {
                 "parameters", Map.of("shortWindow", 5),
                 "symbols", List.of("000001.SZ"),
                 "dataset", Map.of("id", "data", "version", "v1",
-                        "manifestHash", "sha256:manifest", "adjustmentMode", "前复权"),
+                        "manifestHash", "sha256:manifest", "adjustmentMode", "后复权"),
                 "dateRange", Map.of("start", "2024-01-01", "end", "2024-01-02"),
                 "initialCapital", "100",
                 "benchmark", "000300.SH",

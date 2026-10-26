@@ -15,8 +15,9 @@ import java.util.Map;
  * strategyEntryPoint 为策略入口，默认 {@code qwesdk_callback_v1}。
  *
  * <p>{@code executionAdjustmentMode} 是执行口径（成交价与账本），与 {@code dataset.adjustmentMode}
- * 所代表的信号/读取口径分开：为空时由策略源码推导（调用了成对读取面板即 {@code none}），
- * 否则等于信号口径；显式给出的值必须与推导值一致，否则拒绝。
+ * 所代表的信号/读取口径分开：{@code qwesdk_callback_v1} 固定为 {@code none}（raw），
+ * 脚本入口为空时才由策略源码推导（调用了成对读取面板即 {@code none}），否则等于信号口径；
+ * 显式给出的值必须与生效口径一致，否则拒绝。
  *
  * <p>保留的旧构造器（无 symbols / 无 entryPoint）为兼容既有调用方，缺省 symbols 为 {@code ["000001.SZ"]}。
  */

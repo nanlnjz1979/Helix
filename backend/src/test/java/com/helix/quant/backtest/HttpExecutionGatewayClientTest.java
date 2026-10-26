@@ -65,6 +65,7 @@ class HttpExecutionGatewayClientTest {
         assertThat(request).containsEntry("runId", "bt_1");
         assertThat(request).containsEntry("requestId", "obx_1");
         assertThat(request).containsEntry("schemaVersion", "1.0");
+        assertThat(((Map<?, ?>) request.get("runtime")).get("qwesdkVersion")).isEqualTo("1.0.75");
         assertThat(request).containsEntry("symbols", List.of("000001.SZ"));
         assertThat(((Map<?, ?>) request.get("limits")).get("maxOutputBytes"))
                 .isEqualTo(16 * 1024 * 1024);

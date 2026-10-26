@@ -21,7 +21,7 @@
     "strategyCodeHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Worker 必须重算并与 strategyCode 比对。"},
     "strategyEntryPoint": {
       "enum": ["qwesdk_callback_v1", "qwesdk_script", "qwesdk_script_v1", "qwesdk_script_v2"],
-      "description": "策略入口。qwesdk_script_v1/qwesdk_script_v2 是 qwesdk_script 的历史别名，**必须继续被接受**：回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值（实测库里确实存在），重试时仍要能解析。执行口径不由入口承载，见 executionAdjustmentMode。"
+      "description": "策略入口。qwesdk_callback_v1 固定使用 HFQ 信号与 raw 成交；qwesdk_script_v1/qwesdk_script_v2 是 qwesdk_script 的历史别名，**必须继续被接受**：回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值（实测库里确实存在），重试时仍要能解析。脚本入口的执行口径见 executionAdjustmentMode。"
     },
     "parameters": {"type": "object", "description": "策略参数，冻结自请求。"},
     "symbols": {"type": "array", "items": {"type": "string"}, "description": "显式股票池；与 stockPool 互斥。Helix 自动股票池时为空数组。"},
@@ -31,7 +31,7 @@
     "executionAdjustmentMode": {
       "type": ["string", "null"],
       "enum": ["none", "qfq", "hfq", null],
-      "description": "成交价与账本口径，与 dataset.adjustmentMode（信号/读取口径）分开。为空表示沿用旧语义（执行口径等于信号口径）。与信号口径不同时，Worker 要求策略源码调用了 load_signal_and_raw_execution_panels，否则拒绝。"
+      "description": "成交价与账本口径，与 dataset.adjustmentMode（信号/读取口径）分开。qwesdk_callback_v1 必须为 none（raw）；脚本入口为空时沿用旧语义（执行口径等于信号口径），若显式不同则 Worker 要求策略源码调用 load_signal_and_raw_execution_panels，否则拒绝。"
     },
     "dataset": {
       "type": "object",
@@ -41,7 +41,7 @@
         "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
         "version": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
         "manifestHash": {"type": "string", "minLength": 1, "description": "Worker 必须再次校验 manifest hash。"},
-        "adjustmentMode": {"enum": ["none", "qfq", "hfq"], "description": "信号/读取口径。注意：契约世代更早的行里出现过 后复权/2 之类旧值，那些行重试会在数据装载层失败。"},
+        "adjustmentMode": {"enum": ["none", "qfq", "hfq"], "description": "信号/读取口径；qwesdk_callback_v1 固定为 hfq。注意：契约世代更早的行里出现过 后复权/2 之类旧值，那些行重试会在数据装载层失败。"},
         "frequency": {"const": "daily"},
         "sourceType": {"const": "clickhouse"},
         "manifest": {"type": "object", "description": "内联 Manifest。字段定义以 Helix 侧 Manifest 契约文档为准（Helix Manifest 契约以 Java 实现为真值源），此处不重复建模。"},

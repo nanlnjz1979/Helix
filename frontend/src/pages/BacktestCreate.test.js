@@ -45,7 +45,7 @@ async function renderReadyBacktest() {
     id: 'cn-stock-daily',
     version: '2026-08-11',
     manifestHash: 'sha256:data',
-    adjustmentMode: '前复权',
+    adjustmentMode: '后复权',
     coverageStart: '2020-01-01',
     coverageEnd: '2026-08-11'
   }] }));
@@ -56,7 +56,7 @@ async function renderReadyBacktest() {
   fireEvent.mouseDown(selects[0]);
   fireEvent.click(await screen.findByText('均线策略', { selector: '.ant-select-item-option-content' }));
   fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
-  fireEvent.click(screen.getByText('cn-stock-daily · 前复权', { selector: '.ant-select-item-option-content' }));
+  fireEvent.click(screen.getByText('cn-stock-daily · 后复权', { selector: '.ant-select-item-option-content' }));
   await waitFor(() => expect(screen.getByRole('button', { name: /获取积分报价/ })).toBeEnabled(), { timeout: 10000 });
 }
 
@@ -88,9 +88,10 @@ test('labels a dataset by its display name and Chinese adjustment', async () => 
     coverageStart: '2025-07-01',
     coverageEnd: '2026-09-30'
   }] });
+  // 不复权数据集只在脚本式下可选，而入口已经不由用户手选、改由策略声明决定，
+  // 所以这里先选一个声明了脚本式入口的策略。
+  await renderWithStrategyEntryPoint('qwesdk_script');
 
-  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
-  await waitFor(() => expect(screen.getAllByRole('combobox')[2]).toBeEnabled(), { timeout: 10000 });
   fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
 
   expect(await screen.findByText('A股日线 · 不复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
@@ -113,6 +114,35 @@ test('defaults the dataset to the most recently registered version', async () =>
   expect(screen.queryByText('A股日线 · 不复权')).not.toBeInTheDocument();
 });
 
+test('callback mode only offers HFQ datasets and defaults to the newest HFQ version', async () => {
+  typedDatasetClient.listReady.mockResolvedValueOnce({ items: [
+    { id: 'raw', version: 'v3', manifestHash: 'sha256:raw', adjustmentMode: 'none', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' },
+    { id: 'qfq', version: 'v2', manifestHash: 'sha256:qfq', adjustmentMode: 'qfq', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' },
+    { id: 'hfq-old', version: 'v1', manifestHash: 'sha256:hfq1', adjustmentMode: 'hfq', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' },
+    { id: 'hfq-new', version: 'v4', manifestHash: 'sha256:hfq4', adjustmentMode: '后复权', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' }
+  ] });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+
+  await waitFor(() => expect(screen.getAllByRole('combobox')[2]).toBeEnabled());
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
+  expect(await screen.findByText('hfq-new · 后复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+  expect(screen.getByText('hfq-old · 后复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+  expect(screen.queryByText('raw · 不复权', { selector: '.ant-select-item-option-content' })).not.toBeInTheDocument();
+  expect(screen.queryByText('qfq · 前复权', { selector: '.ant-select-item-option-content' })).not.toBeInTheDocument();
+});
+
+test('a strategy declaring the script entry point keeps non-HFQ datasets available', async () => {
+  typedDatasetClient.listReady.mockResolvedValueOnce({ items: [
+    { id: 'raw', version: 'v1', manifestHash: 'sha256:raw', adjustmentMode: 'none', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' }
+  ] });
+
+  await renderWithStrategyEntryPoint('qwesdk_script');
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
+
+  expect(await screen.findByText('raw · 不复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+});
+
 test('shows the initial capital in yuan and 万元 beside the field', async () => {
   render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
 
@@ -126,7 +156,7 @@ test('builds an automatic-universe request without client symbols or points', ()
     dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
     initialCapital: 100000,
     benchmark: '000300.SH'
-  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '前复权' });
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '后复权' });
 
   expect(request).toEqual(expect.objectContaining({ strategyVersionId: 'sv_1' }));
   expect(request).not.toHaveProperty('symbols');
@@ -134,7 +164,7 @@ test('builds an automatic-universe request without client symbols or points', ()
   expect(request).not.toHaveProperty('heldPoints');
 });
 
-test('does not send an execution adjustment mode so the strategy source decides it', () => {
+test('does not send an execution adjustment mode for script entry', () => {
   const dataset = { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '后复权' };
   const request = buildBacktestRequest({
     strategyVersionId: 'sv_1',
@@ -145,10 +175,37 @@ test('does not send an execution adjustment mode so the strategy source decides 
     strategyEntryPoint: 'qwesdk_script'
   }, dataset);
 
-  // 执行口径由策略源码推导（调用了成对读取面板即 raw 成交），页面不再单独选，因此也不发这个字段；
-  // 一旦发了，就会与后端按源码推导出的值冲突而被拒。
+  // 脚本入口保留运行时自己的执行口径语义，页面不单独选择，因此不发送该字段。
   expect(request.strategyEntryPoint).toBe('qwesdk_script');
   expect(request).not.toHaveProperty('executionAdjustmentMode');
+  expect(request.dataset.adjustmentMode).toBe('hfq');
+});
+
+test('callback request fixes the data mode to canonical HFQ', () => {
+  const request = buildBacktestRequest({
+    strategyVersionId: 'sv_1',
+    parameters: {},
+    dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
+    initialCapital: 100000,
+    benchmark: '000300.SH',
+    strategyEntryPoint: 'qwesdk_callback_v1'
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '后复权' });
+
+  expect(request.dataset.adjustmentMode).toBe('hfq');
+  expect(request).not.toHaveProperty('executionAdjustmentMode');
+});
+
+test('callback request rejects a non-HFQ dataset', () => {
+  const build = () => buildBacktestRequest({
+    strategyVersionId: 'sv_1',
+    parameters: {},
+    dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
+    initialCapital: 100000,
+    benchmark: '000300.SH',
+    strategyEntryPoint: 'qwesdk_callback_v1'
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: 'qfq' });
+
+  expect(build).toThrow(/后复权/);
 });
 
 test('parses strategy parameters from the raw textarea string', () => {
@@ -161,7 +218,7 @@ test('parses strategy parameters from the raw textarea string', () => {
     dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
     initialCapital: 100000,
     benchmark: '000300.SH'
-  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '前复权' });
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '后复权' });
 
   expect(request.parameters).toEqual({ beforeStartDays: 400 });
 });
@@ -173,7 +230,7 @@ test('rejects malformed strategy parameters with an actionable message', () => {
     dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
     initialCapital: 100000,
     benchmark: '000300.SH'
-  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '前复权' });
+  }, { id: 'data', version: 'v1', manifestHash: 'sha256:data', adjustmentMode: '后复权' });
 
   expect(build).toThrow(/不是合法 JSON/);
 });
@@ -217,6 +274,7 @@ test('explains the strategy execution modes in plain language', async () => {
   // 还没选策略时按默认入口展示
   expect(screen.getByText('回调式（initialize / handle_data）')).toBeInTheDocument();
   expect(screen.getByText(/initialize.*按交易日.*handle_data.*处理行情/)).toBeInTheDocument();
+  expect(screen.getByText(/后复权.*HFQ.*不复权.*raw/)).toBeInTheDocument();
   // 两种模式最要紧的差别是区间前的行情怎么用，说明里必须写出来。
   expect(screen.getByText(/区间前的行情只用于算指标列/)).toBeInTheDocument();
   // 入口不再是可选项：页面上已经没有这个表单项
@@ -374,7 +432,7 @@ test('keeps backtest actions enabled when the dataset catalog is empty', async (
 test('preselects the strategy passed from my strategies', async () => {
   typedStrategyClient.list.mockResolvedValueOnce({ items: [{ id: 'st_1', name: '均线策略' }] });
   typedStrategyClient.listVersions.mockResolvedValueOnce({ items: [{ id: 'sv_1', versionNo: 2, codeHash: 'sha256:abc', status: 'published' }] });
-  typedDatasetClient.listReady.mockResolvedValueOnce({ items: [{ id: 'cn-stock-daily', version: '2026-08-11', manifestHash: 'sha256:data', adjustmentMode: '前复权', coverageStart: '2020-01-01', coverageEnd: '2026-08-11' }] });
+  typedDatasetClient.listReady.mockResolvedValueOnce({ items: [{ id: 'cn-stock-daily', version: '2026-08-11', manifestHash: 'sha256:data', adjustmentMode: '后复权', coverageStart: '2020-01-01', coverageEnd: '2026-08-11' }] });
 
   render(
     <MemoryRouter initialEntries={[{ pathname: '/backtest', state: { strategyId: 'st_1' } }]}>
@@ -397,7 +455,7 @@ test('disables backtest actions when the selected strategy has no runnable versi
       : { items: [] }
   ));
   typedDatasetClient.listReady.mockResolvedValueOnce({ items: [{
-    id: 'cn-stock-daily', version: '2026-08-11', manifestHash: 'sha256:data', adjustmentMode: '前复权',
+    id: 'cn-stock-daily', version: '2026-08-11', manifestHash: 'sha256:data', adjustmentMode: '后复权',
     coverageStart: '2020-01-01', coverageEnd: '2026-08-11'
   }] });
 
@@ -424,7 +482,7 @@ test('shows a strategy owner draft as runnable and labels its status', async () 
     id: 'cn-stock-daily',
     version: '2026-08-11',
     manifestHash: 'sha256:data',
-    adjustmentMode: '前复权',
+    adjustmentMode: '后复权',
     coverageStart: '2020-01-01',
     coverageEnd: '2026-08-11'
   }] });

@@ -27,11 +27,12 @@ R1 的 `code` 最小样例仅用于 Worker 安全基线。R8 真实回测统一�
     "id": "cn-stock-daily",
     "version": "2026.08.17",
     "manifestHash": "sha256:...",
-    "adjustmentMode": "qfq",
+    "adjustmentMode": "hfq",
     "frequency": "daily",
     "sourceRef": "dataset://cn-stock-daily/2026.08.17"
   },
   "dateRange": {"start": "2024-01-01", "end": "2024-12-31"},
+  "executionAdjustmentMode": "none",
   "initialCapital": 1000000,
   "benchmark": "000300.SH",
   "costModel": {"versionId": "cost_01J...", "snapshot": {}},
@@ -57,7 +58,13 @@ RunSpec 是回测不可变快照的执行投影，必须包含策略代码/哈�
 
 RunSpec 的完整形状见 `docs/current/api/schemas/qwe-run-spec-v1.schema.json`（R1 安全基线的最小形状另见 `qwe-run-spec-r1.schema.json`）。注意它比上面这段列举更宽：Helix 是整份不可变快照透传的，`quotedPoints`、`pricingSnapshot`、`pointsBalance`、`template*`、`datasetLifecycleStatus` 这类纯平台记账字段会一起出现。那些字段**不属于** QWe 契约，Worker 不得读取或依赖它们（schema 里逐条标注了）。`dataset.adjustmentMode` 只接受 `none/qfq/hfq`——契约世代更早的行里出现过 `后复权`/`2` 之类旧值，Worker 会明确拒绝，不会拿去当表名。
 
-`executionAdjustmentMode` 是成交价与账本口径，与 `dataset.adjustmentMode`（信号/读取口径）分开。它不由入口承载，而是由策略源码推导：代码调用了成对读取面板（`load_signal_and_raw_execution_panels`）即 `none`（复权信号 + 不复权成交），否则等于信号口径。执行口径与信号口径不同时，Worker 必须校验源码确实调用了该接口，否则拒绝——否则不写成对读取的策略会被静默地按复权价成交，而结果却标注成 raw。
+`executionAdjustmentMode` 是成交价与账本口径，与 `dataset.adjustmentMode`（信号/读取口径）分开。
+
+`qwesdk_callback_v1` 在 R8 第一版固定为双口径：`dataset.adjustmentMode=hfq`，即回调收到的 `data` 是后复权信号行情；`executionAdjustmentMode=none`，即成交、滑点、持仓市值、组合估值和结束时强制平仓全部使用不复权（raw）价格。策略不选择这两个口径，Gateway/Helix 在创建 Run 时固定并写入不可变快照，Worker 再次校验。回调上下文的 `context["execution_data"]` 提供同一交易日、同一股票的 raw 行情；策略提交的显式订单价格和数量必须是 raw 执行单位。为支持需要预热历史的最终策略，初始化时另外提供 `context["signal_history"]`（HFQ、按股票分组的完整预热面板）和 `context["execution_history"]`（raw、同键对齐的完整预热面板）；两者仅用于计算历史信号/ATR，当前日成交仍必须读取 `execution_data`。策略不得把信号历史价格当作订单价格。
+
+回调加载器以 raw 表的 `(code,date)` 行集为基准，从 `stock_daily_hfq_v` 和 `hfq` 因子同行还原价格：`raw_price = hfq_price / hfq_factor`。信号与 raw 的股票、日期键必须完全一致；缺少复权因子、因子非正/非有限、OHLC 非法、重复键冲突或两面板不对齐时，整次回测失败，不静默丢行。当前版本不建模分红、送转和拆股，公司行为事件表缺失时结果附 `CORPORATE_ACTIONS_NOT_MODELED` 能力告警。
+
+`qwesdk_script`（以及历史脚本入口别名）保留原有运行时语义：脚本通过 `runtime` 按需读取数据；若明确要求执行口径与信号口径不同，源码必须调用 `load_signal_and_raw_execution_panels`，否则 Worker 拒绝该 RunSpec。脚本入口可以使用 `none/qfq/hfq` 中由 RunSpec 冻结的执行口径，但前端 callback 的固定规则不适用于脚本入口。
 
 ### 普通策略回测的动态执行预算
 
@@ -117,7 +124,9 @@ R3-02 起，Gateway 到 Java 的内部请求必须携带 `X-Helix-Internal-Signa
   "runtime": {
     "qwesdkVersion": "1.0.3",
     "workerImageDigest": "sha256:...",
-    "datasetManifestHash": "sha256:..."
+    "datasetManifestHash": "sha256:...",
+    "adjustmentMode": "hfq",
+    "executionAdjustmentMode": "none"
   }
 }
 ```

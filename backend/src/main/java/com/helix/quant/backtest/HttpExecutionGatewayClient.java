@@ -171,7 +171,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         normalizeSnapshot(runSpec, "costModel", "costModelVersionId");
         normalizeSnapshot(runSpec, "riskRuleSet", "riskRuleSetVersionId");
         runSpec.putIfAbsent("limits", defaultLimits());
-        runSpec.putIfAbsent("runtime", Map.of("qwesdkVersion", "1.0.4"));
+        runSpec.putIfAbsent("runtime", Map.of("qwesdkVersion", QweSdkRuntimeVersion.CURRENT));
         try {
             return objectMapper.writeValueAsString(runSpec);
         } catch (JsonProcessingException exception) {

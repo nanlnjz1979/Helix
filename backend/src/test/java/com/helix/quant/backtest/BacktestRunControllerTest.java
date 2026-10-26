@@ -149,7 +149,7 @@ class BacktestRunControllerTest {
                         "strategyVersionId", "sv-1",
                         "parameters", Map.of(),
                         "dataset", Map.of("id", "data", "version", "v1",
-                                "manifestHash", "sha256:manifest", "adjustmentMode", "前复权"),
+                                "manifestHash", "sha256:manifest", "adjustmentMode", "后复权"),
                         "dateRange", Map.of("start", "2024-01-01", "end", "2024-01-02"),
                         "initialCapital", "100", "benchmark", "000300.SH",
                         "symbols", List.of("000001.SZ")),
@@ -170,7 +170,7 @@ class BacktestRunControllerTest {
 
     private static CreateBacktestRequest request() {
         return new CreateBacktestRequest("sv-1", Map.of("shortWindow", 5),
-                new CreateBacktestRequest.Dataset("data", "v1", "sha256:manifest", "前复权"),
+                new CreateBacktestRequest.Dataset("data", "v1", "sha256:manifest", "后复权"),
                 new CreateBacktestRequest.DateRange(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-02")),
                 new BigDecimal("100"), "000300.SH", null, null);
     }

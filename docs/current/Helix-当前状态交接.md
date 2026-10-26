@@ -54,7 +54,7 @@ D-12.4 最新完成：管理员代重置 MFA 已完成设计、Java 21 API、独
 ~~~
 
 - 第一版支持 Python 日线策略、QWeSDK `TraderV2`、Manifest 约束的 ClickHouse `immutable_table`/`current_view`、Docker 非 root Worker 和 Java 21；生产 Worker 不挂载或读取本地 CSV/Parquet。
-- 策略入口只有两个：`qwesdk_callback_v1`（须提供 `initialize(context)` 与 `handle_data(context, data)`）和 `qwesdk_script`（须提供 `main(runtime)`，通过 `runtime.extract_data` 取数和计算指标）。历史值 `qwesdk_script_v1`/`qwesdk_script_v2` 只作读入别名，解析时归一到 `qwesdk_script`——回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值，重试时仍必须能解析。执行口径（成交价与账本）不由入口承载，而由策略源码是否调用成对读取面板推导。任意未声明入口不能被静默当作成功回测。
+- 策略入口只有两个：`qwesdk_callback_v1`（须提供 `initialize(context)` 与 `handle_data(context, data)`；固定 HFQ 信号/raw 成交，历史面板分别位于 `context["signal_history"]` 与 `context["execution_history"]`，当前日 raw 行情位于 `context["execution_data"]`）和 `qwesdk_script`（须提供 `main(runtime)`，通过 `runtime.extract_data` 取数和计算指标）。历史值 `qwesdk_script_v1`/`qwesdk_script_v2` 只作读入别名，解析时归一到 `qwesdk_script`——回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值，重试时仍必须能解析。脚本执行口径仍由源码是否调用成对读取面板推导；任意未声明入口不能被静默当作成功回测。
 - RunSpec 冻结策略源码/哈希、参数、数据集 ID/版本/manifestHash/复权方式、日期、资金、基准、成本模型、风控规则、资源限制、QWeSDK 版本和 Worker 镜像摘要。
 - Gateway 只负责 HMAC、时间戳、请求 ID、Payload SHA-256、幂等校验和 `tasks.run_backtest` 投递；Java 不直接运行 Python、不连接 Celery Broker、不访问 Docker Socket。
 - Worker 回调必须带 `celeryTaskId`、单调递增 `sequence`、payload checksum 和服务签名；Java 负责事件幂等、乱序保护、结果校验、结果持久化和积分终态处理。

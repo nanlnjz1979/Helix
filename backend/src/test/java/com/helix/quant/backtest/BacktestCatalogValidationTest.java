@@ -117,7 +117,7 @@ class BacktestCatalogValidationTest {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:actual", "前复权",
+                        "cn-stock-daily", "2026-08-11", "sha256:actual", "后复权",
                         LocalDate.parse("2024-02-01"), LocalDate.parse("2024-12-31"), "ready")));
 
         assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
@@ -131,7 +131,7 @@ class BacktestCatalogValidationTest {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", manifestHash(), "前复权",
+                        "cn-stock-daily", "2026-08-11", manifestHash(), "后复权",
                         LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "blocked")));
 
         assertThatThrownBy(() -> service.create("user-1", "idem-123", request()))
@@ -193,7 +193,7 @@ class BacktestCatalogValidationTest {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new ObjectMapper()), "前复权",
+                        "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new ObjectMapper()), "后复权",
                         LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                         "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
                         LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
@@ -217,7 +217,7 @@ class BacktestCatalogValidationTest {
         manifest.remove("coverage");
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new ObjectMapper()), "前复权",
+                        "cn-stock-daily", "2026-08-11", ManifestHashing.sha256(manifest, new ObjectMapper()), "后复权",
                         LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                         "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
                         LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
@@ -225,7 +225,7 @@ class BacktestCatalogValidationTest {
         CreateBacktestRequest invalid = new CreateBacktestRequest(
                 "sv-1", request().parameters(),
                 new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11",
-                        ManifestHashing.sha256(manifest, new ObjectMapper()), "前复权"),
+                        ManifestHashing.sha256(manifest, new ObjectMapper()), "后复权"),
                 request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
 
         assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
@@ -240,13 +240,13 @@ class BacktestCatalogValidationTest {
         Map<String, Object> manifest = clickHouseManifest();
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
                 .thenReturn(Optional.of(new DatasetVersionRecord(
-                        "cn-stock-daily", "2026-08-11", "sha256:wrong", "前复权",
+                        "cn-stock-daily", "2026-08-11", "sha256:wrong", "后复权",
                         LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                         "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
                         LocalDate.parse("2024-12-31"), Map.of(), "immutable_table")));
         CreateBacktestRequest invalid = new CreateBacktestRequest(
                 "sv-1", request().parameters(),
-                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:wrong", "前复权"),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", "sha256:wrong", "后复权"),
                 request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
 
         assertThatThrownBy(() -> service.create("user-1", "idem-123", invalid))
@@ -425,7 +425,7 @@ class BacktestCatalogValidationTest {
     }
 
     private static DatasetVersionRecord readyDataset() {
-        return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", manifestHash(), "前复权",
+        return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", manifestHash(), "后复权",
                 LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                 "v1", clickHouseManifest(), Map.of(), LocalDate.parse("2024-12-31"),
                 LocalDate.parse("2024-12-31"), Map.of(), "immutable_table", "A股日线");
@@ -459,7 +459,7 @@ class BacktestCatalogValidationTest {
 
     private static CreateBacktestRequest request() {
         return new CreateBacktestRequest("sv-1", Map.of("shortWindow", 5),
-                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", manifestHash(), "前复权"),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", manifestHash(), "后复权"),
                 new CreateBacktestRequest.DateRange(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31")),
                 new BigDecimal("100000"), "000300.SH", null, null);
     }
@@ -479,7 +479,7 @@ class BacktestCatalogValidationTest {
                 "parameters", Map.of(),
                 "symbols", java.util.List.of("000001.SZ"),
                 "dataset", Map.of("id", "cn-stock-daily", "version", "2026-08-11",
-                        "manifestHash", "sha256:manifest", "adjustmentMode", "前复权"),
+                        "manifestHash", "sha256:manifest", "adjustmentMode", "后复权"),
                 "dateRange", Map.of("start", "2024-01-01", "end", "2024-01-02"),
                 "initialCapital", "100",
                 "benchmark", "000300.SH");

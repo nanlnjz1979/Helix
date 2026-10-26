@@ -21,6 +21,14 @@ function adjustmentLabel(mode) {
   return ADJUSTMENT_LABELS[mode] || mode;
 }
 
+function canonicalAdjustmentMode(mode) {
+  const value = String(mode || '').trim().toLowerCase();
+  if (value === 'hfq' || value === '后复权') return 'hfq';
+  if (value === 'qfq' || value === '前复权') return 'qfq';
+  if (value === 'none' || value === '不复权') return 'none';
+  return value;
+}
+
 function datasetChoiceLabel(dataset) {
   const name = typeof dataset.displayName === 'string' && dataset.displayName.trim()
     ? dataset.displayName.trim()
@@ -50,6 +58,11 @@ export function buildBacktestRequest(values, dataset) {
     throw new Error('策略参数必须是 JSON 对象');
   }
   const [start, end] = values.dateRange;
+  const entryPoint = values.strategyEntryPoint || DEFAULT_ENTRY_POINT;
+  const adjustmentMode = canonicalAdjustmentMode(dataset.adjustmentMode);
+  if (entryPoint === 'qwesdk_callback_v1' && adjustmentMode !== 'hfq') {
+    throw new Error('回调式回测固定使用后复权(HFQ)数据，请选择后复权数据集');
+  }
   return {
     strategyVersionId: values.strategyVersionId,
     parameters,
@@ -57,14 +70,14 @@ export function buildBacktestRequest(values, dataset) {
       id: dataset.id,
       version: dataset.version,
       manifestHash: dataset.manifestHash,
-      adjustmentMode: dataset.adjustmentMode
+      adjustmentMode: entryPoint === 'qwesdk_callback_v1' ? 'hfq' : adjustmentMode
     },
     dateRange: { start: start.format('YYYY-MM-DD'), end: end.format('YYYY-MM-DD') },
     initialCapital: String(values.initialCapital),
     benchmark: values.benchmark,
     costModelVersionId: values.costModelVersionId || null,
     riskRuleSetVersionId: values.riskRuleSetVersionId || null,
-    strategyEntryPoint: values.strategyEntryPoint || DEFAULT_ENTRY_POINT
+    strategyEntryPoint: entryPoint
   };
 }
 
@@ -117,7 +130,7 @@ export default function BacktestCreate() {
   // 光说回调/脚本用户看不出来，之前就是因为这句只写"适合常规策略"，把需要指标的策略带进了回调式的坑。
   const strategyEntryHelp = {
     qwesdk_script: '由 main(runtime) 启动，策略可先加载含预热期的完整行情再自行组织执行流程；需要均线、动量等历史指标的策略用这个。成交口径由代码决定——调用了成对读取面板即为「复权信号 + 真实成交」。',
-    qwesdk_callback_v1: '回测框架先调用 initialize，再按交易日调用 handle_data 处理行情。区间前的行情只用于算指标列，不参与交易；需要自行组织执行流程的策略请用脚本式。'
+    qwesdk_callback_v1: '回测框架先调用 initialize，再按交易日调用 handle_data 处理行情。固定使用后复权(HFQ)信号和不复权(raw)成交；区间前的行情只用于算指标列，不参与交易；需要自行组织执行流程的策略请用脚本式。'
   }[strategyEntryPoint] || '';
   const [strategies, setStrategies] = useState([]);
   const [datasets, setDatasets] = useState([]);
@@ -159,6 +172,12 @@ export default function BacktestCreate() {
     : (savedStrategyParameters && savedStrategyParameters.strategyEntryPoint
       ? '由策略的入口契约决定，要改请到策略编辑器'
       : '该策略未声明入口契约，按默认的回调式运行；需要脚本式请先在策略编辑器里声明');
+  const visibleDatasets = useMemo(
+    () => strategyEntryPoint === 'qwesdk_callback_v1'
+      ? datasets.filter((dataset) => canonicalAdjustmentMode(dataset.adjustmentMode) === 'hfq')
+      : datasets,
+    [datasets, strategyEntryPoint]
+  );
 
   const loadStrategyEntryPoint = useCallback(async (strategyId) => {
     const requestId = ++strategyEntryPointRequest.current;
@@ -248,9 +267,12 @@ export default function BacktestCreate() {
       setDatasets(nextDatasets);
       // 默认选最新登记的数据集版本：后端按 created_at DESC 返回，[0] 即最新那个
       // （与上面策略版本取 [0] 同一套依据）。只做一次，见 datasetDefaultApplied 的注释。
-      if (!datasetDefaultApplied.current && nextDatasets.length > 0) {
+      const defaultDatasets = strategyEntryPoint === 'qwesdk_callback_v1'
+        ? nextDatasets.filter((dataset) => canonicalAdjustmentMode(dataset.adjustmentMode) === 'hfq')
+        : nextDatasets;
+      if (!datasetDefaultApplied.current && defaultDatasets.length > 0) {
         datasetDefaultApplied.current = true;
-        const latestDataset = nextDatasets[0];
+        const latestDataset = defaultDatasets[0];
         form.setFieldsValue({ datasetId: latestDataset.id, datasetVersion: latestDataset.version });
         setSelectedDatasetId(latestDataset.id);
         setSelectedDatasetVersion(latestDataset.version);
@@ -298,6 +320,18 @@ export default function BacktestCreate() {
       && dataset.version === selectedDatasetVersion),
     [datasets, selectedDatasetId, selectedDatasetVersion]
   );
+
+  useEffect(() => {
+    if (strategyEntryPoint !== 'qwesdk_callback_v1' || visibleDatasets.length === 0) return;
+    const current = visibleDatasets.find((dataset) => dataset.id === selectedDatasetId
+      && dataset.version === selectedDatasetVersion);
+    if (current) return;
+    const latest = visibleDatasets[0];
+    setSelectedDatasetId(latest.id);
+    setSelectedDatasetVersion(latest.version);
+    form.setFieldsValue({ datasetId: latest.id, datasetVersion: latest.version });
+    form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), latest));
+  }, [form, selectedDatasetId, selectedDatasetVersion, strategyEntryPoint, visibleDatasets]);
   const canSubmit = selectedStrategyId
     ? selectedStrategyVersions.length > 0
     : runnableVersions.length > 0;
@@ -319,7 +353,7 @@ export default function BacktestCreate() {
     }
     let request;
     try {
-      const dataset = datasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
+      const dataset = visibleDatasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
       if (!dataset) throw new Error('请选择有效的数据集版本');
       request = buildBacktestRequest(withStrategyParameters(values), dataset);
     } catch (error) {
@@ -358,7 +392,7 @@ export default function BacktestCreate() {
   };
 
   const handleSubmit = async (values) => {
-    const dataset = datasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
+    const dataset = visibleDatasets.find((item) => item.id === values.datasetId && item.version === values.datasetVersion);
     if (!dataset) {
       message.error('请选择有效的数据集版本');
       return;
@@ -478,18 +512,18 @@ export default function BacktestCreate() {
               <Form.Item label="数据集" name="datasetId" rules={[{ required: true, message: '请选择数据集' }]}>
                 <Select disabled={!datasets.length} placeholder="选择 ready 数据集" onChange={(id) => {
                   setSelectedDatasetId(id || null);
-                  const item = datasets.find((dataset) => dataset.id === id);
+                  const item = visibleDatasets.find((dataset) => dataset.id === id);
                   setSelectedDatasetVersion(item?.version || null);
                   form.setFieldValue('datasetVersion', item?.version);
                   form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
-                }} options={[...new Map(datasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: datasetChoiceLabel(dataset), value: dataset.id }))} />
+                }} options={[...new Map(visibleDatasets.map((dataset) => [dataset.id, dataset])).values()].map((dataset) => ({ label: datasetChoiceLabel(dataset), value: dataset.id }))} />
               </Form.Item>
               <Form.Item label="数据集版本" name="datasetVersion" rules={[{ required: true, message: '请选择数据集版本' }]}>
                 <Select disabled={!datasets.length} placeholder="选择版本" onChange={(version) => {
                   setSelectedDatasetVersion(version || null);
-                  const item = datasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
+                  const item = visibleDatasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
                   form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
-                }} options={datasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: datasetVersionChoiceLabel(dataset), value: dataset.version }))} />
+                }} options={visibleDatasets.filter((dataset) => !selectedDatasetId || dataset.id === selectedDatasetId).map((dataset) => ({ label: datasetVersionChoiceLabel(dataset), value: dataset.version }))} />
               </Form.Item>
             </div>
             {selectedDataset?.coverageStart && selectedDataset?.coverageEnd && (
