@@ -76,6 +76,8 @@ helix:
   execution:
     outbox-poll-ms: ${HELIX_OUTBOX_POLL_MS:1000}
     internal-signing-secret: ${HELIX_INTERNAL_SIGNING_SECRET:}
+    # 内部回调请求体验签前先按此上限流式读取，避免超大或 chunked 请求耗尽堆内存。
+    internal-max-body-bytes: ${HELIX_INTERNAL_MAX_BODY_BYTES:1048576}
     # 内部回调是否必须带时间戳签名（v2）。网关升级到发 X-Helix-Internal-Timestamp 之后再打开，
     # 打开后只签 body 的旧签名一律拒绝——那种签名抓到一个请求就能无限重放。
     require-timestamped-signature: ${HELIX_INTERNAL_REQUIRE_TIMESTAMP:false}

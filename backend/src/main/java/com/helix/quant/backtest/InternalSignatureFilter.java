@@ -9,6 +9,7 @@ import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -24,19 +25,32 @@ import java.time.Clock;
  * v1 是可重放的，{@code requireTimestamped} 打开后直接拒绝，用于网关升级完成后的收口。</p>
  */
 public class InternalSignatureFilter extends OncePerRequestFilter {
+    static final long DEFAULT_MAX_BODY_BYTES = 1_048_576L;
+    private static final int READ_BUFFER_BYTES = 8_192;
+
     private final InternalRequestSignatureVerifier verifier;
     private final boolean requireTimestamped;
     private final Clock clock;
+    private final long maxBodyBytes;
 
     /** 兼容构造器：不要求时间戳，使用系统时钟。 */
     public InternalSignatureFilter(InternalRequestSignatureVerifier verifier) {
-        this(verifier, false, Clock.systemUTC());
+        this(verifier, false, Clock.systemUTC(), DEFAULT_MAX_BODY_BYTES);
     }
 
     public InternalSignatureFilter(InternalRequestSignatureVerifier verifier, boolean requireTimestamped, Clock clock) {
+        this(verifier, requireTimestamped, clock, DEFAULT_MAX_BODY_BYTES);
+    }
+
+    public InternalSignatureFilter(InternalRequestSignatureVerifier verifier, boolean requireTimestamped, Clock clock,
+                                   long maxBodyBytes) {
+        if (maxBodyBytes <= 0 || maxBodyBytes > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("maxBodyBytes must be between 1 and " + Integer.MAX_VALUE);
+        }
         this.verifier = verifier;
         this.requireTimestamped = requireTimestamped;
         this.clock = clock;
+        this.maxBodyBytes = maxBodyBytes;
     }
 
     @Override
@@ -46,13 +60,42 @@ public class InternalSignatureFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        byte[] body = request.getInputStream().readAllBytes();
+        if (request.getContentLengthLong() > maxBodyBytes) {
+            rejectOversizedBody(response);
+            return;
+        }
+        byte[] body = readBodyWithinLimit(request);
+        if (body == null) {
+            rejectOversizedBody(response);
+            return;
+        }
         String signature = request.getHeader("X-Helix-Internal-Signature");
         if (!signed(request, body, signature)) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "invalid internal signature");
             return;
         }
         filterChain.doFilter(new CachedBodyRequest(request, body), response);
+    }
+
+    /** 返回 {@code null} 表示请求体超过上限；读取过程中不会保留超限部分。 */
+    private byte[] readBodyWithinLimit(HttpServletRequest request) throws IOException {
+        long declaredLength = request.getContentLengthLong();
+        int initialCapacity = declaredLength >= 0 ? (int) declaredLength : READ_BUFFER_BYTES;
+        ByteArrayOutputStream body = new ByteArrayOutputStream(initialCapacity);
+        byte[] buffer = new byte[READ_BUFFER_BYTES];
+        ServletInputStream input = request.getInputStream();
+        long total = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            total += read;
+            if (total > maxBodyBytes) return null;
+            body.write(buffer, 0, read);
+        }
+        return body.toByteArray();
+    }
+
+    private static void rejectOversizedBody(HttpServletResponse response) throws IOException {
+        response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "internal request body too large");
     }
 
     /** 按请求头决定走 v2 还是 v1 校验；带时间戳却校验不过时不做 v1 回退。 */

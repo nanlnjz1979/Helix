@@ -2,12 +2,15 @@ package com.helix.quant.auth;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -82,6 +85,39 @@ class LoginAttemptLimiterTest {
         // 大小写或首尾空格变体不能绕过限速。
         assertThatThrownBy(() -> limiter.requireAllowed("  Alice@Example.COM  ", IP))
                 .isInstanceOf(TooManyLoginAttemptsException.class);
+    }
+
+    @Test
+    void removesExpiredKeysWhenTheirAccountsNeverRetry() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-10-21T00:00:00Z"));
+        LoginAttemptLimiter limiter = new LoginAttemptLimiter(clock);
+        limiter.recordFailure("alice@example.com", IP);
+        limiter.recordFailure("bob@example.com", IP);
+
+        clock.advance(Duration.ofMinutes(5).plusSeconds(1));
+        limiter.recordFailure("carol@example.com", IP);
+
+        // 过期记录必须从 Map 删除；只清空 Deque 会让大量一次性账号永久占住内存。
+        assertThat(trackedFailures(limiter)).containsOnlyKeys("carol@example.com|" + IP);
+    }
+
+    @Test
+    void capsTrackedKeysWhenUniqueAccountFailuresKeepArriving() {
+        LoginAttemptLimiter limiter = new LoginAttemptLimiter(Clock.fixed(Instant.parse("2026-10-21T00:00:00Z"), ZoneOffset.UTC));
+        for (int attempt = 0; attempt < 10_000; attempt++) {
+            limiter.recordFailure("user" + attempt + "@example.com", IP);
+        }
+
+        // 容量耗尽时拒绝新增失败记录，避免持续伪造账号把进程内存无限推高。
+        assertThatThrownBy(() -> limiter.recordFailure("overflow@example.com", IP))
+                .isInstanceOf(TooManyLoginAttemptsException.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, ?> trackedFailures(LoginAttemptLimiter limiter) throws Exception {
+        Field field = LoginAttemptLimiter.class.getDeclaredField("failures");
+        field.setAccessible(true);
+        return (Map<String, ?>) field.get(limiter);
     }
 
     /** 可手动推进的时钟，用来验证滑动窗口过期。 */

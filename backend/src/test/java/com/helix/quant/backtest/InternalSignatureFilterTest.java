@@ -9,11 +9,13 @@ import org.springframework.mock.web.MockFilterChain;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class InternalSignatureFilterTest {
     private static final String BODY = "{\"event\":\"running\"}";
+    private static final int DEFAULT_MAX_BODY_BYTES = 1_048_576;
     private static final long NOW = Instant.parse("2026-10-21T12:00:00Z").getEpochSecond();
     private static final Clock CLOCK = Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC);
 
@@ -117,6 +119,49 @@ class InternalSignatureFilterTest {
         filter.doFilter(request, response, new MockFilterChain());
 
         assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void rejectsInternalRequestBodyAboveTheDefaultLimit() throws Exception {
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"));
+        MockHttpServletRequest request = oversizedSignedRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // 即使签名正确，也必须在把完整请求体读入堆之前拒绝。
+        assertThat(response.getStatus()).isEqualTo(413);
+    }
+
+    @Test
+    void enforcesTheLimitWhenContentLengthIsUnknown() throws Exception {
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"));
+        MockHttpServletRequest request = oversizedSignedRequestWithoutContentLength();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // chunked 请求不能靠 Content-Length 判断，读取过程本身必须有硬上限。
+        assertThat(response.getStatus()).isEqualTo(413);
+    }
+
+    private static MockHttpServletRequest oversizedSignedRequest() {
+        String body = "x".repeat(DEFAULT_MAX_BODY_BYTES + 1);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/v1/backtests/bt_1/events");
+        request.setContent(body.getBytes(StandardCharsets.UTF_8));
+        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", body));
+        return request;
+    }
+
+    private static MockHttpServletRequest oversizedSignedRequestWithoutContentLength() {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/internal/v1/backtests/bt_1/events") {
+            @Override public int getContentLength() { return -1; }
+            @Override public long getContentLengthLong() { return -1; }
+        };
+        String body = "x".repeat(DEFAULT_MAX_BODY_BYTES + 1);
+        request.setContent(body.getBytes(StandardCharsets.UTF_8));
+        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", body));
+        return request;
     }
 
     private static MockHttpServletRequest signedV2(long timestamp) {

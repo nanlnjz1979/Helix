@@ -26,7 +26,8 @@ public class SecurityConfiguration {
                                             java.time.Clock clock,
                                             @Value("${helix.dev.user-header-enabled:false}") boolean devHeaderEnabled,
                                             @Value("${helix.execution.internal-signing-secret:}") String internalSecret,
-                                            @Value("${helix.execution.require-timestamped-signature:false}") boolean requireTimestampedSignature) throws Exception {
+                                            @Value("${helix.execution.require-timestamped-signature:false}") boolean requireTimestampedSignature,
+                                            @Value("${helix.execution.internal-max-body-bytes:1048576}") long internalMaxBodyBytes) throws Exception {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(sessionPolicy -> sessionPolicy.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authz -> {
@@ -38,7 +39,7 @@ public class SecurityConfiguration {
                 })
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(authenticationEntryPoint))
                 .addFilterBefore(new InternalSignatureFilter(new InternalRequestSignatureVerifier(internalSecret),
-                                requireTimestampedSignature, clock),
+                                requireTimestampedSignature, clock, internalMaxBodyBytes),
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new DevUserHeaderAuthenticationFilter(devHeaderEnabled),
                         UsernamePasswordAuthenticationFilter.class)

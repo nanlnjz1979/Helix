@@ -109,13 +109,28 @@ helix, port, log_path, qwesdk = sys.argv[1:5]
 backup_dir = Path.home() / "var" / "backups" / "helix"
 backup_dir.mkdir(parents=True, exist_ok=True)
 env = os.environ.copy()
+subprocess.run(
+    [str(Path(helix) / "scripts" / "helix-dev.sh"), "true"],
+    cwd=helix, env=env, check=False,
+)
+dev_env = Path(helix) / ".helix-dev.env"
+if dev_env.is_file():
+    for line in dev_env.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        env.setdefault(key, value)
+secret = env.get("HELIX_INTERNAL_SIGNING_SECRET", "change-me-in-local-only-internal-secret")
 env.update({
     "HELIX_EXECUTION_GATEWAY_ENABLED": "true",
     "HELIX_EXECUTION_GATEWAY_URL": "http://127.0.0.1:8090",
     "HELIX_GATEWAY_CALLBACK_BASE_URL": "http://host.docker.internal:8082",
     "HELIX_GATEWAY_IMAGE": "helix-execution-gateway:0.1.0",
     "HELIX_GATEWAY_PORT": "8090",
-    "HELIX_GATEWAY_SECRET": "change-me-in-local-only-internal-secret",
+    "HELIX_GATEWAY_SECRET": secret,
+    "HELIX_EXECUTION_GATEWAY_SIGNING_SECRET": secret,
+    "HELIX_INTERNAL_SIGNING_SECRET": secret,
+    "HELIX_MAIL_ENABLED": env.get("HELIX_MAIL_ENABLED") or "false",
     # macOS /var/backups is root-only, and the Postgres client lives in Docker.
     "HELIX_BACKUP_DIR": str(backup_dir),
     "HELIX_BACKUP_PG_DUMP": str(Path(helix) / "scripts" / "pg" / "pg_dump"),
