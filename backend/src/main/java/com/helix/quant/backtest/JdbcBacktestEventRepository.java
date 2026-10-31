@@ -71,6 +71,14 @@ public class JdbcBacktestEventRepository implements BacktestEventRepository {
                 this::mapEvent, runId, sequence);
     }
 
+    @Override
+    public long nextSequence(String runId) {
+        Long value = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM backtest_events WHERE run_id = ?",
+                Long.class, runId);
+        return value == null ? 1L : value;
+    }
+
     private BacktestEvent mapEvent(ResultSet rs, int rowNum) throws SQLException {
         try {
             return new BacktestEvent(rs.getString("event_id"), rs.getString("run_id"), rs.getString("celery_task_id"), rs.getLong("sequence_no"),

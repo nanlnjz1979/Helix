@@ -52,7 +52,18 @@ Worker 必须拒绝：未知 `schemaVersion`、空或非法 `runId`、超过 2 M
 
 `runId` 只允许 ASCII 字母、数字、下划线和连字符，长度 1-128，且不能包含路径分隔符。R8 的 `strategyCode` 必须为 UTF-8，大小不超过 2 MiB；Worker 必须计算并比对 `strategyCodeHash`。受控入口有两个：`qwesdk_callback_v1` 要求代码提供 `initialize(context)` 和 `handle_data(context, data)`；`qwesdk_script` 要求代码提供 `main(runtime)` 并返回 `TraderV2` 引擎。历史值 `qwesdk_script_v1` 与 `qwesdk_script_v2` 只作读入别名，解析时归一到 `qwesdk_script`——回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值，重试时仍必须能解析。策略代码写入每任务独立目录，再由独立非 root 子进程执行；父 Celery 进程不得 `exec` 用户代码。
 
-`dataset` 必须包含已冻结的 `manifest`；不能由请求传入宿主机路径、挂载、镜像、网络或外部 URL。ClickHouse 数据集只接受 Manifest 声明的 `immutable_table`/`current_view`、数据库和 `none/qfq/hfq` 表，日线字段投影固定为 `code/date/open/high/low/close/volume`，不接受客户端字段列表。Worker 必须再次校验 manifest hash、复权方式、频率和日期覆盖范围。
+`dataset` 必须包含已冻结的执行 Manifest；不能由请求传入宿主机路径、挂载、镜像、网络或外部 URL。ClickHouse 可回测数据集接受 `immutable_table`、`current_view` 和 `versioned_view` 三种历史兼容存储模式。新发布数据集默认使用 `versioned_view`：Manifest 的 `sourceCutoffs` 冻结每个物理 ClickHouse 源的 `_version`，`executionMappings.daily` 和 `executionMappings.auxiliary` 分别给出日线及辅助数据的固定视图。日线字段投影固定为 `code/date/open/high/low/close/volume`，不接受客户端字段列表。Worker 必须再次校验 Manifest 版本、hash、能力、复权方式、频率、日期覆盖范围、cutoff 和映射。
+
+### 数据集 Manifest v2 与安全执行投影
+
+Helix 保存 stockdata 生成的完整 v2 Manifest。每个 v2 Manifest 都带完整 `structureCatalog`，覆盖 `default` 库当前全部对象的对象类型、引擎、按位置排列的列、规范化 DDL、单对象 `ddlHash`、语义角色、时点能力和限制；`catalogHash` 是除自身外整个目录的规范 JSON SHA-256。完整 `manifestHash` 覆盖结构目录。可执行日线数据集还必须有 `componentsDdlHash`，且目录中对应对象的 DDL hash 必须一致。
+
+v2 Manifest 用互斥的 `capabilities` 声明用途：
+
+- `backtestDailyExecution=true, catalogOnly=false`：必须声明 `components.daily.tables.{none,qfq,hfq}`，可进入策略回测和因子研究。
+- `backtestDailyExecution=false, catalogOnly=true`：可声明 `dimensions`、`industry`、`timeseries` 或 `financial` 辅助组件，可登记、授权和审计，但不能进入策略回测或因子研究。
+
+Helix 向 QWeSDK 发送的是 `projectionVersion="1"` 的安全执行投影，不是完整 Manifest。投影只保留执行所需字段，并携带 `sourceManifestHash` 与对投影规范 JSON 计算的 `projectionHash`；`structureCatalog`、`componentsDdlHash`、`rowCounts` 等完整结构与数据规模信息留在 Helix。QWeSDK 对 v2 只接受该安全投影，拒绝缺少 hash、hash 不匹配、包含私有字段或声明为 catalog-only 的请求。v1 Manifest 继续兼容既有历史 RunSpec；v2 完整 Manifest 不得直接跨进程交给 Worker。
 
 RunSpec 是回测不可变快照的执行投影，必须包含策略代码/哈希、参数、数据集版本/manifest、日期、初始资金、基准、成本模型、风控规则和资源限制。Gateway、Worker 和 Java 回调均不得修改这些字段。
 
@@ -133,7 +144,7 @@ R3-02 起，Gateway 到 Java 的内部请求必须携带 `X-Helix-Internal-Signa
 
 状态只能是 `succeeded`、`failed`、`timed_out` 或 `cancelled`。核心指标缺失、金额/收益非法、曲线乱序、数据 manifest 不匹配或结果 checksum 不通过时，Worker/Java 必须拒绝成功结果并返回稳定错误码。
 
-输出总字节数默认不超过 1 MiB，部署上限不超过 16 MiB。超过限制时终止子进程，状态为 `failed`，错误码为 `OUTPUT_LIMIT_EXCEEDED`，不能把无限输出带回 Celery result。
+输出总字节数默认不超过 1 MiB，部署上限不超过 16 MiB。超过限制时终止子进程，状态为 `failed`，错误码为 `OUTPUT_LIMIT_EXCEEDED`，不能把无限输出带回 Celery result。Java 内部结果回调上限必须覆盖本次 RunSpec 冻结的输出预算，当前硬上限同为 16 MiB。
 
 ## 4. 取消、超时和资源隔离
 

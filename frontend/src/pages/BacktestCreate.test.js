@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import BacktestCreate, {
-  buildBacktestRequest, normalizeDateRangeForDataset
+  buildBacktestRequest, inferStrategyMarket, normalizeDateRangeForDataset
 } from './BacktestCreate';
 import { collectStrategyParameters, initialStrategyParamValues, parseStrategyParams } from '../utils/strategyParams';
 import { typedBacktestClient, typedDatasetClient, typedStrategyClient } from '../services/typedHelixApi';
@@ -64,12 +64,15 @@ async function renderReadyBacktest() {
  * 渲染页面并选中一个策略，让运行方式按它的入口契约声明自动确定。
  * 入口已经不再由用户手选，脚本式路径只能通过「策略声明成脚本式」走到。
  */
-async function renderWithStrategyEntryPoint(entryPoint) {
+async function renderWithStrategyEntryPoint(entryPoint, code = '') {
   typedStrategyClient.list.mockResolvedValue({ items: [{ id: 'st_script', name: '脚本策略' }] });
   typedStrategyClient.listVersions.mockResolvedValue({
     items: [{ id: 'sv_script', versionNo: 1, codeHash: 'sha256:script', status: 'draft' }]
   });
-  typedStrategyClient.get.mockResolvedValue({ parameters: entryPoint ? { strategyEntryPoint: entryPoint } : {} });
+  typedStrategyClient.get.mockResolvedValue({
+    code,
+    parameters: entryPoint ? { strategyEntryPoint: entryPoint } : {}
+  });
 
   render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
   await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeEnabled(), { timeout: 10000 });
@@ -114,6 +117,60 @@ test('defaults the dataset to the most recently registered version', async () =>
   expect(screen.queryByText('A股日线 · 不复权')).not.toBeInTheDocument();
 });
 
+test('defaults a stock strategy to the stock dataset even when an ETF version is newer', async () => {
+  typedDatasetClient.listReady.mockResolvedValue({ items: [
+    {
+      id: 'cn-etf-daily', version: '2026-10-29-v2', displayName: 'ETF 日线',
+      market: 'CN_A_ETF', manifestHash: 'sha256:etf', adjustmentMode: '后复权',
+      coverageStart: '2015-01-01', coverageEnd: '2026-10-28'
+    },
+    {
+      id: 'cn-stock-daily', version: '2026-10-29-v2', displayName: 'A 股个股日线',
+      market: 'CN_A_SHARE', manifestHash: 'sha256:stock', adjustmentMode: '后复权',
+      coverageStart: '2015-01-01', coverageEnd: '2026-10-28'
+    }
+  ] });
+
+  await renderWithStrategyEntryPoint(
+    'qwesdk_callback_v1',
+    "STOCK_POOL = ['600519.SH', '000858.SZ']"
+  );
+
+  expect(await screen.findByText('A 股个股日线 · 后复权')).toBeInTheDocument();
+  expect(screen.getByText(/版本 2026-10-29-v2/)).toBeInTheDocument();
+  expect(screen.queryByText('ETF 日线 · 后复权')).not.toBeInTheDocument();
+});
+
+test('defaults an ETF strategy to the ETF dataset', async () => {
+  typedDatasetClient.listReady.mockResolvedValue({ items: [
+    {
+      id: 'cn-stock-daily', version: '2026-10-29-v2', displayName: 'A 股个股日线',
+      market: 'CN_A_SHARE', manifestHash: 'sha256:stock', adjustmentMode: '后复权',
+      coverageStart: '2015-01-01', coverageEnd: '2026-10-28'
+    },
+    {
+      id: 'cn-etf-daily', version: '2026-10-29-v2', displayName: 'ETF 日线',
+      market: 'CN_A_ETF', manifestHash: 'sha256:etf', adjustmentMode: '后复权',
+      coverageStart: '2015-01-01', coverageEnd: '2026-10-28'
+    }
+  ] });
+
+  await renderWithStrategyEntryPoint(
+    'qwesdk_callback_v1',
+    "STOCK_POOL = ['510300.SH', '159915.SZ']"
+  );
+
+  expect(await screen.findByText('ETF 日线 · 后复权')).toBeInTheDocument();
+  expect(screen.getByText(/版本 2026-10-29-v2/)).toBeInTheDocument();
+});
+
+test('infers the strategy market from a declared stock pool', () => {
+  expect(inferStrategyMarket("STOCK_POOL = ['600519.SH', '000858.SZ']")).toBe('CN_A_SHARE');
+  expect(inferStrategyMarket("STOCK_POOL = ['510300.SH', '159915.SZ']")).toBe('CN_A_ETF');
+  expect(inferStrategyMarket("STOCK_POOL = ['600519.SH', '510300.SH']")).toBeNull();
+  expect(inferStrategyMarket('def main(runtime): pass')).toBeNull();
+});
+
 test('callback mode only offers HFQ datasets and defaults to the newest HFQ version', async () => {
   typedDatasetClient.listReady.mockResolvedValueOnce({ items: [
     { id: 'raw', version: 'v3', manifestHash: 'sha256:raw', adjustmentMode: 'none', coverageStart: '2020-01-01', coverageEnd: '2026-10-14' },
@@ -130,6 +187,26 @@ test('callback mode only offers HFQ datasets and defaults to the newest HFQ vers
   expect(screen.getByText('hfq-old · 后复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
   expect(screen.queryByText('raw · 不复权', { selector: '.ant-select-item-option-content' })).not.toBeInTheDocument();
   expect(screen.queryByText('qfq · 前复权', { selector: '.ant-select-item-option-content' })).not.toBeInTheDocument();
+});
+
+test('callback mode offers a dataset whose v2 manifest supports HFQ', async () => {
+  typedDatasetClient.listReady.mockResolvedValueOnce({ items: [
+    {
+      id: 'multi-mode',
+      version: 'v3',
+      manifestHash: 'sha256:multi',
+      adjustmentMode: 'none',
+      adjustmentModes: ['none', 'qfq', 'hfq'],
+      coverageStart: '2020-01-01',
+      coverageEnd: '2026-10-28'
+    }
+  ] });
+
+  render(<MemoryRouter><BacktestCreate /></MemoryRouter>);
+
+  await waitFor(() => expect(screen.getAllByRole('combobox')[2]).toBeEnabled());
+  fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
+  expect(await screen.findByText('multi-mode · 不复权', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
 });
 
 test('a strategy declaring the script entry point keeps non-HFQ datasets available', async () => {
@@ -193,6 +270,22 @@ test('callback request fixes the data mode to canonical HFQ', () => {
 
   expect(request.dataset.adjustmentMode).toBe('hfq');
   expect(request).not.toHaveProperty('executionAdjustmentMode');
+});
+
+test('callback request accepts HFQ declared by a multi-mode manifest', () => {
+  const request = buildBacktestRequest({
+    strategyVersionId: 'sv_1',
+    parameters: {},
+    dateRange: [dayjs('2024-01-01'), dayjs('2024-01-03')],
+    initialCapital: 100000,
+    benchmark: '000300.SH',
+    strategyEntryPoint: 'qwesdk_callback_v1'
+  }, {
+    id: 'data', version: 'v3', manifestHash: 'sha256:data',
+    adjustmentMode: 'none', adjustmentModes: ['none', 'qfq', 'hfq']
+  });
+
+  expect(request.dataset.adjustmentMode).toBe('hfq');
 });
 
 test('callback request rejects a non-HFQ dataset', () => {

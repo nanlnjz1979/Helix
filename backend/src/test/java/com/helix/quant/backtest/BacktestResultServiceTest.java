@@ -38,12 +38,13 @@ class BacktestResultServiceTest {
         trades = mock(BacktestTradeRepository.class);
         positions = mock(BacktestPositionRepository.class);
         artifactRepository = mock(BacktestArtifactRepository.class);
+        when(runs.updateStatus(anyString(), any(), any(), anyInt(), anyString())).thenReturn(true);
         service = new BacktestResultService(results, runs, mapper, points, null, null, null, null, artifactRepository);
     }
 
     @Test
     void queuedRunBecomesSucceededWhenResultArrives() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.QUEUED)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.QUEUED)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
 
         service.accept("bt_1", result(Map.of(
@@ -56,7 +57,7 @@ class BacktestResultServiceTest {
 
     @Test
     void storesValidResultAndCompletesPersistingRun() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         BacktestResult result = result(Map.of("totalReturn", 0.12));
 
@@ -72,7 +73,7 @@ class BacktestResultServiceTest {
     @Test
     void persistsOptionalTradeAndPositionDetailsWithoutChangingCoreResultContract() {
         service = new BacktestResultService(results, runs, mapper, points, null, null, trades, positions);
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         BacktestResult result = resultWithDetails();
 
@@ -87,7 +88,7 @@ class BacktestResultServiceTest {
     @Test
     void persistsDailyTradeDetailsWhenWorkerReturnsTradeDateWithoutTime() {
         service = new BacktestResultService(results, runs, mapper, points, null, null, trades, positions);
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         BacktestResult result = resultWithDailyTradeDate();
 
@@ -102,7 +103,7 @@ class BacktestResultServiceTest {
 
     @Test
     void storesFailedResultAndMarksRunFailed() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         BacktestResult failed = result(Map.of("errorCode", "CHILD_PROCESS_FAILED")).withStatus("failed");
         BacktestResult result = failed.withChecksum(BacktestResultChecksum.sha256(mapper, failed));
@@ -116,7 +117,7 @@ class BacktestResultServiceTest {
 
     @Test
     void duplicateResultIsAcknowledgedWithoutRepeatingTransition() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(false);
 
         BacktestResultAcceptance accepted = service.accept("bt_1", result(Map.of("totalReturn", 0.12)));
@@ -127,8 +128,23 @@ class BacktestResultServiceTest {
     }
 
     @Test
+    void ignoresLateResultAfterWatchdogTimedOutTheRun() {
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.TIMED_OUT)));
+
+        BacktestResultAcceptance accepted = service.accept("bt_1", result(Map.of(
+                "startValue", 100000, "endValue", 101000, "totalReturn", 0.01,
+                "maxDrawdown", 0.02, "tradeCount", 1)));
+
+        assertThat(accepted.duplicate()).isFalse();
+        assertThat(accepted.ignored()).isTrue();
+        verify(results, never()).insertIfAbsent(any());
+        verify(runs, never()).updateStatus(anyString(), any(), any(), anyInt(), anyString());
+        verifyNoInteractions(points);
+    }
+
+    @Test
     void settlesWhenSucceededEventAlreadyMovedRunToTerminalState() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
 
         service.accept("bt_1", result(Map.of("totalReturn", 0.12)));
@@ -142,7 +158,7 @@ class BacktestResultServiceTest {
         BacktestQuotaService quota = mock(BacktestQuotaService.class);
         BacktestResourceUsageRepository usage = mock(BacktestResourceUsageRepository.class);
         service = new BacktestResultService(results, runs, mapper, points, quota, usage);
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
 
         service.accept("bt_1", result(Map.of("totalReturn", 0.12)));
@@ -153,7 +169,7 @@ class BacktestResultServiceTest {
 
     @Test
     void rejectsChecksumMismatch() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
         BacktestResult invalid = new BacktestResult("res_1", "bt_1", "1.0", "succeeded",
                 OffsetDateTime.of(2026, 8, 13, 10, 0, 0, 0, ZoneOffset.UTC),
                 Map.of("totalReturn", 0.12), Map.of(), Map.of(), Map.of(), "sha256:bad");
@@ -224,7 +240,7 @@ class BacktestResultServiceTest {
 
     @Test
     void validatesAndStoresResultArtifactBeforeCompletingRun() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         when(artifactRepository.saveIfAbsent(any(BacktestArtifact.class))).thenReturn(true);
         BacktestResult draft = resultWithArtifact();
@@ -238,7 +254,7 @@ class BacktestResultServiceTest {
 
     @Test
     void rejectsInvalidResultArtifactBeforeInsertingResult() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING)));
         BacktestResult invalidDraft = resultWithArtifact(Map.of("status", "available", "objectKey", "../secret",
                 "sizeBytes", 12, "sha256", "sha256:" + "a".repeat(64)));
         BacktestResult invalid = invalidDraft.withChecksum(BacktestResultChecksum.sha256(mapper, invalidDraft));
@@ -251,7 +267,7 @@ class BacktestResultServiceTest {
 
     @Test
     void failedResultRecordsStableErrorCodeAndKeepsChecksumFields() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         BacktestResult result = failedResult("STRATEGY_EXECUTION_FAILED");
 
@@ -263,7 +279,7 @@ class BacktestResultServiceTest {
 
     @Test
     void timedOutResultKeepsTimeoutStateAndWorkerErrorCode() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
         BacktestResult draft = failedResult("WALL_TIME_LIMIT_EXCEEDED").withStatus("timed_out");
         BacktestResult timedOut = draft.withChecksum(BacktestResultChecksum.sha256(mapper, draft));
@@ -278,7 +294,7 @@ class BacktestResultServiceTest {
 
     @Test
     void failedResultWithoutErrorCodeRecordsResultFailed() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING)));
         when(results.insertIfAbsent(any(BacktestResult.class))).thenReturn(true);
 
         service.accept("bt_1", failedResult(null));

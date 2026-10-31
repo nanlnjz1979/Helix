@@ -15,6 +15,14 @@ import './backtestCreate.css';
 const DEFAULT_START = dayjs().subtract(365, 'day').startOf('day');
 const DEFAULT_END = dayjs().startOf('day');
 const ADJUSTMENT_LABELS = { none: '不复权', qfq: '前复权', hfq: '后复权' };
+const ETF_PREFIXES = new Set([
+  '159', '501', '510', '511', '512', '513', '515', '516', '518',
+  '560', '561', '562', '563', '588'
+]);
+const SHARE_PREFIXES = new Set([
+  '000', '001', '002', '003', '200', '300', '301', '430', '600', '601',
+  '603', '605', '688', '689', '900', '920'
+]);
 
 function adjustmentLabel(mode) {
   if (!mode) return '--';
@@ -27,6 +35,38 @@ function canonicalAdjustmentMode(mode) {
   if (value === 'qfq' || value === '前复权') return 'qfq';
   if (value === 'none' || value === '不复权') return 'none';
   return value;
+}
+
+export function supportedAdjustmentModes(dataset) {
+  const declared = Array.isArray(dataset?.adjustmentModes)
+    ? dataset.adjustmentModes
+    : [dataset?.adjustmentMode];
+  return [...new Set(declared.map(canonicalAdjustmentMode).filter(Boolean))];
+}
+
+export function inferStrategyMarket(code) {
+  const assignment = String(code || '').match(
+    /^\s*STOCK_POOL(?:\s*:[^=\n]+)?\s*=\s*\[(.*?)]/ms
+  );
+  if (!assignment) return null;
+  const markets = new Set();
+  for (const match of assignment[1].matchAll(/(?<!\d)(\d{6})(?!\d)/g)) {
+    const prefix = match[1].slice(0, 3);
+    if (ETF_PREFIXES.has(prefix)) markets.add('CN_A_ETF');
+    if (SHARE_PREFIXES.has(prefix)) markets.add('CN_A_SHARE');
+  }
+  return markets.size === 1 ? [...markets][0] : null;
+}
+
+function canonicalMarket(market) {
+  const value = String(market || '').trim().toUpperCase();
+  return value === 'CN_A_SHARE' || value === 'CN_A_ETF' ? value : null;
+}
+
+function preferredDataset(datasets, strategyMarket) {
+  const market = canonicalMarket(strategyMarket);
+  if (!market) return datasets[0];
+  return datasets.find((dataset) => canonicalMarket(dataset.market) === market) || datasets[0];
 }
 
 function datasetChoiceLabel(dataset) {
@@ -59,9 +99,11 @@ export function buildBacktestRequest(values, dataset) {
   }
   const [start, end] = values.dateRange;
   const entryPoint = values.strategyEntryPoint || DEFAULT_ENTRY_POINT;
-  const adjustmentMode = canonicalAdjustmentMode(dataset.adjustmentMode);
-  if (entryPoint === 'qwesdk_callback_v1' && adjustmentMode !== 'hfq') {
-    throw new Error('回调式回测固定使用后复权(HFQ)数据，请选择后复权数据集');
+  const supportedModes = supportedAdjustmentModes(dataset);
+  const defaultMode = canonicalAdjustmentMode(dataset.adjustmentMode);
+  const adjustmentMode = supportedModes.includes(defaultMode) ? defaultMode : supportedModes[0];
+  if (entryPoint === 'qwesdk_callback_v1' && !supportedModes.includes('hfq')) {
+    throw new Error('回调式回测固定使用后复权(HFQ)数据，请选择支持 HFQ 的数据集');
   }
   return {
     strategyVersionId: values.strategyVersionId,
@@ -146,6 +188,7 @@ export default function BacktestCreate() {
   const [quoteError, setQuoteError] = useState(null);
   const [submitError, setSubmitError] = useState(null);
   const [selectedStrategyId, setSelectedStrategyId] = useState(null);
+  const [strategyMarket, setStrategyMarket] = useState(null);
   const [selectedDatasetId, setSelectedDatasetId] = useState(null);
   const [selectedDatasetVersion, setSelectedDatasetVersion] = useState(null);
   const [catalogRetryKey, setCatalogRetryKey] = useState(0);
@@ -155,9 +198,9 @@ export default function BacktestCreate() {
   // 入口契约同理，而且后果更隐蔽：目录重试会把同一个策略再解析一次，若每次都按策略声明覆盖，
   // 用户手选的「双口径脚本式」会被静默打回脚本式——而双口径回测恰恰要求 v2 入口，跑了才会报错。
   const strategyEntryPointPrefilledFor = useRef(null);
-  // 数据集默认选「最新登记的那个」，只在首次拿到目录时做一次。目录重试会重取整份目录，
-  // 若无条件回填，用户手选的数据集会在这时被静默换掉（同 strategyEntryPoint 的坑）。
-  const datasetDefaultApplied = useRef(false);
+  // 自动选择只在用户尚未手动选过数据集时生效。策略详情异步返回后可以纠正初始的
+  // 「最新数据集」选择；目录重试和策略参数刷新则不能覆盖用户手选。
+  const datasetManualSelection = useRef(false);
   // 从选中策略的代码解析出的 StrategyParams 声明；saved 是策略保存的原始 parameters，
   // 用来保留不属于 StrategyParams 的键（如 factorBacktest 元数据）。
   const [strategyParams, setStrategyParams] = useState([]);
@@ -174,7 +217,7 @@ export default function BacktestCreate() {
       : '该策略未声明入口契约，按默认的回调式运行；需要脚本式请先在策略编辑器里声明');
   const visibleDatasets = useMemo(
     () => strategyEntryPoint === 'qwesdk_callback_v1'
-      ? datasets.filter((dataset) => canonicalAdjustmentMode(dataset.adjustmentMode) === 'hfq')
+      ? datasets.filter((dataset) => supportedAdjustmentModes(dataset).includes('hfq'))
       : datasets,
     [datasets, strategyEntryPoint]
   );
@@ -188,8 +231,10 @@ export default function BacktestCreate() {
       form.setFieldValue('strategyEntryPoint', DEFAULT_ENTRY_POINT);
       setStrategyParams([]);
       setSavedStrategyParameters({});
+      setStrategyMarket(null);
       strategyParametersPrefilledFor.current = null;
       strategyEntryPointPrefilledFor.current = null;
+      datasetManualSelection.current = false;
       return;
     }
     try {
@@ -201,6 +246,7 @@ export default function BacktestCreate() {
         // 存量策略可能存的是历史脚本入口值，必须归一——否则下拉里会落一个已不存在的选项。
         form.setFieldValue('strategyEntryPoint', normalizeEntryPoint(strategy?.parameters?.strategyEntryPoint));
       }
+      setStrategyMarket(inferStrategyMarket(strategy?.code));
       // 参数表单从代码里的 StrategyParams 解析：保存过的值优先，代码里的默认值兜底。
       const parsed = parseStrategyParams(strategy?.code);
       setStrategyParams(parsed);
@@ -215,6 +261,7 @@ export default function BacktestCreate() {
       if (requestId === strategyEntryPointRequest.current) {
         setStrategyParams([]);
         setSavedStrategyParameters({});
+        setStrategyMarket(null);
       }
     }
   }, [form]);
@@ -265,19 +312,6 @@ export default function BacktestCreate() {
       if (!isActive()) return;
       setStrategies(nextStrategies);
       setDatasets(nextDatasets);
-      // 默认选最新登记的数据集版本：后端按 created_at DESC 返回，[0] 即最新那个
-      // （与上面策略版本取 [0] 同一套依据）。只做一次，见 datasetDefaultApplied 的注释。
-      const defaultDatasets = strategyEntryPoint === 'qwesdk_callback_v1'
-        ? nextDatasets.filter((dataset) => canonicalAdjustmentMode(dataset.adjustmentMode) === 'hfq')
-        : nextDatasets;
-      if (!datasetDefaultApplied.current && defaultDatasets.length > 0) {
-        datasetDefaultApplied.current = true;
-        const latestDataset = defaultDatasets[0];
-        form.setFieldsValue({ datasetId: latestDataset.id, datasetVersion: latestDataset.version });
-        setSelectedDatasetId(latestDataset.id);
-        setSelectedDatasetVersion(latestDataset.version);
-        form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), latestDataset));
-      }
       const nextVersionsByStrategy = Object.fromEntries(versionEntries);
       setVersionsByStrategy(nextVersionsByStrategy);
       const requestedStrategyId = routeStrategyId || location.state?.strategyId;
@@ -320,6 +354,16 @@ export default function BacktestCreate() {
       && dataset.version === selectedDatasetVersion),
     [datasets, selectedDatasetId, selectedDatasetVersion]
   );
+
+  useEffect(() => {
+    if (visibleDatasets.length === 0 || datasetManualSelection.current) return;
+    const dataset = preferredDataset(visibleDatasets, strategyMarket);
+    if (selectedDatasetId === dataset.id && selectedDatasetVersion === dataset.version) return;
+    setSelectedDatasetId(dataset.id);
+    setSelectedDatasetVersion(dataset.version);
+    form.setFieldsValue({ datasetId: dataset.id, datasetVersion: dataset.version });
+    form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), dataset));
+  }, [form, selectedDatasetId, selectedDatasetVersion, strategyMarket, visibleDatasets]);
 
   useEffect(() => {
     if (strategyEntryPoint !== 'qwesdk_callback_v1' || visibleDatasets.length === 0) return;
@@ -383,6 +427,8 @@ export default function BacktestCreate() {
 
   const handleStrategyChange = (strategyId) => {
     setSelectedStrategyId(strategyId || null);
+    setStrategyMarket(null);
+    datasetManualSelection.current = false;
     form.setFieldValue('strategyVersionId', undefined);
     loadStrategyEntryPoint(strategyId);
     // 默认选最新版本：后端按 version_no DESC 返回，[0] 即最新那个。
@@ -511,6 +557,7 @@ export default function BacktestCreate() {
               </Form.Item>
               <Form.Item label="数据集" name="datasetId" rules={[{ required: true, message: '请选择数据集' }]}>
                 <Select disabled={!datasets.length} placeholder="选择 ready 数据集" onChange={(id) => {
+                  datasetManualSelection.current = true;
                   setSelectedDatasetId(id || null);
                   const item = visibleDatasets.find((dataset) => dataset.id === id);
                   setSelectedDatasetVersion(item?.version || null);
@@ -520,6 +567,7 @@ export default function BacktestCreate() {
               </Form.Item>
               <Form.Item label="数据集版本" name="datasetVersion" rules={[{ required: true, message: '请选择数据集版本' }]}>
                 <Select disabled={!datasets.length} placeholder="选择版本" onChange={(version) => {
+                  datasetManualSelection.current = true;
                   setSelectedDatasetVersion(version || null);
                   const item = visibleDatasets.find((dataset) => dataset.id === selectedDatasetId && dataset.version === version);
                   form.setFieldValue('dateRange', normalizeDateRangeForDataset(form.getFieldValue('dateRange'), item));
@@ -529,7 +577,9 @@ export default function BacktestCreate() {
             {selectedDataset?.coverageStart && selectedDataset?.coverageEnd && (
               <div className="bt-create-coverage">
                 <span>数据覆盖 <b>{selectedDataset.coverageStart}</b> 至 <b>{selectedDataset.coverageEnd}</b></span>
-                <span>复权 <b>{adjustmentLabel(selectedDataset.adjustmentMode)}</b></span>
+                <span>复权 <b>{adjustmentLabel(strategyEntryPoint === 'qwesdk_callback_v1'
+                  ? 'hfq'
+                  : selectedDataset.adjustmentMode)}</b></span>
               </div>
             )}
           </section>

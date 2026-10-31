@@ -37,7 +37,16 @@ public class BacktestQualityService {
         BacktestRunSnapshot run = runs.findByIdForOwner(runId, ownerId)
                 .orElseThrow(() -> new BacktestNotFoundException(runId));
         Optional<BacktestResult> result = results.findByRunId(runId);
-        if (result.isEmpty()) return Optional.empty();
+        if (result.isEmpty()) {
+            if (run.status() == BacktestRunStatus.FAILED || run.status() == BacktestRunStatus.TIMED_OUT
+                    || run.status() == BacktestRunStatus.CANCELLED) {
+                return Optional.of(new BacktestQualityReport(runId,
+                        run.status().name().toLowerCase(java.util.Locale.ROOT), "unavailable",
+                        0, 0, 0, datasetVersion(run.requestSnapshot(), null),
+                        manifestHash(run.requestSnapshot(), null), List.of()));
+            }
+            return Optional.empty();
+        }
         BacktestResult value = result.get();
         if (!"succeeded".equals(value.status())) {
             return Optional.of(new BacktestQualityReport(runId, value.status(), "unavailable", 0, 0, 0,

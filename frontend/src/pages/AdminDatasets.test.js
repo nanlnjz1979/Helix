@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import AdminDatasets from './AdminDatasets';
 import { typedAdminClient } from '../services/typedHelixApi';
 
+const nodeCrypto = require('crypto');
+
 // 整页集成测试渲染较重（表格 + 多个筛选控件），默认 5000ms 超时容易被饿死。
 jest.setTimeout(20000);
 
@@ -39,6 +41,90 @@ jest.mock('../services/typedHelixApi', () => ({
   }
 }));
 
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === 'object') {
+    return Object.keys(value).sort().reduce((result, key) => {
+      result[key] = canonicalJson(value[key]);
+      return result;
+    }, {});
+  }
+  return value;
+}
+
+function canonicalSha256(value, excludedField) {
+  const payload = { ...value };
+  if (excludedField) delete payload[excludedField];
+  return `sha256:${nodeCrypto.createHash('sha256').update(JSON.stringify(canonicalJson(payload))).digest('hex')}`;
+}
+
+function makeV2RegistrationRequest() {
+  const dailyObject = {
+    name: 'etf_daily_v', objectType: 'view', engine: 'View',
+    columns: [
+      { position: 1, name: 'code', type: 'String', defaultKind: '', defaultExpression: '', comment: '' },
+      { position: 2, name: 'date', type: 'Date', defaultKind: '', defaultExpression: '', comment: '' }
+    ],
+    ddl: 'CREATE VIEW default.etf_daily_v AS SELECT code, date FROM default.etf_daily',
+    semanticRole: 'daily_market_data', pointInTimeSafe: true, limitations: []
+  };
+  dailyObject.ddlHash = canonicalSha256({ database: 'default', table: dailyObject.name, ddl: dailyObject.ddl });
+  const referenceObject = {
+    name: 'etf_info', objectType: 'table', engine: 'ReplacingMergeTree',
+    columns: [
+      { position: 1, name: 'code', type: 'String', defaultKind: '', defaultExpression: '', comment: '' }
+    ],
+    ddl: 'CREATE TABLE default.etf_info (code String) ENGINE = ReplacingMergeTree',
+    semanticRole: 'security_reference', pointInTimeSafe: false, limitations: ['当前快照']
+  };
+  referenceObject.ddlHash = canonicalSha256({ database: 'default', table: referenceObject.name, ddl: referenceObject.ddl });
+  const structureCatalog = { database: 'default', objects: [dailyObject, referenceObject] };
+  structureCatalog.catalogHash = canonicalSha256(structureCatalog, 'catalogHash');
+  const components = {
+    daily: { database: 'default', tables: { none: 'etf_daily_v', qfq: 'etf_daily_v', hfq: 'etf_daily_v' } }
+  };
+  const manifest = {
+    datasetId: 'cn-etf-daily', releaseVersion: '2026-10-28-v2', sourceType: 'clickhouse',
+    schemaVersion: 'v2', storageMode: 'current_view', market: 'CN_A_ETF', frequency: '1d',
+    timeZone: 'Asia/Shanghai', coverage: { start: '2015-01-01', end: '2026-10-28' },
+    latestCompleteTradingDate: '2026-10-28', commonBacktestEnd: '2026-10-28',
+    qualityStatus: 'passed_with_warnings', generatedAt: '2026-10-29T11:10:41+08:00',
+    capabilities: { backtestDailyExecution: true, catalogOnly: false },
+    components, structureCatalog, pointInTime: { financials: false, indexConstituents: false }
+  };
+  manifest.componentsDdlHash = canonicalSha256({
+    database: 'default',
+    components: { none: dailyObject.ddl, qfq: dailyObject.ddl, hfq: dailyObject.ddl }
+  });
+  manifest.manifestHash = canonicalSha256(manifest, 'manifestHash');
+  return {
+    id: 'cn-etf-daily', version: '2026-10-28-v2', schemaVersion: 'v2',
+    manifestHash: manifest.manifestHash, adjustmentMode: 'none', storageMode: 'current_view',
+    coverageStart: '2015-01-01', coverageEnd: '2026-10-28', qualityStatus: 'passed_with_warnings',
+    sourceProvider: 'stockdata', licenseType: 'internal-authorized', market: 'CN_A_ETF',
+    frequency: '1d', timeZone: 'Asia/Shanghai', serviceStatus: 'available',
+    generatedAt: manifest.generatedAt, pointInTimeSupport: false, manifestJson: manifest,
+    componentCoverage: { daily: { start: '2015-01-01', end: '2026-10-28' } },
+    latestCompleteTradingDate: '2026-10-28', commonBacktestEnd: '2026-10-28',
+    pointInTime: { financials: false, indexConstituents: false }
+  };
+}
+
+function makeCatalogOnlyRegistrationRequest() {
+  const request = makeV2RegistrationRequest();
+  const manifest = request.manifestJson;
+  manifest.capabilities = { backtestDailyExecution: false, catalogOnly: true };
+  delete manifest.componentsDdlHash;
+  manifest.components = {
+    industry: { database: 'default', tables: ['etf_info'] }
+  };
+  manifest.manifestHash = canonicalSha256(manifest, 'manifestHash');
+  request.manifestHash = manifest.manifestHash;
+  request.componentCoverage = { industry: { start: '2015-01-01', end: '2026-10-28' } };
+  return request;
+}
+
 beforeEach(() => {
   Object.values(typedAdminClient).forEach((method) => method.mockReset());
   typedAdminClient.listDatasets.mockResolvedValue({ items: [{
@@ -48,10 +134,106 @@ beforeEach(() => {
   }], total: 1 });
 });
 
+test('imports a v2 registration package and publishes the validated version', async () => {
+  const request = makeV2RegistrationRequest();
+  typedAdminClient.registerDataset.mockResolvedValue({ id: request.id, version: request.version });
+  typedAdminClient.publishDataset.mockResolvedValue({ id: request.id, version: request.version, lifecycleStatus: 'ready' });
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  expect(screen.getByText('导入登记包')).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: '登记并发布' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '确认质量告警并发布' })).not.toBeChecked();
+
+  const file = new File([JSON.stringify(request)], 'cn-etf-daily.registration.json', { type: 'application/json' });
+  fireEvent.change(screen.getByLabelText('选择登记包'), { target: { files: [file] } });
+
+  expect(await screen.findByText('2026-10-28-v2')).toBeInTheDocument();
+  expect(screen.getByText('结构完整')).toBeInTheDocument();
+  expect(screen.getByText('2 个 ClickHouse 对象')).toBeInTheDocument();
+  expect(screen.getAllByText('etf_daily_v').length).toBeGreaterThan(0);
+  expect(screen.getByText('etf_info')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '确认质量告警并发布' }));
+  fireEvent.click(screen.getByRole('button', { name: '登记并发布' }));
+
+  await waitFor(() => expect(typedAdminClient.registerDataset).toHaveBeenCalledWith(request));
+  await waitFor(() => expect(typedAdminClient.publishDataset).toHaveBeenCalledWith(
+    request.id, request.version, expect.stringContaining('管理员已确认质量告警')
+  ));
+});
+
+test('rejects a registration package whose request manifest hash is inconsistent', async () => {
+  const request = makeV2RegistrationRequest();
+  request.manifestHash = `sha256:${'0'.repeat(64)}`;
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  const file = new File([JSON.stringify(request)], 'tampered.registration.json', { type: 'application/json' });
+  fireEvent.change(screen.getByLabelText('选择登记包'), { target: { files: [file] } });
+
+  expect(await screen.findByText('登记包校验失败')).toBeInTheDocument();
+  expect(screen.getByText(/Manifest Hash 与请求不一致/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '登记并发布' })).toBeDisabled();
+  expect(typedAdminClient.registerDataset).not.toHaveBeenCalled();
+});
+
+test('shows a catalog-only package without pretending it can run backtests', async () => {
+  const request = makeCatalogOnlyRegistrationRequest();
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  const file = new File([JSON.stringify(request)], 'cn-sw-industry.registration.json', { type: 'application/json' });
+  fireEvent.change(screen.getByLabelText('选择登记包'), { target: { files: [file] } });
+
+  expect(await screen.findByText('目录型数据集')).toBeInTheDocument();
+  expect(screen.getByText('行业数据')).toBeInTheDocument();
+  expect(screen.getByText(/当前不能进入回测或因子研究/)).toBeInTheDocument();
+});
+
+test('can register a package without publishing it', async () => {
+  const request = makeV2RegistrationRequest();
+  typedAdminClient.registerDataset.mockResolvedValue({ id: request.id, version: request.version });
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('radio', { name: '仅登记' }));
+
+  const file = new File([JSON.stringify(request)], 'cn-etf-daily.registration.json', { type: 'application/json' });
+  fireEvent.change(screen.getByLabelText('选择登记包'), { target: { files: [file] } });
+  await screen.findByText('结构完整');
+  fireEvent.click(screen.getByRole('button', { name: '仅登记' }));
+
+  await waitFor(() => expect(typedAdminClient.registerDataset).toHaveBeenCalledWith(request));
+  expect(typedAdminClient.publishDataset).not.toHaveBeenCalled();
+});
+
+test('expands the complete ClickHouse catalog with columns, DDL and hashes', async () => {
+  const request = makeV2RegistrationRequest();
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  const file = new File([JSON.stringify(request)], 'cn-etf-daily.registration.json', { type: 'application/json' });
+  fireEvent.change(screen.getByLabelText('选择登记包'), { target: { files: [file] } });
+  await screen.findByText('结构完整');
+  fireEvent.click(screen.getByRole('button', { name: '展开 2 个 ClickHouse 对象' }));
+  const catalogObjectName = screen.getAllByText('etf_daily_v').find((element) => element.closest('summary'));
+  fireEvent.click(catalogObjectName.closest('summary'));
+
+  expect(screen.getByText('CREATE VIEW default.etf_daily_v AS SELECT code, date FROM default.etf_daily')).toBeInTheDocument();
+  expect(screen.getByTitle(request.manifestJson.structureCatalog.objects[0].ddlHash)).toBeInTheDocument();
+  expect(screen.getAllByText('code').length).toBeGreaterThan(0);
+});
+
 test('defaults daily adjustment tables to the current stockdata views', async () => {
   render(<AdminDatasets />);
   await screen.findByText('cn-stock-daily');
   fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
 
   expect(screen.getByLabelText('不复权表名')).toHaveValue('stock_daily');
   expect(screen.getByLabelText('前复权表名')).toHaveValue('stock_daily_qfq_v');
@@ -63,6 +245,7 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
   render(<AdminDatasets />);
   await screen.findByText('cn-stock-daily');
   fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
   // 登记表单内联在表格上方，不再是弹窗。
   expect(screen.getByText('登记数据集版本')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -109,11 +292,53 @@ test('defines a ClickHouse dataset with table names and coverage dates only', as
   expect(typedAdminClient.registerDataset.mock.calls[0][0].manifestJson).not.toHaveProperty('columns');
 });
 
+test('warns that v1 registration lacks the full ClickHouse structure catalog', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
+
+  expect(screen.getByText('旧版兼容登记（高级）')).toBeInTheDocument();
+  expect(screen.getByText(/不包含 structureCatalog、全库对象字段和 DDL 摘要/)).toBeInTheDocument();
+  expect(screen.getByLabelText('不复权表名')).toHaveValue('stock_daily');
+});
+
+test('ETF compatibility preset fills ETF tables instead of stock tables', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
+
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '旧版兼容数据包' }));
+  fireEvent.click(await screen.findByText('ETF 日线', { selector: '.ant-select-item-option-content' }));
+
+  expect(screen.getByLabelText('不复权表名')).toHaveValue('etf_daily_v');
+  expect(screen.getByLabelText('前复权表名')).toHaveValue('etf_daily_qfq_v');
+  expect(screen.getByLabelText('后复权表名')).toHaveValue('etf_daily_hfq_v');
+  expect(screen.getByLabelText('市场')).toHaveValue('CN_A_ETF');
+  expect(screen.getByLabelText('显示名')).toHaveValue('ETF 日线');
+});
+
+test('custom compatibility preset clears stock table defaults', async () => {
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
+
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '旧版兼容数据包' }));
+  fireEvent.click(await screen.findByText('自定义', { selector: '.ant-select-item-option-content' }));
+
+  expect(screen.getByLabelText('不复权表名')).toHaveValue('');
+  expect(screen.getByLabelText('前复权表名')).toHaveValue('');
+  expect(screen.getByLabelText('后复权表名')).toHaveValue('');
+});
+
 test('lets the admin register a 后复权 dataset for the dual-mode strategy', async () => {
   typedAdminClient.registerDataset.mockResolvedValue({ id: 'bb', version: 'v2' });
   render(<AdminDatasets />);
   await screen.findByText('cn-stock-daily');
   fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
 
   // 复权方式默认「不复权」；必须能改成「后复权」，否则双口径策略永远拿不到复权信号面板。
   fireEvent.mouseDown(screen.getByLabelText('复权方式'));
@@ -155,6 +380,7 @@ test('clears a previous registration error before opening a lifecycle action', a
   await screen.findByText('cn-stock-daily');
 
   fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '旧版兼容登记（高级）' }));
   fireEvent.change(screen.getByLabelText('数据集 ID'), { target: { value: 'new-data' } });
   fireEvent.change(screen.getByLabelText('版本'), { target: { value: 'v1' } });
   fireEvent.change(screen.getByLabelText('不复权表名'), { target: { value: 'release_v1_stock_daily_none' } });
@@ -184,9 +410,9 @@ test('moves focus into the inline panel and back to the register button', async 
   await screen.findByText('cn-stock-daily');
   const registerButton = screen.getByRole('button', { name: '登记版本' });
   fireEvent.click(registerButton);
-  expect(screen.getByLabelText('数据集 ID')).toHaveFocus();
+  expect(screen.getByRole('button', { name: '打开登记包' })).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: '收起' }));
-  expect(screen.queryByLabelText('数据集 ID')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '打开登记包' })).not.toBeInTheDocument();
   expect(registerButton).toHaveFocus();
 });
 
@@ -328,13 +554,34 @@ test('shows the empty state when a keyword filter matches nothing', async () => 
   expect(await screen.findByText('暂无登记的数据集版本')).toBeInTheDocument();
 });
 
-test('the runnable-only view filters by ready lifecycle and quality', async () => {
+test('shows catalog-only and legacy capability separately from published state', async () => {
+  typedAdminClient.listDatasets.mockResolvedValue({ items: [
+    {
+      id: 'catalog-ready', version: 'v2', schemaVersion: 'v2', sourceProvider: 'stockdata',
+      coverageStart: '2020-01-01', coverageEnd: '2026-08-11', qualityStatus: 'ready', lifecycleStatus: 'ready',
+      manifestJson: { schemaVersion: 'v2', capabilities: { backtestDailyExecution: false, catalogOnly: true } }
+    },
+    {
+      id: 'legacy-ready', version: 'v1', schemaVersion: 'v1', sourceProvider: 'stockdata',
+      coverageStart: '2020-01-01', coverageEnd: '2026-08-11', qualityStatus: 'ready', lifecycleStatus: 'ready'
+    }
+  ], total: 2, page: 1, pageSize: 50 });
+  render(<AdminDatasets />);
+
+  expect(await screen.findByText('catalog-ready')).toBeInTheDocument();
+  expect(screen.getByText('仅目录 / 研究辅助')).toBeInTheDocument();
+  expect(screen.getByText('旧版可执行')).toBeInTheDocument();
+  expect(screen.getAllByText('已发布')).toHaveLength(2);
+  expect(screen.queryByText('可回测')).not.toBeInTheDocument();
+});
+
+test('the runnable-only view filters by published, quality and execution capability', async () => {
   render(<AdminDatasets />);
   await screen.findByText('cn-stock-daily');
 
   fireEvent.click(screen.getByRole('button', { name: '仅可回测版本' }));
   await waitFor(() => expect(typedAdminClient.listDatasets).toHaveBeenLastCalledWith(
-    expect.objectContaining({ lifecycleStatus: 'ready', qualityStatus: 'ready', page: 1 })
+    expect.objectContaining({ lifecycleStatus: 'ready', qualityStatus: 'ready', executionCapability: 'backtest_executable', page: 1 })
   ));
 });
 

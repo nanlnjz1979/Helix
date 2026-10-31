@@ -55,6 +55,45 @@ class BacktestQuotaServiceTest {
         verify(repository).reserve("usr_1", "bt_1", null, null, LocalDate.now(java.time.ZoneOffset.UTC));
     }
 
+    @Test
+    void preflightRejectsDailyLimitWithoutReserving() {
+        EntitlementQueryService entitlements = mock(EntitlementQueryService.class);
+        BacktestQuotaRepository repository = mock(BacktestQuotaRepository.class);
+        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        when(entitlements.getEntitlements("usr_1")).thenReturn(summary(3, 20));
+        when(repository.usage("usr_1", today))
+                .thenReturn(new BacktestQuotaUsage("usr_1", today, 1, 20));
+
+        BacktestQuotaService service = new BacktestQuotaService(entitlements, repository);
+
+        assertThatThrownBy(() -> service.requireAvailable("usr_1"))
+                .isInstanceOf(EntitlementQuotaExceededException.class)
+                .hasMessageContaining("今日")
+                .satisfies(error -> assertThat((EntitlementQuotaExceededException) error)
+                        .extracting(EntitlementQuotaExceededException::limitName,
+                                EntitlementQuotaExceededException::limitValue,
+                                EntitlementQuotaExceededException::usedValue)
+                        .containsExactly("maxDailyBacktests", 20L, 20L));
+        verify(repository, never()).reserve(anyString(), anyString(), anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void preflightRejectsConcurrentLimitWithoutReserving() {
+        EntitlementQueryService entitlements = mock(EntitlementQueryService.class);
+        BacktestQuotaRepository repository = mock(BacktestQuotaRepository.class);
+        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        when(entitlements.getEntitlements("usr_1")).thenReturn(summary(2, 20));
+        when(repository.usage("usr_1", today))
+                .thenReturn(new BacktestQuotaUsage("usr_1", today, 2, 3));
+
+        BacktestQuotaService service = new BacktestQuotaService(entitlements, repository);
+
+        assertThatThrownBy(() -> service.requireAvailable("usr_1"))
+                .isInstanceOf(EntitlementQuotaExceededException.class)
+                .hasMessageContaining("并发");
+        verify(repository, never()).reserve(anyString(), anyString(), anyLong(), anyLong(), any());
+    }
+
     private static EntitlementSummary summary(Integer concurrent, Integer daily) {
         Map<String, Object> limits = new java.util.LinkedHashMap<>();
         if (concurrent != null) limits.put("maxConcurrentBacktests", concurrent);

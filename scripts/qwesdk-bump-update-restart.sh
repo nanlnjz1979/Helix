@@ -9,6 +9,20 @@ PYTHON_BIN=${PYTHON_BIN:-"$QWESDK_ROOT/.venv/bin/python"}
 FRONTEND_PORT=${FRONTEND_PORT:-3002}
 API_PORT=${API_PORT:-8082}
 
+# Gateway 与 Java API 必须使用同一把内部签名密钥。先确保本地密钥文件存在，
+# 再在当前 shell 中加载并显式导出，避免 gateway-upgrade 从别的环境继承旧密钥。
+"$HELIX_ROOT/scripts/helix-dev.sh" true
+if [ -f "$HELIX_ROOT/.helix-dev.env" ]; then
+  set -a
+  . "$HELIX_ROOT/.helix-dev.env"
+  set +a
+fi
+INTERNAL_SIGNING_SECRET=${HELIX_INTERNAL_SIGNING_SECRET:-change-me-in-local-only-internal-secret}
+export HELIX_INTERNAL_SIGNING_SECRET="$INTERNAL_SIGNING_SECRET"
+export HELIX_EXECUTION_GATEWAY_SIGNING_SECRET="$INTERNAL_SIGNING_SECRET"
+export HELIX_GATEWAY_SECRET="$INTERNAL_SIGNING_SECRET"
+export HELIX_GATEWAY_CALLBACK_SECRET="$INTERNAL_SIGNING_SECRET"
+
 log() { printf '[qwesdk-bump] %s\n' "$*"; }
 
 bump_version() {

@@ -133,6 +133,50 @@ class JdbcAdminDatasetRepositoryTest {
     }
 
     @Test
+    void findPageFiltersBacktestExecutableByManifestCapabilityBeforePagination() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+
+        new JdbcAdminDatasetRepository(jdbc).findPage(new AdminDatasetQuery(
+                null, null, "ready", "ready", null, null, null,
+                "backtest_executable", 2, 50));
+
+        ArgumentCaptor<String> countSql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(countSql.capture(), eq(Long.class), any(Object[].class));
+        assertThat(countSql.getValue())
+                .contains("dv.schema_version = 'v1'")
+                .contains("#>> '{capabilities,backtestDailyExecution}' = 'true'")
+                .contains("#>> '{capabilities,catalogOnly}' = 'false'");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+        assertThat(sql.getValue()).contains("LIMIT ? OFFSET ?");
+        assertThat(arguments.getValue()).containsExactly("ready", "ready", 50, 50);
+    }
+
+    @Test
+    void findPageFiltersCatalogOnlyAndLegacyCapabilities() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+        JdbcAdminDatasetRepository repository = new JdbcAdminDatasetRepository(jdbc);
+
+        repository.findPage(new AdminDatasetQuery(null, null, null, null, null, null, null,
+                "catalog_only", 1, 50));
+        repository.findPage(new AdminDatasetQuery(null, null, null, null, null, null, null,
+                "legacy", 1, 50));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, org.mockito.Mockito.times(2)).query(sql.capture(), any(RowMapper.class), any(Object[].class));
+        assertThat(sql.getAllValues().get(0))
+                .contains("dv.schema_version = 'v2'")
+                .contains("#>> '{capabilities,catalogOnly}' = 'true'");
+        assertThat(sql.getAllValues().get(1)).contains("dv.schema_version = 'v1'");
+    }
+
+    @Test
     void findPageFiltersByAdjustmentMode() {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);

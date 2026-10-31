@@ -7,6 +7,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -32,14 +35,26 @@ public class AdminDatasetService {
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
     /** 允许的复权方式口径：none=不复权、qfq=前复权、hfq=后复权。 */
     private static final Set<String> ADJUSTMENT_MODES = Set.of("none", "qfq", "hfq");
-    /** 允许的存储模式：immutable_table=不可变快照表；current_view=滚动当前视图。 */
-    private static final Set<String> STORAGE_MODES = Set.of("immutable_table", "current_view");
+    /** 允许的存储模式：不可变快照、滚动当前视图或按 sourceCutoffs 冻结的固定版本视图。 */
+    private static final Set<String> STORAGE_MODES = Set.of(
+            "immutable_table", "current_view", "versioned_view");
+    /** v2 允许的辅助数据组件；这些组件可登记和授权，但不能直接执行日线回测。 */
+    private static final Set<String> CATALOG_COMPONENTS = Set.of("dimensions", "industry", "timeseries", "financial");
+    /** versioned_view 可暴露给 QWeSDK 的辅助执行角色。 */
+    private static final Set<String> AUXILIARY_EXECUTION_ROLES = Set.of(
+            "industryClassification", "industryConstituents", "industryIndex",
+            "marketIndexDaily", "indexConstituents");
+    /** ClickHouse 结构目录允许的对象类型。 */
+    private static final Set<String> CATALOG_OBJECT_TYPES = Set.of("table", "view", "materialized_view", "dictionary");
     /** 允许的生命周期状态筛选值。 */
     private static final Set<String> LIFECYCLE_STATUSES = Set.of("registered", "ready", "blocked", "withdrawn");
     /** 允许的质量状态筛选值。 */
     private static final Set<String> QUALITY_STATUSES = Set.of("ready", "warning", "blocked");
     /** 允许的归并方式：dataset=按数据集 id 归并。 */
     private static final Set<String> GROUP_BY_MODES = Set.of("dataset");
+    /** 数据集执行能力筛选：v1 旧版可执行、v2 日线可执行、v2 仅目录。 */
+    private static final Set<String> EXECUTION_CAPABILITIES = Set.of(
+            "backtest_executable", "catalog_only", "legacy");
 
     /** 便捷构造：使用独立 ObjectMapper，仅用于无共享 mapper 的装配/测试场景。 */
     public AdminDatasetService(AdminDatasetRepository repository) {
@@ -71,6 +86,7 @@ public class AdminDatasetService {
                 enumValue(query.storageMode(), STORAGE_MODES, "存储类型"),
                 enumValue(query.adjustmentMode(), ADJUSTMENT_MODES, "复权方式"),
                 enumValue(query.groupBy(), GROUP_BY_MODES, "归并方式"),
+                enumValue(query.executionCapability(), EXECUTION_CAPABILITIES, "执行能力"),
                 page, pageSize));
     }
 
@@ -114,13 +130,13 @@ public class AdminDatasetService {
                 trim(request.displayName()));
         if (request.storageMode() != null) {
             require(normalized.componentCoverage() != null, "数据集组件映射不能为空");
-            if ("current_view".equals(storageMode)) {
-                require(normalized.latestCompleteTradingDate() != null, "滚动视图的最新完整交易日不能为空");
-                require(normalized.commonBacktestEnd() != null, "滚动视图的公共回测结束日不能为空");
+            if ("current_view".equals(storageMode) || "versioned_view".equals(storageMode)) {
+                require(normalized.latestCompleteTradingDate() != null, "视图数据集的最新完整交易日不能为空");
+                require(normalized.commonBacktestEnd() != null, "视图数据集的公共回测结束日不能为空");
             }
         }
         // 不可变快照未显式填写时，最新完整日默认等于 coverageEnd
-        if (normalized.latestCompleteTradingDate() == null && !"current_view".equals(storageMode)) {
+        if (normalized.latestCompleteTradingDate() == null && "immutable_table".equals(storageMode)) {
             normalized = new DatasetAdminRequest(
                     normalized.id(), normalized.version(), normalized.manifestHash(), normalized.adjustmentMode(),
                     normalized.coverageStart(), normalized.coverageEnd(), normalized.qualityStatus(),
@@ -238,8 +254,9 @@ public class AdminDatasetService {
      *   <li>{@code sourceType} 必须为 {@code clickhouse}；</li>
      *   <li>{@code datasetId}/{@code releaseVersion} 若存在则必须与请求一致；</li>
      *   <li>{@code coverage.start/end} 必须可解析且与请求覆盖日期完全一致；</li>
-     *   <li>{@code components.daily.database} 必须为 {@code default}；</li>
-     *   <li>{@code components.daily.tables} 必须给出 none/qfq/hfq 三张合法标识符表名；</li>
+     *   <li>v1 保持日线三口径兼容；</li>
+     *   <li>v2 明确区分可执行日线数据集与 catalog-only 辅助数据集；</li>
+     *   <li>v2 必须携带完整 {@code structureCatalog}，逐对象和整目录摘要均须自洽；</li>
      *   <li>重算 hash 必须等于请求 {@code manifestHash}（覆盖除 manifestHash 外的全部字段）。</li>
      * </ul>
      * 任一项不满足即抛 {@link AdminDatasetValidationException}。
@@ -253,6 +270,7 @@ public class AdminDatasetService {
                 "Manifest sourceType 必须为 clickhouse");
         requireMatches(manifest, "datasetId", request.id(), "Manifest datasetId 与数据集 ID 不一致");
         requireMatches(manifest, "releaseVersion", request.version(), "Manifest releaseVersion 与数据集版本不一致");
+        requireMatches(manifest, "schemaVersion", request.schemaVersion(), "Manifest schemaVersion 与登记请求不一致");
         Object coverageValue = manifest.get("coverage");
         require(coverageValue instanceof Map<?, ?>, "ClickHouse Manifest 缺少 coverage");
         Map<String, Object> coverage = castMap(coverageValue, "coverage");
@@ -265,21 +283,210 @@ public class AdminDatasetService {
         Object componentsValue = manifest.get("components");
         require(componentsValue instanceof Map<?, ?>, "ClickHouse Manifest 缺少 components");
         Map<String, Object> components = castMap(componentsValue, "components");
+        String schemaVersion = textValue(manifest.get("schemaVersion"));
+        if (schemaVersion.isBlank() || "v1".equals(schemaVersion)) {
+            validateDailyComponent(components, "ClickHouse Manifest");
+        } else if ("v2".equals(schemaVersion)) {
+            requireMatches(manifest, "storageMode", normalizeStorageMode(request.storageMode()),
+                    "Manifest storageMode 与登记请求不一致");
+            validateV2Manifest(manifest, components, normalizeStorageMode(request.storageMode()));
+        } else {
+            throw new AdminDatasetValidationException("不支持的 Manifest schemaVersion: " + schemaVersion);
+        }
+        require(ManifestHashing.sha256(manifest, objectMapper).equals(request.manifestHash().trim()),
+                "manifest hash 与 Manifest JSON 不一致");
+    }
+
+    private void validateV2Manifest(Map<String, Object> manifest, Map<String, Object> components,
+                                    String storageMode) {
+        Object capabilitiesValue = manifest.get("capabilities");
+        require(capabilitiesValue instanceof Map<?, ?>, "v2 Manifest 缺少 capabilities");
+        Map<String, Object> capabilities = castMap(capabilitiesValue, "capabilities");
+        require(capabilities.get("backtestDailyExecution") instanceof Boolean,
+                "v2 Manifest capabilities.backtestDailyExecution 必须为布尔值");
+        require(capabilities.get("catalogOnly") instanceof Boolean,
+                "v2 Manifest capabilities.catalogOnly 必须为布尔值");
+        boolean execution = (Boolean) capabilities.get("backtestDailyExecution");
+        boolean catalogOnly = (Boolean) capabilities.get("catalogOnly");
+        require(execution != catalogOnly,
+                "v2 Manifest backtestDailyExecution 与 catalogOnly 必须互为反值");
+
+        Map<String, Map<String, Object>> catalogObjects = validateStructureCatalog(manifest);
+        if ("versioned_view".equals(storageMode)) {
+            validateVersionedViewMappings(manifest, execution);
+        }
+        if (execution) {
+            validateDailyComponent(components, "v2 可执行 Manifest");
+            Object hash = manifest.get("componentsDdlHash");
+            require(hash instanceof String && String.valueOf(hash).startsWith("sha256:"),
+                    "v2 可执行 Manifest 缺少 componentsDdlHash");
+            validateComponentsDdlHash(manifest, catalogObjects);
+        } else {
+            if (components.containsKey("daily")) {
+                require(castMap(components.get("daily"), "components.daily").isEmpty(),
+                        "catalogOnly Manifest 的 components.daily 只能缺省或为空对象");
+            }
+            boolean hasCatalogComponent = CATALOG_COMPONENTS.stream().anyMatch(components::containsKey);
+            require(hasCatalogComponent, "catalogOnly Manifest 至少需要一个辅助组件");
+        }
+
+        for (String componentName : CATALOG_COMPONENTS) {
+            if (!components.containsKey(componentName)) continue;
+            Map<String, Object> component = castMap(components.get(componentName), "components." + componentName);
+            require("default".equals(textValue(component.getOrDefault("database", "default"))),
+                    "components." + componentName + ".database 必须为 default");
+            Object tablesValue = component.get("tables");
+            require(tablesValue instanceof List<?> && !((List<?>) tablesValue).isEmpty(),
+                    "components." + componentName + ".tables 必须为非空表名列表");
+            for (Object table : (List<?>) tablesValue) {
+                require(table instanceof String && SAFE_CLICKHOUSE_IDENTIFIER.matcher((String) table).matches(),
+                        "components." + componentName + ".tables 含非法表名");
+                require(catalogObjects.containsKey(table), "结构目录缺少组件表: " + table);
+            }
+        }
+        // structureCatalog 是登记时 default 库的完整结构快照，可以包含不属于该
+        // 数据集的表。执行能力仍只由 components 与 executionMappings 决定；前面的
+        // 校验已经保证每个组件表都存在于目录中。
+    }
+
+    private void validateVersionedViewMappings(Map<String, Object> manifest, boolean executableDaily) {
+        Object cutoffsValue = manifest.get("sourceCutoffs");
+        require(cutoffsValue instanceof Map<?, ?>, "versioned_view Manifest 缺少 sourceCutoffs");
+        Map<String, Object> cutoffs = castMap(cutoffsValue, "sourceCutoffs");
+        require(!cutoffs.isEmpty(), "versioned_view Manifest sourceCutoffs 不能为空");
+        for (Map.Entry<String, Object> entry : cutoffs.entrySet()) {
+            require(SAFE_CLICKHOUSE_IDENTIFIER.matcher(entry.getKey()).matches(),
+                    "versioned_view sourceCutoffs 含非法表名");
+            require(entry.getValue() instanceof String cutoff && cutoff.matches("^[0-9]+$"),
+                    "versioned_view sourceCutoffs 值必须是无符号十进制字符串");
+        }
+
+        Object mappingsValue = manifest.get("executionMappings");
+        require(mappingsValue instanceof Map<?, ?>, "versioned_view Manifest 缺少 executionMappings");
+        Map<String, Object> mappings = castMap(mappingsValue, "executionMappings");
+        require(mappings.keySet().equals(Set.of("daily", "auxiliary")),
+                "versioned_view executionMappings 必须恰好包含 daily/auxiliary");
+
+        Map<String, Object> daily = castMap(mappings.get("daily"), "executionMappings.daily");
+        Set<String> expectedDaily = executableDaily ? ADJUSTMENT_MODES : Set.of();
+        require(daily.keySet().equals(expectedDaily),
+                executableDaily
+                        ? "versioned_view executionMappings.daily 必须包含 none/qfq/hfq"
+                        : "catalogOnly versioned_view executionMappings.daily 必须为空");
+        validateExecutionTableMapping(daily, "executionMappings.daily");
+
+        Map<String, Object> auxiliary = castMap(
+                mappings.get("auxiliary"), "executionMappings.auxiliary");
+        require(AUXILIARY_EXECUTION_ROLES.containsAll(auxiliary.keySet()),
+                "versioned_view executionMappings.auxiliary 含未知角色");
+        validateExecutionTableMapping(auxiliary, "executionMappings.auxiliary");
+    }
+
+    private void validateExecutionTableMapping(Map<String, Object> mapping, String field) {
+        for (Map.Entry<String, Object> entry : mapping.entrySet()) {
+            require(SAFE_CLICKHOUSE_IDENTIFIER.matcher(entry.getKey()).matches()
+                            && entry.getValue() instanceof String table
+                            && SAFE_CLICKHOUSE_IDENTIFIER.matcher(table).matches(),
+                    field + " 含非法 ClickHouse 表映射");
+        }
+    }
+
+    private void validateDailyComponent(Map<String, Object> components, String prefix) {
         Object dailyValue = components.get("daily");
-        require(dailyValue instanceof Map<?, ?>, "ClickHouse Manifest 缺少 daily 组件");
+        require(dailyValue instanceof Map<?, ?>, prefix + " 缺少 daily 组件");
         Map<String, Object> daily = castMap(dailyValue, "daily");
         String database = daily.get("database") == null ? "default" : textValue(daily.get("database"));
-        require("default".equals(database), "ClickHouse Manifest database 必须为 default");
+        require("default".equals(database), prefix + " daily.database 必须为 default");
         Object tablesValue = daily.get("tables");
-        require(tablesValue instanceof Map<?, ?>, "ClickHouse Manifest 缺少 daily.tables");
+        require(tablesValue instanceof Map<?, ?>, prefix + " 缺少 daily.tables");
         Map<String, Object> tables = castMap(tablesValue, "tables");
         for (String adjustmentMode : ADJUSTMENT_MODES) {
             Object table = tables.get(adjustmentMode);
             require(table instanceof String && SAFE_CLICKHOUSE_IDENTIFIER.matcher((String) table).matches(),
-                    "ClickHouse Manifest 缺少合法的 " + adjustmentMode + " 表映射");
+                    prefix + " 缺少合法的 " + adjustmentMode + " 表映射");
         }
-        require(ManifestHashing.sha256(manifest, objectMapper).equals(request.manifestHash().trim()),
-                "manifest hash 与 Manifest JSON 不一致");
+    }
+
+    private Map<String, Map<String, Object>> validateStructureCatalog(Map<String, Object> manifest) {
+        Object catalogValue = manifest.get("structureCatalog");
+        require(catalogValue instanceof Map<?, ?>, "v2 Manifest 缺少 structureCatalog");
+        Map<String, Object> catalog = castMap(catalogValue, "structureCatalog");
+        require("default".equals(textValue(catalog.get("database"))),
+                "structureCatalog.database 必须为 default");
+        Object objectsValue = catalog.get("objects");
+        require(objectsValue instanceof List<?> && !((List<?>) objectsValue).isEmpty(),
+                "structureCatalog.objects 不能为空");
+
+        Map<String, Map<String, Object>> objectsByName = new LinkedHashMap<>();
+        Set<String> names = new HashSet<>();
+        for (Object rawObject : (List<?>) objectsValue) {
+            Map<String, Object> object = castMap(rawObject, "structureCatalog.objects");
+            String name = textValue(object.get("name"));
+            require(SAFE_CLICKHOUSE_IDENTIFIER.matcher(name).matches(), "structureCatalog 对象名不合法");
+            require(names.add(name), "structureCatalog 对象名重复: " + name);
+            require(CATALOG_OBJECT_TYPES.contains(textValue(object.get("objectType"))),
+                    "structureCatalog 对象类型不合法: " + name);
+            require(object.get("engine") instanceof String && !((String) object.get("engine")).isBlank(),
+                    "structureCatalog 对象缺少 engine: " + name);
+            validateCatalogColumns(object.get("columns"), name);
+            String ddl = textValue(object.get("ddl"));
+            require(!ddl.isBlank(), "structureCatalog 对象缺少 DDL: " + name);
+            require(!textValue(object.get("semanticRole")).isBlank(),
+                    "structureCatalog 对象缺少 semanticRole: " + name);
+            require(object.get("pointInTimeSafe") instanceof Boolean,
+                    "structureCatalog 对象 pointInTimeSafe 必须为布尔值: " + name);
+            require(object.get("limitations") instanceof List<?>,
+                    "structureCatalog 对象 limitations 必须为列表: " + name);
+            String expectedDdlHash = ManifestHashing.sha256Excluding(Map.of(
+                    "database", "default", "table", name, "ddl", ddl), null, objectMapper);
+            require(expectedDdlHash.equals(textValue(object.get("ddlHash"))),
+                    "structureCatalog 对象 ddlHash 与 DDL 不一致: " + name);
+            objectsByName.put(name, object);
+        }
+
+        String expectedCatalogHash = ManifestHashing.sha256Excluding(
+                catalog, "catalogHash", objectMapper);
+        require(expectedCatalogHash.equals(textValue(catalog.get("catalogHash"))),
+                "structureCatalog.catalogHash 与目录内容不一致");
+        return objectsByName;
+    }
+
+    private void validateCatalogColumns(Object columnsValue, String objectName) {
+        require(columnsValue instanceof List<?>, "structureCatalog 对象 columns 必须为列表: " + objectName);
+        int expectedPosition = 1;
+        for (Object rawColumn : (List<?>) columnsValue) {
+            Map<String, Object> column = castMap(rawColumn, "structureCatalog.columns");
+            require(column.get("position") instanceof Number number && number.intValue() == expectedPosition,
+                    "structureCatalog 列 position 不连续: " + objectName);
+            require(column.get("name") instanceof String name
+                            && SAFE_CLICKHOUSE_IDENTIFIER.matcher(name).matches(),
+                    "structureCatalog 列名不合法: " + objectName);
+            require(column.get("type") instanceof String && !((String) column.get("type")).isBlank(),
+                    "structureCatalog 列类型为空: " + objectName + "." + column.get("name"));
+            for (String textField : List.of("defaultKind", "defaultExpression", "comment")) {
+                require(column.get(textField) instanceof String,
+                        "structureCatalog 列字段 " + textField + " 必须为字符串: " + objectName);
+            }
+            expectedPosition++;
+        }
+    }
+
+    private void validateComponentsDdlHash(Map<String, Object> manifest,
+                                           Map<String, Map<String, Object>> catalogObjects) {
+        Map<String, Object> components = castMap(manifest.get("components"), "components");
+        Map<String, Object> daily = castMap(components.get("daily"), "components.daily");
+        Map<String, Object> tables = castMap(daily.get("tables"), "components.daily.tables");
+        Map<String, Object> ddlByMode = new LinkedHashMap<>();
+        for (String adjustmentMode : ADJUSTMENT_MODES) {
+            String table = textValue(tables.get(adjustmentMode));
+            Map<String, Object> object = catalogObjects.get(table);
+            require(object != null, "结构目录缺少日线组件表: " + table);
+            ddlByMode.put(adjustmentMode, textValue(object.get("ddl")));
+        }
+        String expected = ManifestHashing.sha256Excluding(Map.of(
+                "database", "default", "components", ddlByMode), null, objectMapper);
+        require(expected.equals(textValue(manifest.get("componentsDdlHash"))),
+                "componentsDdlHash 与结构目录 DDL 不一致");
     }
 
     private void requireMatches(Map<String, Object> manifest, String key, String expected, String message) {
@@ -321,7 +528,7 @@ public class AdminDatasetService {
         };
     }
 
-    /** 存储模式归一化：空值默认 immutable_table；仅允许 immutable_table/current_view，其余拒绝。 */
+    /** 存储模式归一化：空值默认 immutable_table；未知模式直接拒绝。 */
     private String normalizeStorageMode(String value) {
         if (value == null || value.isBlank()) return "immutable_table";
         String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);

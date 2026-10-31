@@ -1,5 +1,8 @@
 package com.helix.quant.backtest;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.entitlement.DatasetAuthorizationChecker;
+import com.helix.quant.entitlement.BacktestQuotaService;
 import com.helix.quant.entitlement.EntitlementQueryService;
 import com.helix.quant.entitlement.EntitlementSummary;
 import com.helix.quant.entitlement.PointsAccountSummary;
@@ -30,15 +33,32 @@ public class BacktestQuoteService {
     private static final BigDecimal MILLION = new BigDecimal("1000000");
     private final EntitlementQueryService entitlements;
     private final BacktestCatalogRepository catalog;
+    private final DatasetExecutionAdmission datasetAdmission;
+    private final BacktestQuotaService quotaService;
 
     public BacktestQuoteService(EntitlementQueryService entitlements) {
-        this(entitlements, null);
+        this(entitlements, null, null, new ObjectMapper(), null);
+    }
+
+    public BacktestQuoteService(EntitlementQueryService entitlements, BacktestCatalogRepository catalog) {
+        this(entitlements, catalog, null, new ObjectMapper(), null);
+    }
+
+    BacktestQuoteService(EntitlementQueryService entitlements, BacktestQuotaService quotaService) {
+        this(entitlements, null, null, new ObjectMapper(), quotaService);
     }
 
     @Autowired
-    public BacktestQuoteService(EntitlementQueryService entitlements, BacktestCatalogRepository catalog) {
+    public BacktestQuoteService(EntitlementQueryService entitlements,
+                                BacktestCatalogRepository catalog,
+                                DatasetAuthorizationChecker datasetAuthorizations,
+                                ObjectMapper objectMapper,
+                                BacktestQuotaService quotaService) {
         this.entitlements = entitlements;
         this.catalog = catalog;
+        this.quotaService = quotaService;
+        this.datasetAdmission = catalog == null
+                ? null : new DatasetExecutionAdmission(catalog, datasetAuthorizations, objectMapper);
     }
 
     /**
@@ -50,13 +70,38 @@ public class BacktestQuoteService {
      * @throws BacktestValidationException 主体缺失、dateRange 非法或策略版本不可用
      */
     public BacktestQuote quote(String userId, CreateBacktestRequest request) {
+        validateQuoteInput(userId, request);
+        StrategyVersionRecord strategyVersion = validateStrategySource(request.strategyVersionId());
+        validateStrategyVersionAccess(userId, strategyVersion);
+        if (datasetAdmission != null) {
+            datasetAdmission.requireExecutable(userId, request, strategyVersion);
+        }
+        if (quotaService != null) {
+            quotaService.requireAvailable(userId);
+        }
+        return calculateQuote(userId, request);
+    }
+
+    /**
+     * Calculates pricing after the create-run use case has completed strategy and
+     * dataset admission. This avoids a second, independently timed latest-ready
+     * selection while preserving request validation and the points-account check.
+     */
+    public BacktestQuote quoteAfterAdmission(String userId, CreateBacktestRequest request) {
+        validateQuoteInput(userId, request);
+        return calculateQuote(userId, request);
+    }
+
+    private void validateQuoteInput(String userId, CreateBacktestRequest request) {
         if (userId == null || userId.isBlank()) throw new BacktestValidationException("ownerId 不能为空");
         if (request == null || request.dateRange() == null
                 || request.dateRange().start() == null || request.dateRange().end() == null
                 || request.dateRange().end().isBefore(request.dateRange().start())) {
             throw new BacktestValidationException("dateRange 不合法");
         }
-        validateStrategySource(request.strategyVersionId());
+    }
+
+    private BacktestQuote calculateQuote(String userId, CreateBacktestRequest request) {
         EntitlementSummary effective = entitlements.getEntitlements(userId);
         Map<String, Object> pricing = effective == null || effective.pricing() == null
                 ? Map.of() : effective.pricing();
@@ -109,8 +154,8 @@ public class BacktestQuoteService {
     }
 
     /** 校验策略版本存在、未删除、源码哈希一致且包含 initialize/handle_data；未装配目录时跳过。 */
-    private void validateStrategySource(String strategyVersionId) {
-        if (catalog == null) return;
+    private StrategyVersionRecord validateStrategySource(String strategyVersionId) {
+        if (catalog == null) return null;
         StrategyVersionRecord strategyVersion = catalog.findStrategyVersion(strategyVersionId)
                 .orElseThrow(() -> new BacktestValidationException("strategyVersionId 不存在或不可用"));
         if (strategyVersion.strategyDeleted()) {
@@ -125,6 +170,27 @@ public class BacktestQuoteService {
         }
         if (!code.contains("initialize(") || !code.contains("handle_data(")) {
             throw new BacktestValidationException("策略源码必须提供 initialize 和 handle_data");
+        }
+        return strategyVersion;
+    }
+
+    /**
+     * 报价与正式 Run 共用相同的策略准入语义。草稿只允许归属人使用，避免未授权主体
+     * 通过 Quote 探测他人草稿的数据集、市场与覆盖范围准入结果。
+     */
+    private void validateStrategyVersionAccess(String ownerId, StrategyVersionRecord strategyVersion) {
+        if (strategyVersion == null) return;
+        if (strategyVersion.strategyDeleted()) {
+            throw new BacktestValidationException("策略已删除，无法发起回测");
+        }
+        if ("archived".equals(strategyVersion.status())) {
+            throw new BacktestValidationException("策略版本已归档，不能发起回测");
+        }
+        if ("draft".equals(strategyVersion.status()) && !ownerId.equals(strategyVersion.ownerId())) {
+            throw new BacktestValidationException("策略版本只能回测自己创建的草稿");
+        }
+        if (!"draft".equals(strategyVersion.status()) && !"published".equals(strategyVersion.status())) {
+            throw new BacktestValidationException("策略版本状态不可用于回测");
         }
     }
 

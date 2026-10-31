@@ -4,22 +4,48 @@ import { Alert, Button, Card, DatePicker, Form, Input, Modal, Select, Space, Tag
 import Table from '../components/SkeletonTable';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { typedAdminClient } from '../services/typedHelixApi';
+import DatasetRegistrationImport from './DatasetRegistrationImport';
 import './AdminDatasets.css';
 
-// 生命周期状态中文映射（registered=已登记未发布，ready=已发布可回测）。
-const labels = { registered: ['已登记', 'processing'], ready: ['可回测', 'success'], blocked: ['已阻断', 'error'], withdrawn: ['已撤回', 'warning'] };
+// 生命周期只表示发布状态；能否回测由 Manifest 能力单独判断。
+const labels = { registered: ['已登记', 'processing'], ready: ['已发布', 'success'], blocked: ['已阻断', 'error'], withdrawn: ['已撤回', 'warning'] };
 // 质量状态中文映射；后端取值只有 ready/warning/blocked（见 JdbcAdminDatasetRepository.normalizeQualityStatus），没有 failed。
-const qualityLabels = { ready: ['可用', 'success'], warning: ['告警', 'warning'], blocked: ['阻断', 'error'] };
+const qualityLabels = {
+  ready: ['可用', 'success'],
+  passed: ['可用', 'success'],
+  warning: ['告警', 'warning'],
+  passed_with_warnings: ['告警', 'warning'],
+  blocked: ['阻断', 'error'],
+  withdrawn: ['撤回', 'default']
+};
 const storageModeLabels = {
   immutable_table: ['不可变发布表', 'blue'],
-  current_view: ['滚动视图', 'orange']
+  current_view: ['滚动视图', 'orange'],
+  versioned_view: ['固定版本视图', 'green']
 };
-const tableDefaults = {
-  // stock_daily is the raw daily bar table; adjusted data uses the current stockdata views.
-  noneTable: 'stock_daily',
-  qfqTable: 'stock_daily_qfq_v',
-  hfqTable: 'stock_daily_hfq_v'
+const compatibilityPresets = {
+  stock: {
+    label: '个股日线',
+    values: {
+      noneTable: 'stock_daily', qfqTable: 'stock_daily_qfq_v', hfqTable: 'stock_daily_hfq_v',
+      market: 'CN_A_SHARE', displayName: 'A股日线'
+    }
+  },
+  etf: {
+    label: 'ETF 日线',
+    values: {
+      noneTable: 'etf_daily_v', qfqTable: 'etf_daily_qfq_v', hfqTable: 'etf_daily_hfq_v',
+      market: 'CN_A_ETF', displayName: 'ETF 日线'
+    }
+  },
+  custom: {
+    label: '自定义',
+    values: { noneTable: '', qfqTable: '', hfqTable: '', market: '', displayName: '' }
+  }
 };
+const compatibilityPresetOptions = Object.entries(compatibilityPresets).map(([value, preset]) => ({
+  value, label: preset.label
+}));
 // 数据集默认读取/信号口径。Manifest 永远映射三张表，这里决定回测时用哪张做信号面板
 // （双口径策略要求 hfq/qfq，所以登记表单必须能选，不能写死 none）。
 const adjustmentModeLabels = { none: '不复权', qfq: '前复权', hfq: '后复权' };
@@ -59,6 +85,21 @@ function qualityTag(value) {
   return <Tag color={color}>{label}</Tag>;
 }
 
+function executionCapabilityTag(item) {
+  const schemaVersion = item.schemaVersion || item.manifestJson?.schemaVersion;
+  const capabilities = item.manifestJson?.capabilities;
+  if (schemaVersion === 'v2') {
+    if (capabilities?.backtestDailyExecution === true && capabilities?.catalogOnly === false) {
+      return <Tag color="green">可执行回测</Tag>;
+    }
+    if (capabilities?.backtestDailyExecution === false && capabilities?.catalogOnly === true) {
+      return <Tag color="gold">仅目录 / 研究辅助</Tag>;
+    }
+    return <Tag color="default">能力未知</Tag>;
+  }
+  return <Tag color="blue">旧版可执行</Tag>;
+}
+
 export default function AdminDatasets() {
   const [form] = Form.useForm();
   // 登记按钮与首个字段的引用，用于内联面板的焦点管理。
@@ -67,10 +108,12 @@ export default function AdminDatasets() {
   const [items, setItems] = useState([]);
   const [state, setState] = useState({ loading: true, error: null });
   // 服务端筛选 + 分页：query 即请求参数，pageInfo 保存服务端返回的总数与页码。
-  const [query, setQuery] = useState({ q: '', datasetId: undefined, lifecycleStatus: undefined, qualityStatus: undefined, storageMode: undefined, adjustmentMode: undefined, groupBy: undefined, page: 1, pageSize: 50 });
+  const [query, setQuery] = useState({ q: '', datasetId: undefined, lifecycleStatus: undefined, qualityStatus: undefined, storageMode: undefined, adjustmentMode: undefined, groupBy: undefined, executionCapability: undefined, page: 1, pageSize: 50 });
   const [pageInfo, setPageInfo] = useState({ total: 0, page: 1, pageSize: 50 });
   const [qInput, setQInput] = useState('');
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [registrationEntryMode, setRegistrationEntryMode] = useState('package');
+  const [compatibilityPreset, setCompatibilityPreset] = useState('stock');
   const [submitting, setSubmitting] = useState(false);
   const [action, setAction] = useState(null);
   const [actionReason, setActionReason] = useState('');
@@ -94,6 +137,7 @@ export default function AdminDatasets() {
       storageMode: nextQuery.storageMode,
       adjustmentMode: nextQuery.adjustmentMode,
       groupBy: nextQuery.groupBy,
+      executionCapability: nextQuery.executionCapability,
       page: nextQuery.page,
       pageSize: nextQuery.pageSize
     };
@@ -117,13 +161,64 @@ export default function AdminDatasets() {
 
   // 筛选/搜索变更后回到第 1 页，避免停留在越界页。
   const updateFilter = (patch) => setQuery((current) => ({ ...current, ...patch, page: 1 }));
-  // 「仅可回测版本」= 生命周期与质量都为 ready，对齐后端回测可运行判定（BacktestRunService）。
-  const runnableOnly = query.lifecycleStatus === 'ready' && query.qualityStatus === 'ready';
+  // 「仅可回测版本」同时约束发布、质量和 Manifest 执行能力；能力条件由服务端在分页前判断。
+  const runnableOnly = query.lifecycleStatus === 'ready' && query.qualityStatus === 'ready' &&
+    query.executionCapability === 'backtest_executable';
   // 面板展开后把焦点移到第一个字段，收起由关闭按钮显式归还焦点。
-  useEffect(() => { if (registerOpen) firstFieldRef.current?.focus(); }, [registerOpen]);
+  useEffect(() => {
+    if (registerOpen) firstFieldRef.current?.focus();
+  }, [registerOpen, registrationEntryMode]);
 
-  const openRegister = () => { setActionError(null); setRegisterOpen(true); };
-  const closeRegister = () => { setActionError(null); form.resetFields(); setRegisterOpen(false); };
+  const openRegister = () => {
+    setActionError(null);
+    setRegistrationEntryMode('package');
+    setRegisterOpen(true);
+  };
+  const closeRegister = () => {
+    setActionError(null);
+    form.resetFields();
+    setRegistrationEntryMode('package');
+    setCompatibilityPreset('stock');
+    setRegisterOpen(false);
+  };
+
+  const openCompatibilityManual = () => {
+    setActionError(null);
+    setCompatibilityPreset('stock');
+    form.setFieldsValue(compatibilityPresets.stock.values);
+    setRegistrationEntryMode('manual');
+  };
+
+  const applyCompatibilityPreset = (value) => {
+    setCompatibilityPreset(value);
+    form.setFieldsValue(compatibilityPresets[value].values);
+  };
+
+  const registerImported = async (request, actionMode) => {
+    setSubmitting(true);
+    try {
+      await typedAdminClient.registerDataset(request);
+      if (actionMode === 'publish') {
+        const qualityConfirmation = request.qualityStatus === 'passed_with_warnings'
+          ? '管理员已确认质量告警；'
+          : '';
+        await typedAdminClient.publishDataset(
+          request.id,
+          request.version,
+          `登记包登记并发布：${qualityConfirmation}Manifest、结构目录与 DDL Hash 校验通过`
+        );
+      }
+      setActionError(null);
+      form.resetFields();
+      setRegistrationEntryMode('package');
+      setRegisterOpen(false);
+      await load(query);
+    } catch (error) {
+      setActionError(error);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const register = async (values) => {
     setSubmitting(true);
@@ -266,6 +361,7 @@ export default function AdminDatasets() {
       const [label, color] = storageModeLabels[value] || storageModeLabels.immutable_table;
       return <Tag color={color}>{label}</Tag>;
     } },
+    { title: '能力', key: 'executionCapability', width: 132, render: (_, item) => executionCapabilityTag(item) },
     { title: '复权方式', dataIndex: 'adjustmentMode', key: 'adjustmentMode', width: 88, render: (value) => adjustmentModeLabels[value] || '--' },
     { title: '覆盖范围', key: 'coverage', width: 220, render: (_, item) => (
       item.coverageStart === item.coverageEnd
@@ -298,18 +394,50 @@ export default function AdminDatasets() {
         style={{ marginBottom: 16 }}
         extra={<Button type="link" onClick={() => { closeRegister(); registerButtonRef.current?.focus(); }}>收起</Button>}
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={register}
-          initialValues={{
-            sourceProvider: 'stockdata',
-            serviceStatus: 'available',
-            qualityStatus: 'ready',
-            adjustmentMode: 'none',
-            ...tableDefaults
-          }}
-        >
+        {registrationEntryMode === 'package' ? (
+          <DatasetRegistrationImport
+            firstFieldRef={firstFieldRef}
+            submitting={submitting}
+            error={actionError}
+            onSubmit={registerImported}
+            onManual={openCompatibilityManual}
+          />
+        ) : (
+          <Form
+            form={form}
+            layout="vertical"
+            onFinish={register}
+            initialValues={{
+              sourceProvider: 'stockdata',
+              serviceStatus: 'available',
+              qualityStatus: 'ready',
+              adjustmentMode: 'none',
+              ...compatibilityPresets.stock.values
+            }}
+          >
+            <Button type="link" onClick={() => { setActionError(null); setRegistrationEntryMode('package'); }} style={{ paddingInline: 0, marginBottom: 8 }}>
+              返回登记包导入
+            </Button>
+          <Alert
+            type="warning"
+            showIcon
+            message="旧版兼容登记（高级）"
+            description="v1 不包含 structureCatalog、全库对象字段和 DDL 摘要，仅用于历史兼容。新数据集请使用 stockdata 生成的 v2 登记包。"
+            style={{ marginBottom: 16 }}
+          />
+          <div className="admin-dataset-compatibility-preset">
+            <Typography.Title level={5}>兼容数据包</Typography.Title>
+            <Typography.Paragraph type="secondary">
+              选择预设会填入对应三张日线表和市场；自定义会清空默认表名，避免把 ETF 或其他对象误登记成个股日线。
+            </Typography.Paragraph>
+            <Select
+              aria-label="旧版兼容数据包"
+              value={compatibilityPreset}
+              onChange={applyCompatibilityPreset}
+              options={compatibilityPresetOptions}
+              style={{ width: 220 }}
+            />
+          </div>
           <div className="admin-dataset-core-grid">
             <Form.Item name="id" label="数据集 ID" rules={[{ required: true, message: '请输入数据集 ID' }]}><Input ref={firstFieldRef} /></Form.Item>
             <Form.Item name="version" label="版本" rules={[{ required: true, message: '请输入版本' }]}><Input /></Form.Item>
@@ -360,8 +488,9 @@ export default function AdminDatasets() {
             </div>
           </div>
           {actionError && <Alert type="error" showIcon message="登记失败" description={actionError?.response?.data?.message || actionError.message} style={{ marginBottom: 16 }} />}
-          <div className="admin-dataset-form-actions"><Button aria-label="登记" type="primary" htmlType="submit" loading={submitting}>登记</Button></div>
-        </Form>
+            <div className="admin-dataset-form-actions"><Button aria-label="登记" type="primary" htmlType="submit" loading={submitting}>登记</Button></div>
+          </Form>
+        )}
       </Card>
     )}
     {state.error && <Alert type="error" showIcon message="数据集管理加载失败" description={state.error?.response?.data?.message || state.error.message || '请稍后重试'} action={<Button onClick={() => load(query)}>重试</Button>} style={{ marginBottom: 16 }} />}
@@ -386,7 +515,7 @@ export default function AdminDatasets() {
           onChange={(value) => updateFilter({ lifecycleStatus: value === 'all' ? undefined : value })}
           options={[
             { value: 'all', label: '全部' },
-            { value: 'ready', label: '可回测' },
+            { value: 'ready', label: '已发布' },
             { value: 'registered', label: '已登记' },
             { value: 'blocked', label: '已阻断' },
             { value: 'withdrawn', label: '已撤回' }
@@ -414,7 +543,8 @@ export default function AdminDatasets() {
           options={[
             { value: 'all', label: '全部' },
             { value: 'immutable_table', label: '不可变发布表' },
-            { value: 'current_view', label: '滚动视图' }
+            { value: 'current_view', label: '滚动视图' },
+            { value: 'versioned_view', label: '固定版本视图' }
           ]}
         />
         <Select
@@ -429,8 +559,8 @@ export default function AdminDatasets() {
         <Button
           type={runnableOnly ? 'primary' : 'default'}
           onClick={() => updateFilter(runnableOnly
-            ? { lifecycleStatus: undefined, qualityStatus: undefined }
-            : { lifecycleStatus: 'ready', qualityStatus: 'ready' })}
+            ? { lifecycleStatus: undefined, qualityStatus: undefined, executionCapability: undefined }
+            : { lifecycleStatus: 'ready', qualityStatus: 'ready', executionCapability: 'backtest_executable' })}
         >
           仅可回测版本
         </Button>

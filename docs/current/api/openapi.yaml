@@ -1071,7 +1071,17 @@ paths:
       parameters: [{'$ref': '#/components/parameters/RunId'}]
       responses:
         '200': {description: Versioned result, content: {application/json: {schema: {$ref: './schemas/backtest-result-v1.schema.json'}}}}
-        '202': {description: Result not ready, content: {application/json: {schema: {$ref: '#/components/schemas/Backtest'}}}}
+        '202':
+          description: Result is still persisting, or a failed, timed-out, or cancelled run has no result row; inspect status and optional errorCode before continuing to poll.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runId, status]
+                properties:
+                  runId: {type: string}
+                  status: {type: string, enum: [persisting, failed, timed_out, cancelled]}
+                  errorCode: {type: [string, 'null']}
         '403': {$ref: '#/components/responses/ForbiddenError'}
   /api/v1/backtests/{runId}/events:
     get:
@@ -1333,9 +1343,10 @@ paths:
         - {name: datasetId, in: query, schema: {type: string, maxLength: 128}}
         - {name: lifecycleStatus, in: query, schema: {type: string, enum: [registered, ready, blocked, withdrawn]}}
         - {name: qualityStatus, in: query, schema: {type: string, enum: [ready, warning, blocked]}}
-        - {name: storageMode, in: query, schema: {type: string, enum: [immutable_table, current_view]}}
+        - {name: storageMode, in: query, schema: {type: string, enum: [immutable_table, current_view, versioned_view]}}
         - {name: adjustmentMode, in: query, schema: {type: string, enum: [none, qfq, hfq]}}
         - {name: groupBy, in: query, schema: {type: string, enum: [dataset]}}
+        - {name: executionCapability, in: query, description: v1 旧版可执行、v2 日线可执行或 v2 仅目录, schema: {type: string, enum: [backtest_executable, catalog_only, legacy]}}
         - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
         - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:
@@ -2344,6 +2355,19 @@ components:
         factorVersionId: {type: string}
         datasetId: {type: string}
         datasetVersion: {type: string}
+        universe:
+          description: 可选股票池；新客户端应显式提交 index 或 symbols，省略时仅用于兼容旧版全市场请求。
+          oneOf:
+            - type: object
+              required: [type, symbols]
+              properties:
+                type: {type: string, enum: [symbols]}
+                symbols: {type: array, minItems: 1, maxItems: 200, items: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'}}
+            - type: object
+              required: [type, indexCode]
+              properties:
+                type: {type: string, enum: [index]}
+                indexCode: {type: string, pattern: '^\\d{6}$', description: 指数当前成分快照池；固定用于历史回测，存在幸存者偏差。}
         startDate: {type: string, format: date}
         endDate: {type: string, format: date}
         adjustmentMode: {enum: [none, qfq, hfq]}
@@ -2351,6 +2375,52 @@ components:
         holdingCount: {type: integer, minimum: 1, maximum: 200, default: 30}
         weighting: {type: string, enum: [equal], default: equal}
         benchmark: {type: string, enum: ['000300'], default: '000300'}
+        costModel: {type: string, enum: [none, cn_a_share], default: none, description: none 为毛收益口径；cn_a_share 扣除佣金、印花税、过户费与滑点。}
+        execution: {$ref: '#/components/schemas/FactorPortfolioExecution'}
+        walkForward: {$ref: '#/components/schemas/FactorPortfolioWalkForward'}
+        acceptance: {$ref: '#/components/schemas/FactorPortfolioAcceptance'}
+    FactorPortfolioExecution:
+      type: object
+      additionalProperties: false
+      description: A 股组合模拟的资金、费用、整手和成交量约束；未传字段使用服务端默认值。
+      properties:
+        initialCapital: {type: number, exclusiveMinimum: 0, default: 1000000}
+        commissionRate: {type: number, minimum: 0, maximum: 0.1, default: 0.0001}
+        minimumCommission: {type: number, minimum: 0, maximum: 1000, default: 5}
+        stampDutyRate: {type: number, minimum: 0, maximum: 0.1, default: 0.001}
+        transferFeeRate: {type: number, minimum: 0, maximum: 0.1, default: 0.00002}
+        lotSize: {type: integer, minimum: 1, maximum: 10000, default: 100}
+        slippageBps: {type: number, minimum: 0, maximum: 1000, default: 5}
+        maxVolumeParticipation: {type: number, exclusiveMinimum: 0, maximum: 1, default: 0.1}
+    FactorPortfolioWalkForward:
+      type: object
+      additionalProperties: false
+      description: 滚动训练与样本外验证参数；启用时至少需要两个互不重叠的验证窗口。
+      properties:
+        enabled: {type: boolean, default: false}
+        trainingMonths: {type: integer, minimum: 1, maximum: 120, default: 36}
+        validationMonths: {type: integer, minimum: 1, maximum: 120, default: 12}
+        stepMonths: {type: integer, minimum: 1, maximum: 120, default: 12, description: 不得小于 validationMonths，否则验证窗口会重叠。}
+        candidateHoldingCounts:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: {type: integer, minimum: 1, maximum: 200}
+          default: [10, 20, 30]
+        candidateRebalanceFrequencies:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: {type: string, enum: [daily, weekly, monthly]}
+          default: [weekly, monthly]
+    FactorPortfolioAcceptance:
+      type: object
+      additionalProperties: false
+      description: 验收目标仅用于判断是否达标，不构成收益承诺。
+      properties:
+        targetAnnualizedReturn: {type: number, exclusiveMinimum: 0, maximum: 1, default: 0.30}
+        minimumWalkForwardWindows: {type: integer, minimum: 1, maximum: 50, default: 2}
+        requireCostModel: {type: boolean, default: false}
     FactorResearchRun:
       type: object
       required: [runId, factorVersionId, factorHash, status, progress, stage]
@@ -3057,6 +3127,14 @@ components:
         errorCode: {type: [string, 'null']}
         parentRunId: {type: [string, 'null']}
         retryNo: {type: integer, minimum: 0}
+        quotedPoints: {type: string, description: Server quote frozen when the run was created.}
+        heldPoints: {type: string, description: Points frozen by this run at creation. This immutable run field is not the account's current held balance after settlement.}
+        pricingPolicyVersion: {type: integer}
+        quoteExpiresAt: {type: string, format: date-time}
+        pointsBalance:
+          type: object
+          additionalProperties: {type: string}
+          description: Current account available/held balances when a points settlement exists; otherwise the creation-time balance snapshot.
         strategyName:
           type: [string, 'null']
           description: Frozen request snapshot name, current catalog name when active and no snapshot name exists, or a deleted-strategy label.
@@ -3133,10 +3211,11 @@ components:
         payloadSha256: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
     BacktestResultAcceptance:
       type: object
-      required: [resultId, duplicate]
+      required: [resultId, duplicate, ignored]
       properties:
         resultId: {type: string}
         duplicate: {type: boolean}
+        ignored: {type: boolean, description: 'True when another terminal transition already won and this late result was not persisted or settled.'}
     BacktestReport:
       type: object
       required: [reportId, runId, format, status, sha256, generatedAt]
@@ -3585,9 +3664,14 @@ components:
         id: {type: string}
         version: {type: string}
         manifestHash: {type: string}
-        adjustmentMode: {type: string}
+        adjustmentMode: {type: string, description: Default/compatibility adjustment mode.}
+        adjustmentModes:
+          type: array
+          description: Complete set of adjustment modes declared by the dataset Manifest.
+          items: {type: string, enum: [none, qfq, hfq]}
         displayName: {type: [string, 'null'], description: Human-readable dataset name. The id remains the catalog key.}
-        storageMode: {enum: [immutable_table, current_view]}
+        market: {type: [string, 'null'], description: Market declared by the dataset Manifest, for example CN_A_SHARE or CN_A_ETF.}
+        storageMode: {enum: [immutable_table, current_view, versioned_view]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}
         qualityStatus: {enum: [ready, warning, blocked]}
@@ -3623,7 +3707,7 @@ components:
         version: {type: string}
         manifestHash: {type: string}
         adjustmentMode: {type: string}
-        storageMode: {enum: [immutable_table, current_view]}
+        storageMode: {enum: [immutable_table, current_view, versioned_view]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}
         qualityStatus: {type: string}
@@ -3664,7 +3748,7 @@ components:
         displayName: {type: string, maxLength: 120}
         manifestHash: {type: string, minLength: 1}
         adjustmentMode: {type: string, minLength: 1}
-        storageMode: {enum: [immutable_table, current_view]}
+        storageMode: {enum: [immutable_table, current_view, versioned_view]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}
         qualityStatus: {type: string}

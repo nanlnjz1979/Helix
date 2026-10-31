@@ -46,7 +46,7 @@
         "sourceType": {"const": "clickhouse"},
         "manifest": {"type": "object", "description": "内联 Manifest。字段定义以 Helix 侧 Manifest 契约文档为准（Helix Manifest 契约以 Java 实现为真值源），此处不重复建模。"},
         "sourceRef": {"type": "string"},
-        "storageMode": {"enum": ["immutable_table", "current_view"]},
+        "storageMode": {"enum": ["immutable_table", "current_view", "versioned_view"]},
         "schemaVersion": {"type": "string"},
         "displayName": {"type": "string"},
         "componentCoverage": {"type": "object"}

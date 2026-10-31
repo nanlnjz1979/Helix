@@ -29,7 +29,7 @@ const ADMIN_NAV_GROUPS = [
     ]
   },
   {
-    key: 'users',
+    key: 'user-entitlements',
     label: '用户与权益',
     items: [
       { key: 'users', route: '/admin/users', requiredPermission: 'ADMIN_USER_READ', icon: <UserOutlined />, label: '用户管理' },

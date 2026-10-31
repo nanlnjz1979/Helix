@@ -103,6 +103,18 @@
 .factor-portfolio-layout .factor-config h5,
 .factor-portfolio-report h5 { margin: 0 0 8px !important; }
 .factor-portfolio-layout .factor-config .ant-alert { font-size: 12px; }
+.factor-config-section { display: grid; gap: 10px; }
+.factor-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #43515e; font-size: 13px; }
+.factor-portfolio-layout .factor-config .ant-collapse { border-color: #e6ebee; background: #fbfcfc; }
+.factor-portfolio-layout .factor-config .ant-collapse-header { padding: 8px 10px !important; color: #43515e !important; font-size: 13px; font-weight: 600; }
+.factor-portfolio-layout .factor-config .ant-collapse-content-box { padding: 10px !important; }
+.factor-run-progress { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid #d8e6e1; border-radius: 8px; background: #f4faf7; }
+.factor-run-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.factor-run-progress-detail { display: flex; flex-wrap: wrap; gap: 6px; }
+.factor-acceptance { display: grid; gap: 12px; padding: 16px; border: 1px solid #dbe3e8; border-radius: 8px; background: #fbfcfc; }
+.factor-acceptance-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.factor-acceptance-check { display: grid; gap: 5px; padding: 10px 12px; border: 1px solid #e6ebee; border-radius: 6px; background: #fff; }
+.factor-acceptance-check > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .factor-results-empty { display: grid; place-items: center; align-content: center; min-height: 400px; padding: 24px 16px; text-align: center; }
 .factor-results-empty .ant-empty { margin: 0; }
 .factor-empty-copy { display: grid; gap: 4px; }
@@ -124,6 +136,7 @@
   .factor-config { border: 0; border-bottom: 1px solid #dbe3e8; padding: 0 0 18px; }
   .factor-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .factor-portfolio-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factor-acceptance-checks { grid-template-columns: 1fr; }
   .factor-results-empty { min-height: 240px; }
   .factor-quality-value .ant-progress { width: 110px; }
   .factor-library-toolbar { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(130px, 0.5fr)); }
@@ -208,6 +221,15 @@
   border-top-color: #26353A;
   border-bottom-color: #26353A;
 }
+
+.workspace-theme-dark .factor-switch-row { color: #9AACAE; }
+.workspace-theme-dark .factor-portfolio-layout .factor-config .ant-collapse,
+.workspace-theme-dark .factor-run-progress,
+.workspace-theme-dark .factor-acceptance {
+  border-color: #26353A;
+  background: #162126;
+}
+.workspace-theme-dark .factor-acceptance-check { border-color: #26353A; background: #0B1114; }
 
 @media (max-width: 900px) {
   .workspace-theme-dark .factor-editor,

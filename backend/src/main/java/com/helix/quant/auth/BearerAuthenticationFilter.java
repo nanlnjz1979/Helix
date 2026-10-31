@@ -22,6 +22,11 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter {
         this.tokens = tokens;
         this.sessions = sessions;
     }
+    @Override protected boolean shouldNotFilterAsyncDispatch() {
+        // SseEmitter 完成时会进入 ASYNC 分派；该分派仍需认证主体，否则 Spring Security
+        // 会在响应已提交后拒绝请求并截断事件流。
+        return false;
+    }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7)) {

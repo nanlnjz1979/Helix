@@ -42,6 +42,27 @@ class FactorResearchTimeoutEstimatorTest {
     }
 
     @Test
+    void budgetsEveryWalkForwardWindowAndCandidateGrid() {
+        FactorResearchTimeoutEstimator.Estimate single = estimator.estimate(
+                new FactorResearchTimeoutEstimator.Workload(300, 1000, 1, 252, "portfolio_backtest"));
+        FactorResearchTimeoutEstimator.Estimate walkForward = estimator.estimate(
+                new FactorResearchTimeoutEstimator.Workload(
+                        300, 1000, 1, 252, "portfolio_backtest", 6, 6, 1000));
+
+        assertThat(walkForward.estimatedSeconds()).isGreaterThan(single.estimatedSeconds());
+        assertThat(walkForward.estimateVersion()).isEqualTo("v2");
+        assertThat(walkForward.hardLimitSeconds()).isEqualTo(3600);
+    }
+
+    @Test
+    void keepsTheLegacyEstimateWhenWalkForwardIsNotRequested() {
+        FactorResearchTimeoutEstimator.Estimate legacy = estimator.estimate(
+                new FactorResearchTimeoutEstimator.Workload(300, 250, 1, 20, "portfolio_backtest", 0, 0, 0));
+
+        assertThat(legacy.estimateVersion()).isEqualTo("v1");
+    }
+
+    @Test
     void findsMaximumLookbackInNestedExpression() {
         Map<String, Object> expression = Map.of(
                 "op", "add",

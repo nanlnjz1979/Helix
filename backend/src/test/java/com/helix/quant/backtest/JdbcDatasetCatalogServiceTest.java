@@ -2,6 +2,7 @@ package com.helix.quant.backtest;
 
 import com.helix.quant.entitlement.DatasetAuthorizationChecker;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -32,6 +33,13 @@ class JdbcDatasetCatalogServiceTest {
         DatasetVersionPage page = new JdbcDatasetCatalogService(jdbc, authorizations).listReady("usr_1");
 
         assertThat(page.items()).containsExactly(publicDataset);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class));
+        assertThat(sql.getValue())
+                .contains("backtestDailyExecution")
+                .contains("catalogOnly")
+                .contains("schemaVersion")
+                .contains("manifest_json->>'market' AS market");
         verify(authorizations).hasAccess("usr_1", "public-dataset", "2026-08-11");
         verify(authorizations).hasAccess("usr_1", "restricted-dataset", "2026-08-11");
     }

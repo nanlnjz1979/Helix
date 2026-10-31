@@ -24,7 +24,7 @@ public class AdminDatasetController {
         this.permissions = permissions;
     }
 
-    /** GET /api/v1/admin/datasets：分页查询数据集版本，支持 q / datasetId / lifecycleStatus / qualityStatus / storageMode / adjustmentMode 筛选。 */
+    /** GET /api/v1/admin/datasets：分页查询数据集版本，支持 q / datasetId / lifecycleStatus / qualityStatus / storageMode / adjustmentMode / executionCapability 筛选。 */
     @GetMapping
     public AdminDatasetPage list(Authentication authentication,
                                  @RequestParam(required = false) String q,
@@ -34,12 +34,13 @@ public class AdminDatasetController {
                                  @RequestParam(required = false) String storageMode,
                                  @RequestParam(required = false) String adjustmentMode,
                                  @RequestParam(required = false) String groupBy,
+                                 @RequestParam(required = false) String executionCapability,
                                  @RequestParam(defaultValue = "1") int page,
                                  @RequestParam(defaultValue = "50") int pageSize) {
         AuthPrincipal principal = principal(authentication);
         permissions.requirePermission(principal.userId(), "ADMIN_DATA_READ");
         return service.list(new AdminDatasetQuery(q, datasetId, lifecycleStatus, qualityStatus, storageMode,
-                adjustmentMode, groupBy, page, pageSize));
+                adjustmentMode, groupBy, executionCapability, page, pageSize));
     }
 
     /** POST /api/v1/admin/datasets：登记一个新的数据集版本。 */

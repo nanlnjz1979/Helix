@@ -1,18 +1,24 @@
 package com.helix.quant.backtest;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import com.helix.quant.entitlement.EntitlementQueryService;
 import com.helix.quant.entitlement.EntitlementSummary;
+import com.helix.quant.entitlement.BacktestQuotaService;
+import com.helix.quant.entitlement.EntitlementQuotaExceededException;
 import com.helix.quant.entitlement.PointsAccountSummary;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -75,6 +81,22 @@ class BacktestQuoteServiceTest {
     }
 
     @Test
+    void rejectsQuoteBeforePricingWhenQuotaIsExhausted() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestQuotaService quota = mock(BacktestQuotaService.class);
+        doThrow(new EntitlementQuotaExceededException("maxDailyBacktests", 20, 20))
+                .when(quota).requireAvailable("usr_1");
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, quota).quote(
+                "usr_1", request(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3),
+                        new BigDecimal("100000"))))
+                .isInstanceOf(EntitlementQuotaExceededException.class)
+                .hasMessageContaining("今日回测次数已达上限");
+
+        verifyNoInteractions(query);
+    }
+
+    @Test
     void rejectsAQuoteForStrategySourceWithoutRequiredCallbacks() {
         EntitlementQueryService query = mock(EntitlementQueryService.class);
         BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
@@ -108,6 +130,93 @@ class BacktestQuoteServiceTest {
         verifyNoInteractions(query);
     }
 
+    @Test
+    void rejectsAQuoteForAnotherUsersDraftBeforeReadingEntitlements() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = "def initialize(context):\n    pass\n\ndef handle_data(context, data):\n    pass\n";
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv_1", "st_1", "usr_other", 1, sha256(code), "draft", Map.of(), null,
+                code, "他人草稿")));
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote(
+                "usr_1", request(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3),
+                        new BigDecimal("100000"))))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessage("策略版本只能回测自己创建的草稿");
+        verifyNoInteractions(query);
+    }
+
+    @Test
+    void rejectsCatalogOnlyDatasetBeforeReadingEntitlements() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = strategyCodeWithPool("510050");
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(strategy(code)));
+        DatasetFixture dataset = dataset("cn-index-daily", "CN_A_SHARE", false);
+        when(catalog.findDatasetVersion("cn-index-daily", "v1"))
+                .thenReturn(Optional.of(dataset.record()));
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote(
+                "usr_1", request(dataset, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3))))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("catalogOnly");
+        verifyNoInteractions(query);
+    }
+
+    @Test
+    void rejectsQuoteWhenManifestHashDoesNotMatchCatalog() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = strategyCodeWithPool("510050");
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(strategy(code)));
+        DatasetFixture dataset = dataset("cn-etf-daily", "CN_A_ETF", true);
+        when(catalog.findDatasetVersion("cn-etf-daily", "v1"))
+                .thenReturn(Optional.of(dataset.record()));
+        CreateBacktestRequest stale = request(dataset, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3),
+                "sha256:stale");
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote("usr_1", stale))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("manifestHash");
+        verifyNoInteractions(query);
+    }
+
+    @Test
+    void rejectsQuoteOutsideDatasetCoverageBeforeReadingEntitlements() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = strategyCodeWithPool("510050");
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(strategy(code)));
+        DatasetFixture dataset = dataset("cn-etf-daily", "CN_A_ETF", true);
+        when(catalog.findDatasetVersion("cn-etf-daily", "v1"))
+                .thenReturn(Optional.of(dataset.record()));
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote(
+                "usr_1", request(dataset, LocalDate.of(2023, 12, 29), LocalDate.of(2024, 1, 3))))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("覆盖范围");
+        verifyNoInteractions(query);
+    }
+
+    @Test
+    void rejectsEtfStrategyAgainstStockDailyDataset() {
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = strategyCodeWithPool("159915", "510050");
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(strategy(code)));
+        DatasetFixture dataset = dataset("cn-stock-daily", "CN_A_SHARE", true);
+        when(catalog.findDatasetVersion("cn-stock-daily", "v1"))
+                .thenReturn(Optional.of(dataset.record()));
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote(
+                "usr_1", request(dataset, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3))))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("CN_A_ETF")
+                .hasMessageContaining("CN_A_SHARE");
+        verifyNoInteractions(query);
+    }
+
     private static EntitlementSummary entitlement(Map<String, Object> pricing) {
         return new EntitlementSummary("researcher_standard", "研究员", 7,
                 List.of("BACKTEST_CREATE"), Map.of(), pricing, List.of());
@@ -117,6 +226,64 @@ class BacktestQuoteServiceTest {
         return new CreateBacktestRequest("sv_1", Map.of(),
                 new CreateBacktestRequest.Dataset("data", "v1", "sha256:data", "前复权"),
                 new CreateBacktestRequest.DateRange(start, end), capital, "000300.SH", null, null);
+    }
+
+    private static CreateBacktestRequest request(DatasetFixture dataset, LocalDate start, LocalDate end) {
+        return request(dataset, start, end, dataset.hash());
+    }
+
+    private static CreateBacktestRequest request(DatasetFixture dataset, LocalDate start, LocalDate end,
+                                                 String manifestHash) {
+        return new CreateBacktestRequest("sv_1", Map.of(), List.of(),
+                new CreateBacktestRequest.Dataset(dataset.id(), dataset.version(), manifestHash, "hfq"),
+                new CreateBacktestRequest.DateRange(start, end), new BigDecimal("100000"),
+                "000300.SH", null, null, "qwesdk_callback_v1", "none");
+    }
+
+    private static StrategyVersionRecord strategy(String code) {
+        return new StrategyVersionRecord("sv_1", "st_1", "usr_1", 1, sha256(code), "published",
+                Map.of(), null, code, "fixture");
+    }
+
+    private static String strategyCodeWithPool(String... symbols) {
+        String pool = java.util.Arrays.stream(symbols)
+                .map(symbol -> "\"" + symbol + "\"")
+                .collect(java.util.stream.Collectors.joining(", "));
+        return "STOCK_POOL = [" + pool + "]\n\n"
+                + "def initialize(context):\n    pass\n\n"
+                + "def handle_data(context, data):\n    pass\n";
+    }
+
+    private static DatasetFixture dataset(String id, String market, boolean executable) {
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("datasetId", id);
+        manifest.put("releaseVersion", "v1");
+        manifest.put("sourceType", "clickhouse");
+        manifest.put("schemaVersion", "v2");
+        manifest.put("storageMode", "current_view");
+        manifest.put("market", market);
+        manifest.put("adjustmentModes", List.of("none", "qfq", "hfq"));
+        manifest.put("capabilities", Map.of(
+                "backtestDailyExecution", executable,
+                "catalogOnly", !executable));
+        manifest.put("coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"));
+        String tablePrefix = id.replace('-', '_');
+        manifest.put("components", Map.of("daily", Map.of(
+                "database", "default",
+                "tables", Map.of(
+                        "none", tablePrefix + "_none",
+                        "qfq", tablePrefix + "_qfq",
+                        "hfq", tablePrefix + "_hfq"))));
+        String hash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        manifest.put("manifestHash", hash);
+        DatasetVersionRecord record = new DatasetVersionRecord(
+                id, "v1", hash, "hfq", LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31),
+                "ready", "ready", "v2", manifest, Map.of(), LocalDate.of(2024, 12, 31),
+                LocalDate.of(2024, 12, 31), Map.of(), "current_view");
+        return new DatasetFixture(id, "v1", hash, record);
+    }
+
+    private record DatasetFixture(String id, String version, String hash, DatasetVersionRecord record) {
     }
 
     private static String sha256(String value) {

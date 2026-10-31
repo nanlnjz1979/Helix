@@ -1,5 +1,6 @@
 package com.helix.quant.auth;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,20 @@ class BearerAuthenticationFilterTest {
     void validBearerInstallsAuthenticatedPrincipal() throws Exception {
         BearerAuthenticationFilter filter = new BearerAuthenticationFilter(new FakeTokens(), new FakeSessions(true));
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer valid");
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+                .isEqualTo(new AuthPrincipal("usr_1", "ses_1"));
+    }
+
+    @Test
+    void validBearerInstallsPrincipalDuringAsyncDispatch() throws Exception {
+        BearerAuthenticationFilter filter = new BearerAuthenticationFilter(new FakeTokens(), new FakeSessions(true));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setDispatcherType(DispatcherType.ASYNC);
         request.addHeader("Authorization", "Bearer valid");
 
         filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());

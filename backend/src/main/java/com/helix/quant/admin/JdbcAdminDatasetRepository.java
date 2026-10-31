@@ -84,7 +84,7 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         return new AdminDatasetPage(items, total == null ? 0 : total, query.page(), query.pageSize());
     }
 
-    /** 追加筛选条件：q（id 模糊）、datasetId（id 精确）、生命周期、质量、存储类型。 */
+    /** 追加筛选条件：关键词、精确 ID、生命周期、质量、存储、复权与执行能力。 */
     private void appendFilters(StringBuilder sql, List<Object> args, AdminDatasetQuery query) {
         if (query.q() != null) {
             sql.append(" AND LOWER(dv.id) LIKE ?");
@@ -110,6 +110,17 @@ public class JdbcAdminDatasetRepository implements AdminDatasetRepository {
         if (query.adjustmentMode() != null) {
             sql.append(" AND dv.adjustment_mode = ?");
             args.add(query.adjustmentMode());
+        }
+        switch (query.executionCapability() == null ? "" : query.executionCapability()) {
+            case "backtest_executable" -> sql.append(" AND (dv.schema_version = 'v1' OR (dv.schema_version = 'v2'")
+                    .append(" AND dv.manifest_json #>> '{capabilities,backtestDailyExecution}' = 'true'")
+                    .append(" AND dv.manifest_json #>> '{capabilities,catalogOnly}' = 'false'))");
+            case "catalog_only" -> sql.append(" AND dv.schema_version = 'v2'")
+                    .append(" AND dv.manifest_json #>> '{capabilities,catalogOnly}' = 'true'");
+            case "legacy" -> sql.append(" AND dv.schema_version = 'v1'");
+            case "" -> { }
+            default -> throw new IllegalArgumentException("unsupported execution capability: "
+                    + query.executionCapability());
         }
     }
 

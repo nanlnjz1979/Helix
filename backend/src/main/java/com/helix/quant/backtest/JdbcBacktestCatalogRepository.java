@@ -55,6 +55,17 @@ public class JdbcBacktestCatalogRepository implements BacktestCatalogRepository 
                 this::mapDataset, datasetId, version).stream().findFirst();
     }
 
+    @Override
+    public Optional<DatasetVersionRecord> findLatestReadyDataset(String datasetId) {
+        return jdbc.query(
+                        "SELECT id, version, manifest_hash, adjustment_mode, coverage_start, coverage_end, quality_status, lifecycle_status, "
+                        + "schema_version, manifest_json, component_coverage_json, latest_complete_trading_date, "
+                        + "common_backtest_end, point_in_time_json, storage_mode, display_name "
+                        + "FROM dataset_versions WHERE id = ? AND lifecycle_status = 'ready' AND quality_status = 'ready' "
+                        + "ORDER BY registered_at DESC NULLS LAST, updated_at DESC, version DESC LIMIT 1",
+                this::mapDataset, datasetId).stream().findFirst();
+    }
+
     private StrategyVersionRecord mapStrategy(ResultSet rs, int rowNum) throws SQLException {
         return new StrategyVersionRecord(rs.getString("id"), rs.getString("strategy_id"),
                 rs.getString("strategy_owner_id"), rs.getInt("version_no"), rs.getString("code_hash"), rs.getString("status"),

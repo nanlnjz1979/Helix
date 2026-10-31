@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
-import { Alert, Button, Collapse, Empty, Input, Modal, Progress, Select, TreeSelect, Space, Statistic, InputNumber, Tabs, Tag, Tooltip, Typography, message } from 'antd';
+import { Alert, Button, Collapse, Empty, Input, Modal, Progress, Select, TreeSelect, Space, Statistic, InputNumber, Switch, Tabs, Tag, Tooltip, Typography, message } from 'antd';
 import Table from '../components/SkeletonTable';
 import { ReloadOutlined, PlayCircleOutlined, PlusOutlined, StopOutlined, QuestionCircleOutlined, WarningOutlined, CheckCircleOutlined, CodeOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
@@ -65,10 +65,72 @@ const WARNING_TITLES = {
   CURRENT_INDEX_MEMBERSHIP_LOOKAHEAD: '当前指数成分回看历史',
   SURVIVORSHIP_BIAS: '存在幸存者偏差',
   CURRENT_VIEW_MUTABLE: '数据源可能更新',
-  A_SHARE_CONSTRAINTS_INCOMPLETE: '未模拟完整交易限制'
+  A_SHARE_CONSTRAINTS_INCOMPLETE: '未模拟手续费、滑点、停牌、ST、涨跌停',
+  A_SHARE_CONSTRAINTS_PARTIAL: 'A 股约束仅部分模拟',
+  VOLUME_PARTICIPATION_LIMITED: '部分订单受成交量限制',
+  MISSING_OPEN_MARKED_STALE_PRICE: '部分估值使用最近可用开盘价'
+};
+
+const PORTFOLIO_STAGE_LABELS = {
+  created: '等待提交',
+  queued: '排队等待执行',
+  loading_panel: '加载行情数据',
+  calculating_factor: '计算因子值',
+  preparing_walk_forward: '准备滚动窗口',
+  training_window: '训练窗口参数选择',
+  validating_out_of_sample: '样本外验证',
+  simulating_portfolio: '组合模拟',
+  evaluating_acceptance: '验收评估',
+  completed: '已完成',
+  cancelling: '取消中',
+  failed: '执行失败',
+  cancelled: '已取消'
 };
 
 const ADJUSTMENT_LABELS = { none: '不复权', qfq: '前复权', hfq: '后复权' };
+const ACCEPTANCE_STATUS_LABELS = { passed: '通过', failed: '未通过', warning: '需关注' };
+const ACCEPTANCE_STATUS_COLORS = { passed: 'success', failed: 'error', warning: 'warning' };
+
+function defaultPortfolioConfig() {
+  return {
+    startDate: '',
+    endDate: '',
+    rebalanceFrequency: 'monthly',
+    holdingCount: 30,
+    costModel: 'cn_a_share',
+    execution: {
+      initialCapital: 1000000,
+      commissionRate: 0.0001,
+      minimumCommission: 5,
+      stampDutyRate: 0.001,
+      transferFeeRate: 0.00002,
+      lotSize: 100,
+      slippageBps: 5,
+      maxVolumeParticipation: 0.1
+    },
+    walkForward: {
+      enabled: true,
+      trainingMonths: 12,
+      validationMonths: 6,
+      stepMonths: 6,
+      candidateHoldingCounts: [10, 20, 30],
+      candidateRebalanceFrequencies: ['weekly', 'monthly']
+    },
+    acceptance: {
+      targetAnnualizedReturn: 0.30,
+      minimumWalkForwardWindows: 2,
+      requireCostModel: true
+    }
+  };
+}
+
+function portfolioStageLabel(stage) {
+  return PORTFOLIO_STAGE_LABELS[stage] || stage || '--';
+}
+
+function progressDetail(run) {
+  return run?.summary?.progressDetail || {};
+}
 
 // 本次运行的评价参数摘要（日期区间 / 前瞻周期 / 分组 / 复权）
 function runParameterText(result) {
@@ -92,6 +154,49 @@ function defaultRange(dataset) {
   start.setUTCDate(start.getUTCDate() - 364);
   const startText = start.toISOString().slice(0, 10);
   return { startDate: startText < dataset.coverageStart ? dataset.coverageStart : startText, endDate: dataset.coverageEnd };
+}
+
+function defaultPortfolioRange(dataset) {
+  if (!dataset?.coverageEnd) return { startDate: '', endDate: '' };
+  const end = new Date(`${dataset.coverageEnd}T00:00:00Z`);
+  const start = new Date(end);
+  start.setUTCFullYear(start.getUTCFullYear() - 3);
+  const startText = start.toISOString().slice(0, 10);
+  return { startDate: startText < dataset.coverageStart ? dataset.coverageStart : startText, endDate: dataset.coverageEnd };
+}
+
+function estimateWalkForwardWindows(startDate, endDate, trainingMonths, validationMonths, stepMonths) {
+  if (!startDate || !endDate || Number(stepMonths) < Number(validationMonths)) return 0;
+  const last = dayjs(endDate);
+  let anchor = dayjs(startDate);
+  let count = 0;
+  while (count < 50) {
+    const validationEnd = anchor.add(Number(trainingMonths) + Number(validationMonths), 'month');
+    if (validationEnd.isAfter(last)) break;
+    count += 1;
+    anchor = anchor.add(Number(stepMonths), 'month');
+  }
+  return count;
+}
+
+function money(value) {
+  const numeric = Number(value);
+  return value === null || value === undefined || !Number.isFinite(numeric)
+    ? '--'
+    : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', maximumFractionDigits: 0 }).format(numeric);
+}
+
+function acceptanceValueText(check, value) {
+  if (value === null || value === undefined) return '--';
+  if (Array.isArray(value)) return value.length ? value.join('、') : '无';
+  if (check?.id === 'annualizedReturn') return percent(value);
+  if (check?.id === 'walkForwardWindows') return `${value} 个`;
+  if (check?.id === 'costModel') {
+    if (value === 'cn_a_share') return 'A 股成本';
+    if (value === 'none') return '毛收益';
+    if (value === 'optional') return '可选';
+  }
+  return String(value);
 }
 
 function factorKey(factor) { return factor?.factorId || factor?.factor_id || factor?.versionId; }
@@ -169,7 +274,7 @@ export default function FactorResearch() {
   const [selectedFactorId, setSelectedFactorId] = useState(null);
   const [selectedDatasetKey, setSelectedDatasetKey] = useState(null);
   const [evaluation, setEvaluation] = useState({ startDate: '', endDate: '', forwardPeriod: 5, adjustmentMode: 'none', quantiles: 5, indexCode: '000300' });
-  const [portfolio, setPortfolio] = useState({ startDate: '', endDate: '', rebalanceFrequency: 'monthly', holdingCount: 30 });
+  const [portfolio, setPortfolio] = useState(defaultPortfolioConfig);
   const [strategyModalOpen, setStrategyModalOpen] = useState(false);
   const [strategyName, setStrategyName] = useState('');
   const [strategyCode, setStrategyCode] = useState('');
@@ -195,7 +300,7 @@ export default function FactorResearch() {
         if (dataset) {
           setSelectedDatasetKey(`${dataset.id}:${dataset.version}`);
           setEvaluation((current) => ({ ...current, ...defaultRange(dataset) }));
-          setPortfolio((current) => ({ ...current, ...defaultRange(dataset) }));
+          setPortfolio((current) => ({ ...current, ...defaultPortfolioRange(dataset) }));
         }
       }
       setLoadState({ loading: false, error: null });
@@ -302,6 +407,18 @@ export default function FactorResearch() {
       setActionError(new Error('回测日期必须位于数据集覆盖范围内'));
       return;
     }
+    const estimatedWindows = estimateWalkForwardWindows(
+      portfolio.startDate,
+      portfolio.endDate,
+      portfolio.walkForward.trainingMonths,
+      portfolio.walkForward.validationMonths,
+      portfolio.walkForward.stepMonths
+    );
+    const requiredWindows = Math.max(2, Number(portfolio.acceptance.minimumWalkForwardWindows || 2));
+    if (portfolio.walkForward.enabled && estimatedWindows < requiredWindows) {
+      setActionError(new Error(`当前区间只能形成 ${estimatedWindows} 个样本外窗口，至少需要 ${requiredWindows} 个；请延长区间或缩短训练/验证窗口`));
+      return;
+    }
     setSubmitting(true);
     try {
       const run = await typedFactorResearchClient.createPortfolioRun({
@@ -314,7 +431,11 @@ export default function FactorResearch() {
         rebalanceFrequency: portfolio.rebalanceFrequency,
         holdingCount: Number(portfolio.holdingCount),
         weighting: 'equal',
-        benchmark: '000300'
+        benchmark: '000300',
+        costModel: portfolio.costModel,
+        execution: portfolio.execution,
+        walkForward: portfolio.walkForward,
+        acceptance: portfolio.acceptance
       }, globalThis.crypto?.randomUUID?.() || `portfolio-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       await load();
       setSelectedRun(run);
@@ -409,9 +530,12 @@ export default function FactorResearch() {
     setSavingStrategy(true);
     setStrategySaveError(null);
     try {
+      const returnDescription = snapshot.portfolio?.costModel === 'cn_a_share'
+        ? '回测报告为 A 股成本口径净收益'
+        : '回测报告为毛收益';
       const saved = await typedStrategyClient.create({
         name,
-        description: `由因子组合回测 ${selectedRun.runId} 生成。回测报告为毛收益；策略回测需另行设置股票列表、交易成本与风控。`,
+        description: `由因子组合回测 ${selectedRun.runId} 生成。${returnDescription}；策略回测需另行设置股票列表、交易成本与风控。`,
         code: strategyCode,
         parameters: {
           strategyEntryPoint: FACTOR_STRATEGY_ENTRY_POINT,
@@ -458,8 +582,8 @@ export default function FactorResearch() {
     { title: '运行', dataIndex: 'runId', key: 'runId', render: (value, run) => <Button type="link" onClick={() => chooseRun(run)}>{value}</Button> },
     { title: '类型', dataIndex: 'analysisType', key: 'analysisType', render: (value) => value === 'portfolio_backtest' ? '组合回测' : '因子评价' },
     { title: '状态', dataIndex: 'status', key: 'status', render: (value) => <Tag color={STATUS_COLORS[value]}>{STATUS_LABELS[value] || value}</Tag> },
-    { title: '阶段', dataIndex: 'stage', key: 'stage' },
-    { title: '进度', dataIndex: 'progress', key: 'progress', render: (value) => <Progress percent={Number(value || 0)} size="small" /> },
+    { title: '阶段', dataIndex: 'stage', key: 'stage', render: (value, run) => run.analysisType === 'portfolio_backtest' ? portfolioStageLabel(value) : value || '--' },
+    { title: '进度', dataIndex: 'progress', key: 'progress', render: (value) => <Progress percent={Number(value || 0)} showInfo={false} size="small" /> },
     { title: '操作', key: 'actions', render: (_, run) => <Button disabled={!ACTIVE.has(run.status)} icon={<StopOutlined />} onClick={() => setCancelTarget(run)}>取消</Button> }
   ];
 
@@ -487,7 +611,7 @@ export default function FactorResearch() {
         const dataset = datasets.find((item) => `${item.id}:${item.version}` === value);
         if (dataset) {
           setEvaluation((current) => ({ ...current, ...defaultRange(dataset), adjustmentMode: dataset.adjustmentMode }));
-          setPortfolio((current) => ({ ...current, ...defaultRange(dataset) }));
+          setPortfolio((current) => ({ ...current, ...defaultPortfolioRange(dataset) }));
         }
       }} options={datasets.map((dataset) => ({ value: `${dataset.id}:${dataset.version}`, label: `${dataset.displayName || dataset.id} · ${dataset.version} · ${dataset.adjustmentMode}` }))} /></label>
       <div className="factor-date-grid">
@@ -516,7 +640,7 @@ export default function FactorResearch() {
             <dd className="factor-quality-value"><Text type="secondary">{runParams}</Text></dd>
           </>}
         </dl>
-        {ACTIVE.has(selectedRun.status) && <Progress percent={Number(selectedRun.progress || 0)} status="active" />}
+        {ACTIVE.has(selectedRun.status) && selectedRun.analysisType !== 'portfolio_backtest' && <Progress percent={Number(selectedRun.progress || 0)} status="active" />}
         {selectedRun.status === 'failed' && <Alert type="error" showIcon message="评价未完成" description={selectedRun.errorCode || '请检查数据覆盖和运行记录。'} />}
         {result && selectedRun.analysisType !== 'portfolio_backtest' && <ResultPanel result={result} chartOption={chartOption} />}
       </> : <div className="factor-results-empty">
@@ -528,6 +652,21 @@ export default function FactorResearch() {
     </section>
   </div>;
 
+  const estimatedWalkForwardWindows = estimateWalkForwardWindows(
+    portfolio.startDate,
+    portfolio.endDate,
+    portfolio.walkForward.trainingMonths,
+    portfolio.walkForward.validationMonths,
+    portfolio.walkForward.stepMonths
+  );
+  const requiredWalkForwardWindows = Math.max(2, Number(portfolio.acceptance.minimumWalkForwardWindows || 2));
+  const candidateCount = portfolio.walkForward.candidateHoldingCounts.length
+    * portfolio.walkForward.candidateRebalanceFrequencies.length;
+  const updatePortfolioSection = (section, key, value) => setPortfolio((current) => ({
+    ...current,
+    [section]: { ...current[section], [key]: value }
+  }));
+
   const portfolioPanel = <div className="factor-evaluation-layout factor-portfolio-layout">
     <form className="factor-config" onSubmit={submitPortfolioBacktest}>
       <Title level={5}>回测配置</Title>
@@ -537,7 +676,7 @@ export default function FactorResearch() {
         const dataset = datasets.find((item) => `${item.id}:${item.version}` === value);
         if (dataset) {
           setEvaluation((current) => ({ ...current, ...defaultRange(dataset), adjustmentMode: dataset.adjustmentMode }));
-          setPortfolio((current) => ({ ...current, ...defaultRange(dataset) }));
+          setPortfolio((current) => ({ ...current, ...defaultPortfolioRange(dataset) }));
         }
       }} options={datasets.map((dataset) => ({ value: `${dataset.id}:${dataset.version}`, label: `${dataset.displayName || dataset.id} · ${dataset.version} · ${dataset.adjustmentMode}` }))} /></label>
       <div className="factor-date-grid">
@@ -548,11 +687,57 @@ export default function FactorResearch() {
         <label>调仓频率<Select aria-label="调仓频率" value={portfolio.rebalanceFrequency} onChange={(rebalanceFrequency) => setPortfolio((current) => ({ ...current, rebalanceFrequency }))} options={[{ value: 'daily', label: '每日' }, { value: 'weekly', label: '每周' }, { value: 'monthly', label: '每月' }]} /></label>
         <label>持股数量<InputNumber aria-label="持股数量" min={1} max={200} precision={0} value={portfolio.holdingCount} onChange={(holdingCount) => setPortfolio((current) => ({ ...current, holdingCount }))} /></label>
       </div>
+      <label>收益口径<Select aria-label="收益口径" value={portfolio.costModel} onChange={(costModel) => setPortfolio((current) => ({ ...current, costModel }))} options={[{ value: 'cn_a_share', label: 'A 股成本' }, { value: 'none', label: '毛收益（不计成本）' }]} /></label>
+      <Collapse
+        size="small"
+        defaultActiveKey={['walkForward', 'execution', 'acceptance']}
+        items={[{
+          key: 'walkForward',
+          label: 'Walk-forward 样本外验证',
+          children: <div className="factor-config-section">
+            <div className="factor-switch-row"><span>启用 Walk-forward</span><Switch aria-label="启用 Walk-forward" checked={portfolio.walkForward.enabled} onChange={(enabled) => updatePortfolioSection('walkForward', 'enabled', enabled)} /></div>
+            <div className="factor-date-grid">
+              <label>训练窗口（月）<InputNumber aria-label="训练窗口月数" min={1} max={120} precision={0} value={portfolio.walkForward.trainingMonths} onChange={(value) => updatePortfolioSection('walkForward', 'trainingMonths', value)} /></label>
+              <label>验证窗口（月）<InputNumber aria-label="验证窗口月数" min={1} max={120} precision={0} value={portfolio.walkForward.validationMonths} onChange={(value) => updatePortfolioSection('walkForward', 'validationMonths', value)} /></label>
+            </div>
+            <label>滚动步长（月）<InputNumber aria-label="滚动步长月数" min={1} max={120} precision={0} value={portfolio.walkForward.stepMonths} onChange={(value) => updatePortfolioSection('walkForward', 'stepMonths', value)} /></label>
+            <Alert
+              type={portfolio.walkForward.enabled && estimatedWalkForwardWindows < requiredWalkForwardWindows ? 'warning' : 'info'}
+              showIcon
+              message={portfolio.walkForward.enabled
+                ? `预计形成 ${estimatedWalkForwardWindows} 个互不重叠的样本外窗口，每个窗口比较 ${candidateCount} 组候选参数`
+                : '关闭后只做单段历史回测，不作为样本外验证结论'}
+            />
+          </div>
+        }, {
+          key: 'execution',
+          label: 'A 股成交与成本假设',
+          children: <div className="factor-config-section">
+            <div className="factor-date-grid">
+              <label>初始资金（元）<InputNumber aria-label="初始资金" min={1} step={100000} value={portfolio.execution.initialCapital} onChange={(value) => updatePortfolioSection('execution', 'initialCapital', value)} /></label>
+              <label>滑点（bp）<InputNumber aria-label="滑点" min={0} max={1000} value={portfolio.execution.slippageBps} onChange={(value) => updatePortfolioSection('execution', 'slippageBps', value)} /></label>
+            </div>
+            <label>最大成交量参与率（%）<InputNumber aria-label="最大成交量参与率" min={0.01} max={100} value={portfolio.execution.maxVolumeParticipation * 100} onChange={(value) => updatePortfolioSection('execution', 'maxVolumeParticipation', Number(value || 0) / 100)} /></label>
+            <Text type="secondary">佣金 0.01%（最低 5 元）、卖出印花税 0.1%、过户费 0.002%，按 100 股整手交易；超出成交量的订单只做部分成交提示。</Text>
+          </div>
+        }, {
+          key: 'acceptance',
+          label: '验收目标',
+          children: <div className="factor-config-section">
+            <div className="factor-date-grid">
+              <label>目标年化收益（%）<InputNumber aria-label="目标年化收益" min={0.0001} max={100} value={Number((portfolio.acceptance.targetAnnualizedReturn * 100).toFixed(4))} onChange={(value) => updatePortfolioSection('acceptance', 'targetAnnualizedReturn', Number(value || 0) / 100)} /></label>
+              <label>最少验证窗口<InputNumber aria-label="最少验证窗口" min={1} max={50} precision={0} value={portfolio.acceptance.minimumWalkForwardWindows} onChange={(value) => updatePortfolioSection('acceptance', 'minimumWalkForwardWindows', value)} /></label>
+            </div>
+            <div className="factor-switch-row"><span>要求启用 A 股成本模型</span><Switch aria-label="要求启用 A 股成本模型" checked={portfolio.acceptance.requireCostModel} onChange={(requireCostModel) => updatePortfolioSection('acceptance', 'requireCostModel', requireCostModel)} /></div>
+            <Text type="secondary">30% 是历史验收目标，不构成收益承诺；未通过时仍会保留完整回测结果和失败原因。</Text>
+          </div>
+        }]}
+      />
       <div className="factor-portfolio-benchmark"><Text strong>基准指数</Text><Text>沪深 300</Text><Text type="secondary">组合与基准均按开盘到开盘收益计算</Text></div>
-      <Tooltip title="候选股票由回测程序根据数据集和回测区间自动确定；结果不代表扣费后的可执行收益。">
-        <Alert type="warning" showIcon message="回测结果为毛收益：未模拟手续费、滑点、停牌、ST、涨跌停等交易限制" />
+      <Tooltip title="候选股票由回测程序根据数据集和回测区间自动确定。A 股成本模型已模拟佣金、最低佣金、印花税、过户费、滑点和整手交易；ST、停牌、涨跌停仍受数据可得性限制。">
+        <Alert type="info" showIcon message="已模拟佣金、最低佣金、印花税、过户费、滑点、整手与成交量约束；结果仍不是撮合级仿真" />
       </Tooltip>
-      <Button type="primary" htmlType="submit" icon={<PlayCircleOutlined />} loading={submitting} disabled={!factors.length || !datasets.length}>运行组合回测</Button>
+      <Button type="primary" htmlType="submit" icon={<PlayCircleOutlined />} loading={submitting} disabled={!factors.length || !datasets.length || (portfolio.walkForward.enabled && estimatedWalkForwardWindows < requiredWalkForwardWindows)}>运行组合回测</Button>
     </form>
     <section className="factor-results" aria-label="因子组合回测结果">
       {selectedRun?.analysisType === 'portfolio_backtest' ? <>
@@ -562,7 +747,14 @@ export default function FactorResearch() {
           <dd className="factor-quality-value"><Text code copyable={{ text: selectedRun.runId }}>{selectedRun.runId}</Text></dd>
           {runParams && <><dt className="factor-quality-label">回测参数</dt><dd className="factor-quality-value"><Text type="secondary">{runParams}</Text></dd></>}
         </dl>
-        {ACTIVE.has(selectedRun.status) && <Progress percent={Number(selectedRun.progress || 0)} status="active" />}
+        {ACTIVE.has(selectedRun.status) && <section className="factor-run-progress" aria-label="组合回测进度">
+          <div className="factor-run-progress-heading"><Text strong>{portfolioStageLabel(selectedRun.stage)}</Text><Text type="secondary">阶段进度</Text></div>
+          <Progress percent={Number(selectedRun.progress || 0)} status="active" />
+          {(progressDetail(selectedRun).currentWindow || progressDetail(selectedRun).candidateCount) && <div className="factor-run-progress-detail">
+            {progressDetail(selectedRun).currentWindow && <Tag color="blue">第 {progressDetail(selectedRun).currentWindow} / {progressDetail(selectedRun).totalWindows || '--'} 个窗口</Tag>}
+            {progressDetail(selectedRun).candidateCount && <Tag color="cyan">候选参数 {progressDetail(selectedRun).candidateCount} 组</Tag>}
+          </div>}
+        </section>}
         {selectedRun.status === 'failed' && <Alert type="error" showIcon message="组合回测未完成" description={selectedRun.errorCode || '请检查数据覆盖和运行记录。'} />}
         {result && <PortfolioResultPanel result={result} />}
       </> : <div className="factor-results-empty">
@@ -598,7 +790,7 @@ export default function FactorResearch() {
 
   const runsPanel = <>
     <Table rowKey="runId" columns={runColumns} dataSource={runs} loading={loadState.loading} pagination={{ pageSize: 10 }} locale={{ emptyText: '尚无因子评价记录' }} />
-    {selectedRun && <div className="factor-run-detail"><Text strong>{selectedRun.runId}</Text><Text>状态：{STATUS_LABELS[selectedRun.status] || selectedRun.status}</Text><Text>阶段：{selectedRun.stage || '--'}</Text></div>}
+    {selectedRun && <div className="factor-run-detail"><Text strong>{selectedRun.runId}</Text><Text>状态：{STATUS_LABELS[selectedRun.status] || selectedRun.status}</Text><Text>阶段：{selectedRun.analysisType === 'portfolio_backtest' ? portfolioStageLabel(selectedRun.stage) : selectedRun.stage || '--'}</Text></div>}
   </>;
 
   return <main className="factor-research-page">
@@ -793,6 +985,11 @@ function PortfolioResultPanel({ result }) {
   const holdings = Array.isArray(result?.holdings) ? result.holdings : [];
   const trades = Array.isArray(result?.trades) ? result.trades : [];
   const warnings = Array.isArray(result?.warnings) ? result.warnings : [];
+  const acceptance = result?.acceptance;
+  const walkForward = result?.walkForward;
+  const costCheck = acceptance?.checks?.find((check) => check.id === 'costModel');
+  const costModel = result?.parameters?.costModel || costCheck?.actual || 'none';
+  const costAware = costModel === 'cn_a_share';
   const netValueOption = {
     color: ['#176B58', '#D48A24'],
     tooltip: { trigger: 'axis', valueFormatter: (value) => Number.isFinite(Number(value)) ? Number(value).toFixed(4) : '--' },
@@ -818,7 +1015,7 @@ function PortfolioResultPanel({ result }) {
 
   return <div className="factor-result-report factor-portfolio-report">
     <section aria-label="组合收益指标">
-      <div className="factor-report-section-heading"><Title level={5}>组合绩效</Title><Tag color="gold">毛收益 · 未扣交易成本</Tag></div>
+      <div className="factor-report-section-heading"><Title level={5}>组合绩效</Title><Tag color={costAware ? 'green' : 'gold'}>{costAware ? 'A 股成本 · 净收益' : '毛收益 · 未扣交易成本'}</Tag></div>
       <div className="factor-metric-grid factor-portfolio-metric-grid">
         <MetricStatistic title="组合总收益" value={percent(summary.totalReturn)} />
         <MetricStatistic title="沪深 300 基准" value={percent(summary.benchmarkReturn)} />
@@ -828,12 +1025,15 @@ function PortfolioResultPanel({ result }) {
         <MetricStatistic title="Sharpe" value={summary.sharpeRatio == null ? '--' : Number(summary.sharpeRatio).toFixed(2)} />
         <MetricStatistic title="最大回撤" value={percent(summary.maxDrawdown)} />
         <MetricStatistic title="平均换手率" value={percent(summary.averageTurnover)} />
+        {costAware && <MetricStatistic title="成本拖累" value={percent(summary.costDrag)} />}
+        {costAware && <MetricStatistic title="总交易成本" value={money(summary.totalTradingCost)} />}
       </div>
       <div className="factor-portfolio-counts">
         <Text>调仓 {summary.rebalanceCount ?? '--'} 次</Text>
         <Text>交易记录 {summary.tradeCount ?? trades.length} 条</Text>
         <Text>最大持股 {summary.holdingCount ?? '--'} 只</Text>
-        <Text>收益口径：次日开盘买入，开盘到开盘</Text>
+        <Text>收益口径：{costAware ? '扣除 A 股交易成本后的净收益' : '毛收益，未扣交易成本'}；次日开盘买入，开盘到开盘</Text>
+        {walkForward?.enabled && <Text>Walk-forward：样本外 {walkForward.windowCount ?? walkForward.windows?.length ?? 0} 个窗口</Text>}
       </div>
       {series.length > 0 ? <>
         <Title level={5}>组合净值</Title>
@@ -842,8 +1042,25 @@ function PortfolioResultPanel({ result }) {
         <ReactECharts data-testid="factor-portfolio-drawdown-chart" option={drawdownOption} style={{ height: 190 }} />
       </> : <Empty description="没有可展示的净值序列" />}
     </section>
+    {acceptance && <section className="factor-acceptance" aria-label="回测验收结论">
+      <div className="factor-report-section-heading">
+        <Title level={5}>回测验收结论</Title>
+        <Space wrap>
+          <Tag color={acceptance.status === 'passed' ? 'success' : 'error'}>{acceptance.status === 'passed' ? '验收通过' : '未通过验收'}</Tag>
+          <Tag color={acceptance.productionTrusted ? 'green' : 'orange'}>{acceptance.productionTrusted ? '生产可信' : '非生产可信'}</Tag>
+        </Space>
+      </div>
+      <Text type="secondary">目标年化收益 {percent(acceptance.targetAnnualizedReturn)}。通过收益目标只代表满足本次历史样本外验收条件，不代表未来收益或可直接实盘。</Text>
+      <div className="factor-acceptance-checks">
+        {(acceptance.checks || []).map((check) => <div className="factor-acceptance-check" key={check.id || check.label}>
+          <div><Text strong>{check.label || check.id}</Text><Tag color={ACCEPTANCE_STATUS_COLORS[check.status] || 'default'}>{ACCEPTANCE_STATUS_LABELS[check.status] || check.status || '--'}</Tag></div>
+          <Text type="secondary">实际：{acceptanceValueText(check, check.actual)} · 目标：{acceptanceValueText(check, check.target)}</Text>
+        </div>)}
+      </div>
+      {acceptance.disclaimer && <Alert type="warning" showIcon message="重要说明" description={acceptance.disclaimer} />}
+    </section>}
     {warnings.length > 0 && <section className="factor-portfolio-warnings" aria-label="回测限制与数据提示">
-      {warnings.map((warning, index) => <Alert key={`${warning.code || 'warning'}-${index}`} type={warning.code === 'A_SHARE_CONSTRAINTS_INCOMPLETE' ? 'warning' : 'info'} showIcon message={WARNING_TITLES[warning.code] || warning.code || '回测提示'} description={warning.message || String(warning)} />)}
+      {warnings.map((warning, index) => <Alert key={`${warning.code || 'warning'}-${index}`} type={['A_SHARE_CONSTRAINTS_INCOMPLETE', 'A_SHARE_CONSTRAINTS_PARTIAL', 'VOLUME_PARTICIPATION_LIMITED', 'MISSING_OPEN_MARKED_STALE_PRICE'].includes(warning.code) ? 'warning' : 'info'} showIcon message={WARNING_TITLES[warning.code] || warning.code || '回测提示'} description={warning.message || String(warning)} />)}
     </section>}
     <section aria-label="组合持仓明细">
       <Title level={5}>持仓明细</Title>

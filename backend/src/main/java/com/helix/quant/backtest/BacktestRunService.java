@@ -1,7 +1,7 @@
 package com.helix.quant.backtest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.helix.quant.admin.ManifestHashing;
+import com.helix.quant.dataset.ExecutionManifestProjection;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,12 +49,8 @@ public class BacktestRunService {
     private static final int MAX_PAGE_SIZE = 200;
     /** 单次回测股票池上限。 */
     private static final int MAX_SYMBOLS = 200;
-    /** ClickHouse 标识符白名单正则，用于校验 Manifest 表名，防注入。 */
-    private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
     /** 股票代码白名单正则。 */
     private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
-    /** Manifest 必须提供的复权方式表映射（不复权/前复权/后复权）。 */
-    private static final Set<String> REQUIRED_ADJUSTMENT_TABLES = Set.of("none", "qfq", "hfq");
     /**
      * 唯一的脚本式入口：策略自行取数并构造引擎（{@code main(runtime)}）。
      *
@@ -86,6 +82,7 @@ public class BacktestRunService {
     private final OutboxEventRepository outbox;
     private final EntitlementLimitChecker limitChecker;
     private final DatasetAuthorizationChecker datasetAuthorizations;
+    private final DatasetExecutionAdmission datasetAdmission;
     private final BacktestQuoteService quoteService;
     private final PointsLedgerRepository pointsLedger;
     private final BacktestQuotaService quotaService;
@@ -125,6 +122,8 @@ public class BacktestRunService {
         this.outbox = outbox;
         this.limitChecker = limitChecker;
         this.datasetAuthorizations = datasetAuthorizations;
+        this.datasetAdmission = catalog == null
+                ? null : new DatasetExecutionAdmission(catalog, datasetAuthorizations, objectMapper);
         this.quoteService = quoteService;
         this.pointsLedger = pointsLedger;
         this.quotaService = quotaService;
@@ -211,6 +210,7 @@ public class BacktestRunService {
 
         StrategyVersionRecord strategyVersion = null;
         DatasetVersionRecord datasetVersion = null;
+        DatasetAdmissionResult datasetAdmissionResult = null;
         TemplateVersionRecord templateVersion = null;
         String requestedEntryPoint = normalizeStrategyEntryPoint(request.strategyEntryPoint());
         String requestedSignalMode = normalizeAdjustmentMode(request.dataset().adjustmentMode());
@@ -246,32 +246,16 @@ public class BacktestRunService {
                 derivedExecutionMode = compiledExecutionMode;
             }
             ParameterSchemaValidator.validate(request.parameters(), strategyVersion.parameterSchema());
-            datasetVersion = catalog.findDatasetVersion(request.dataset().id(), request.dataset().version())
-                    .orElseThrow(() -> new BacktestValidationException("dataset 版本不存在"));
-            if (datasetAuthorizations != null) {
-                datasetAuthorizations.requireAccess(ownerId, datasetVersion.id(), datasetVersion.version());
-            }
-            if (!datasetVersion.manifestHash().equals(request.dataset().manifestHash())) {
-                throw new BacktestValidationException("dataset manifestHash 与目录不一致");
-            }
-            if (!normalizeAdjustmentMode(datasetVersion.adjustmentMode())
-                    .equals(normalizeAdjustmentMode(request.dataset().adjustmentMode()))) {
-                throw new BacktestValidationException("dataset adjustmentMode 与目录不一致");
-            }
-            if (!"ready".equals(datasetVersion.lifecycleStatus())) {
-                throw new BacktestValidationException("dataset 生命周期状态不允许回测");
-            }
-            if (!"ready".equals(datasetVersion.qualityStatus())) {
-                throw new BacktestValidationException("dataset 质量状态不允许回测");
-            }
-            validateClickHouseManifest(datasetVersion);
-            if (request.dateRange().start().isBefore(datasetVersion.coverageStart())
-                    || request.dateRange().end().isAfter(effectiveBacktestEnd(datasetVersion))) {
-                throw new BacktestValidationException("dateRange 超出 dataset 覆盖范围");
-            }
+            datasetAdmissionResult = datasetAdmission.requireExecutable(
+                    ownerId,
+                    request,
+                    strategyVersion,
+                    parentRunId == null ? null : request.auxiliaryComponents());
+            datasetVersion = datasetAdmissionResult.primary();
         }
 
-        BacktestQuote quote = quoteService == null ? zeroQuote() : quoteService.quote(ownerId, request);
+        BacktestQuote quote = quoteService == null
+                ? zeroQuote() : quoteService.quoteAfterAdmission(ownerId, request);
         if (quote.quotedPoints().compareTo(quote.availablePoints()) > 0) {
             throw new PointsInsufficientException(quote.quotedPoints(), quote.availablePoints());
         }
@@ -283,12 +267,23 @@ public class BacktestRunService {
         }
         snapshot.put("parameters", copyParameters(request.parameters()));
         snapshot.put("symbols", normalizeSymbols(request.symbols()));
+        if (request.stockPool() != null) {
+            snapshot.put("stockPool", copyParameters(request.stockPool()));
+        }
+        List<Map<String, Object>> auxiliaryComponents = auxiliaryComponentMaps(
+                datasetAdmissionResult == null
+                        ? List.of()
+                        : datasetAdmissionResult.auxiliaryComponents());
+        // New RunSpecs always opt into strict auxiliary-role validation, including
+        // when the run needs no auxiliary data.
+        snapshot.put("auxiliaryComponents", auxiliaryComponents);
         Map<String, Object> dataset = new LinkedHashMap<>();
         dataset.put("id", request.dataset().id());
         dataset.put("version", request.dataset().version());
         dataset.put("manifestHash", request.dataset().manifestHash());
         String adjustmentMode = normalizeAdjustmentMode(request.dataset().adjustmentMode());
         dataset.put("adjustmentMode", adjustmentMode);
+        dataset.put("auxiliaryComponents", auxiliaryComponents);
         if (datasetVersion != null && datasetVersion.displayName() != null && !datasetVersion.displayName().isBlank()) {
             dataset.put("displayName", datasetVersion.displayName().trim());
         }
@@ -349,7 +344,8 @@ public class BacktestRunService {
             if (datasetVersion.storageMode() != null) dataset.put("storageMode", datasetVersion.storageMode());
             if (datasetVersion.schemaVersion() != null) dataset.put("schemaVersion", datasetVersion.schemaVersion());
             if (datasetVersion.manifestJson() != null) {
-                dataset.put("manifest", copyParameters(datasetVersion.manifestJson()));
+                dataset.put("manifest", ExecutionManifestProjection.forExecution(
+                        datasetVersion.manifestJson(), datasetVersion.manifestHash(), objectMapper));
                 dataset.put("sourceType", "clickhouse");
             }
             if (datasetVersion.componentCoverage() != null) {
@@ -443,11 +439,16 @@ public class BacktestRunService {
                             java.time.LocalDate.parse(String.valueOf(dateRange.get("start"))),
                             java.time.LocalDate.parse(String.valueOf(dateRange.get("end")))),
                     new java.math.BigDecimal(String.valueOf(snapshot.get("initialCapital"))),
-                    String.valueOf(snapshot.get("benchmark")),
+                    nullableString(snapshot.get("benchmark")),
                     nullableString(snapshot.get("costModelVersionId")),
                     nullableString(snapshot.get("riskRuleSetVersionId")),
                     nullableString(snapshot.get("strategyEntryPoint")),
-                    nullableString(snapshot.get("executionAdjustmentMode")));
+                    nullableString(snapshot.get("executionAdjustmentMode")),
+                    mapFromSnapshot(snapshot.get("stockPool")),
+                    auxiliaryComponentsFromSnapshot(
+                            snapshot.containsKey("auxiliaryComponents")
+                                    ? snapshot.get("auxiliaryComponents")
+                                    : dataset.get("auxiliaryComponents")));
         } catch (BacktestValidationException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -502,11 +503,12 @@ public class BacktestRunService {
     /** 查询运行详情（带归属校验）；QUEUED/SUBMITTING 时附带排队位次。 */
     @Transactional(readOnly = true)
     public BacktestRunResponse get(String runId, String ownerId) {
-        BacktestRunSnapshot snapshot = repository.findByIdForOwner(runId, ownerId)
-                .orElseThrow(() -> new BacktestNotFoundException(runId));
-        BacktestRunResponse response = BacktestRunResponse.from(snapshot);
-        if (snapshot.status() == BacktestRunStatus.QUEUED || snapshot.status() == BacktestRunStatus.SUBMITTING) {
-            return response.withQueuedAhead(repository.countQueuedAhead(snapshot.createdAt(), snapshot.runId()));
+        BacktestRunResponse response = repository.findDetailByIdForOwner(runId, ownerId)
+                .orElseGet(() -> repository.findByIdForOwner(runId, ownerId)
+                        .map(BacktestRunResponse::from)
+                        .orElseThrow(() -> new BacktestNotFoundException(runId)));
+        if (response.status() == BacktestRunStatus.QUEUED || response.status() == BacktestRunStatus.SUBMITTING) {
+            return response.withQueuedAhead(repository.countQueuedAhead(response.createdAt(), response.runId()));
         }
         return response;
     }
@@ -545,9 +547,6 @@ public class BacktestRunService {
         if (request.initialCapital() == null || request.initialCapital().signum() <= 0) {
             throw new BacktestValidationException("initialCapital 必须大于 0");
         }
-        if (request.benchmark() == null || request.benchmark().isBlank()) {
-            throw new BacktestValidationException("benchmark 不能为空");
-        }
         normalizeAdjustmentMode(request.dataset().adjustmentMode());
         // 执行口径的合法性在 createInternal 里校验：它需要策略源码才能推导出执行口径，
         // 而这里只做不依赖目录的浅层校验。
@@ -574,85 +573,46 @@ public class BacktestRunService {
         return List.copyOf(normalized);
     }
 
+    private List<Map<String, Object>> auxiliaryComponentMaps(List<AuxiliaryDatasetSummary> components) {
+        if (components == null || components.isEmpty()) return List.of();
+        return components.stream()
+                .map(component -> objectMapper.convertValue(component,
+                        new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { }))
+                .toList();
+    }
+
+    private Map<String, Object> mapFromSnapshot(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof Map<?, ?> raw)) {
+            throw new BacktestValidationException("原回测快照 stockPool 格式不合法");
+        }
+        return raw.entrySet().stream()
+                .filter(entry -> entry.getKey() instanceof String)
+                .collect(java.util.stream.Collectors.toMap(
+                        entry -> (String) entry.getKey(), Map.Entry::getValue,
+                        (left, right) -> right, LinkedHashMap::new));
+    }
+
+    private List<AuxiliaryDatasetSummary> auxiliaryComponentsFromSnapshot(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof List<?> raw)) {
+            throw new BacktestValidationException("原回测快照 auxiliaryComponents 格式不合法");
+        }
+        try {
+            return raw.stream()
+                    .map(item -> objectMapper.convertValue(item, AuxiliaryDatasetSummary.class))
+                    .toList();
+        } catch (IllegalArgumentException exception) {
+            throw new BacktestValidationException("原回测快照 auxiliaryComponents 格式不合法");
+        }
+    }
+
     private Map<String, Object> copyParameters(Map<String, Object> parameters) {
         if (parameters == null || parameters.isEmpty()) {
             return Map.of();
         }
         return objectMapper.convertValue(parameters,
                 new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { });
-    }
-
-    /** 冻结请求快照前的数据集校验：Manifest 结构、哈希、覆盖率与表映射须与目录一致。 */
-    @SuppressWarnings("unchecked")
-    private void validateClickHouseManifest(DatasetVersionRecord datasetVersion) {
-        // 在报价、积分冻结和 Outbox 写入前验证快照，避免无效数据集产生不可撤销的业务副作用。
-        Map<String, Object> manifest = datasetVersion.manifestJson();
-        if (manifest == null) {
-            throw new BacktestValidationException("dataset 缺少 ClickHouse Manifest");
-        }
-        if (!"clickhouse".equals(String.valueOf(manifest.get("sourceType")))) {
-            throw new BacktestValidationException("dataset Manifest sourceType 必须为 clickhouse");
-        }
-        try {
-            if (!ManifestHashing.sha256(manifest, objectMapper).equals(datasetVersion.manifestHash())) {
-                throw new BacktestValidationException("dataset manifestHash 与 Manifest JSON 不一致");
-            }
-        } catch (RuntimeException exception) {
-            if (exception instanceof BacktestValidationException validationException) throw validationException;
-            throw new BacktestValidationException("dataset Manifest 无法规范化");
-        }
-        Object datasetId = manifest.get("datasetId");
-        if (datasetId != null && !datasetVersion.id().equals(String.valueOf(datasetId))) {
-            throw new BacktestValidationException("dataset Manifest datasetId 与目录不一致");
-        }
-        Object releaseVersion = manifest.get("releaseVersion");
-        if (releaseVersion != null && !datasetVersion.version().equals(String.valueOf(releaseVersion))) {
-            throw new BacktestValidationException("dataset Manifest releaseVersion 与目录不一致");
-        }
-        Object coverageValue = manifest.get("coverage");
-        if (!(coverageValue instanceof Map<?, ?> coverage)) {
-            throw new BacktestValidationException("dataset Manifest 缺少 coverage");
-        }
-        java.time.LocalDate manifestStart = parseManifestDate(coverage.get("start"), "coverage.start");
-        java.time.LocalDate manifestEnd = parseManifestDate(coverage.get("end"), "coverage.end");
-        if (manifestStart.isAfter(manifestEnd)
-                || !manifestStart.equals(datasetVersion.coverageStart())
-                || !manifestEnd.equals(datasetVersion.coverageEnd())) {
-            throw new BacktestValidationException("dataset Manifest coverage 与目录不一致");
-        }
-        Object componentsValue = manifest.get("components");
-        if (!(componentsValue instanceof Map<?, ?> components)) {
-            throw new BacktestValidationException("dataset Manifest 缺少 components");
-        }
-        Object dailyValue = components.get("daily");
-        if (!(dailyValue instanceof Map<?, ?> daily)) {
-            throw new BacktestValidationException("dataset Manifest 缺少 daily 组件");
-        }
-        Object database = daily.get("database");
-        if (database != null && !"default".equals(String.valueOf(database))) {
-            throw new BacktestValidationException("dataset Manifest database 必须为 default");
-        }
-        Object tablesValue = daily.get("tables");
-        if (!(tablesValue instanceof Map<?, ?> tables)) {
-            throw new BacktestValidationException("dataset Manifest 缺少 daily.tables");
-        }
-        for (String adjustmentMode : REQUIRED_ADJUSTMENT_TABLES) {
-            Object table = tables.get(adjustmentMode);
-            if (!(table instanceof String tableName) || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(tableName).matches()) {
-                throw new BacktestValidationException("dataset Manifest 缺少合法的 " + adjustmentMode + " 表映射");
-            }
-        }
-    }
-
-    private java.time.LocalDate parseManifestDate(Object value, String field) {
-        if (!(value instanceof String text) || text.isBlank()) {
-            throw new BacktestValidationException("dataset Manifest " + field + " 不能为空");
-        }
-        try {
-            return java.time.LocalDate.parse(text.trim());
-        } catch (java.time.format.DateTimeParseException exception) {
-            throw new BacktestValidationException("dataset Manifest " + field + " 格式不合法");
-        }
     }
 
     /**
@@ -736,12 +696,6 @@ public class BacktestRunService {
             case "hfq", "后复权" -> "hfq";
             default -> throw new BacktestValidationException("复权方式不受支持");
         };
-    }
-
-    private java.time.LocalDate effectiveBacktestEnd(DatasetVersionRecord datasetVersion) {
-        java.time.LocalDate end = datasetVersion.commonBacktestEnd();
-        if (end == null || end.isAfter(datasetVersion.coverageEnd())) return datasetVersion.coverageEnd();
-        return end;
     }
 
     private void validateStrategyVersionAccess(String ownerId, StrategyVersionRecord strategyVersion) {

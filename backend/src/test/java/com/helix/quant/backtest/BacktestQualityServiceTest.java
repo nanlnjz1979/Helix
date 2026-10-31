@@ -85,6 +85,17 @@ class BacktestQualityServiceTest {
     }
 
     @Test
+    void returnsUnavailableWhenTerminalRunHasNoResult() {
+        when(runs.findByIdForOwner("bt_1", "usr_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.FAILED)));
+        when(results.findByRunId("bt_1")).thenReturn(Optional.empty());
+
+        BacktestQualityReport report = service.getForOwner("bt_1", "usr_1").orElseThrow();
+
+        assertThat(report.executionStatus()).isEqualTo("failed");
+        assertThat(report.qualityStatus()).isEqualTo("unavailable");
+    }
+
+    @Test
     void rejectsMissingOwner() {
         assertThatThrownBy(() -> service.getForOwner("bt_1", ""))
                 .isInstanceOf(BacktestValidationException.class)

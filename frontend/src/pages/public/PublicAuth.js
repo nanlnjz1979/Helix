@@ -36,7 +36,7 @@ export default function PublicAuth({ mode = 'login' }) {
       const user = { ...identity, email: identity.email || email };
       localStorage.setItem('user', JSON.stringify(user));
       dispatch(isRegister ? registerSuccess(user, session.accessToken) : loginSuccess(user, session.accessToken));
-      navigate('/dashboard');
+      navigate(identity.role === 'admin' ? '/admin/overview' : '/dashboard');
     } catch (requestError) {
       clearSession();
       throw requestError;

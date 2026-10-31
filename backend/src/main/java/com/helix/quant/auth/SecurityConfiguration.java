@@ -27,7 +27,7 @@ public class SecurityConfiguration {
                                             @Value("${helix.dev.user-header-enabled:false}") boolean devHeaderEnabled,
                                             @Value("${helix.execution.internal-signing-secret:}") String internalSecret,
                                             @Value("${helix.execution.require-timestamped-signature:false}") boolean requireTimestampedSignature,
-                                            @Value("${helix.execution.internal-max-body-bytes:1048576}") long internalMaxBodyBytes) throws Exception {
+                                            @Value("${helix.execution.internal-max-body-bytes:16777216}") long internalMaxBodyBytes) throws Exception {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(sessionPolicy -> sessionPolicy.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authz -> {

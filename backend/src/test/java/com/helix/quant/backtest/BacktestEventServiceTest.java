@@ -29,7 +29,7 @@ class BacktestEventServiceTest {
 
     @Test
     void acceptsNewRunningEventAndMovesRunForward() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.QUEUED, 20)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.QUEUED, 20)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
 
         BacktestEventAcceptance result = service.accept("bt_1", event(3, "running", Map.of("progress", 35)));
@@ -40,7 +40,7 @@ class BacktestEventServiceTest {
 
     @Test
     void progressEventUpdatesStageWithoutChangingStatus() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 10)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 10)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
 
         service.accept("bt_1", event(6, "progress", Map.of(
@@ -51,7 +51,7 @@ class BacktestEventServiceTest {
 
     @Test
     void runningEventStoresPayloadStage() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.QUEUED, 0)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.QUEUED, 0)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
 
         service.accept("bt_1", event(3, "running", Map.of("progress", 5, "stage", "loading_data")));
@@ -61,7 +61,7 @@ class BacktestEventServiceTest {
 
     @Test
     void duplicateSequenceIsAcknowledgedWithoutRepeatingTransition() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 35)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 35)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(false);
 
         BacktestEventAcceptance result = service.accept("bt_1", event(3, "running", Map.of("progress", 35)));
@@ -72,7 +72,7 @@ class BacktestEventServiceTest {
 
     @Test
     void staleEventIsRecordedButCannotRegressRunStatus() {
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED, 100)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.SUCCEEDED, 100)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
 
         service.accept("bt_1", event(2, "running", Map.of("progress", 40)));
@@ -81,16 +81,30 @@ class BacktestEventServiceTest {
     }
 
     @Test
-    void terminalFailureEventRefundsHeldPointsExactlyOnce() {
-        PointsLedgerRepository points = mock(PointsLedgerRepository.class);
-        service = new BacktestEventService(events, runs, new ObjectMapper(), points);
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 35)));
+    void successEventWaitsForPersistedResultBeforeTerminalState() {
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.PERSISTING, 95)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
         when(runs.updateStatus(anyString(), any(), any(), anyInt(), anyString())).thenReturn(true);
 
-        service.accept("bt_1", event(4, "failed", Map.of("progress", 100)));
+        service.accept("bt_1", event(6, "succeeded", Map.of("progress", 100, "stage", "completed")));
+
+        verify(runs).updateStatus("bt_1", BacktestRunStatus.PERSISTING, BacktestRunStatus.PERSISTING,
+                100, "completed");
+    }
+
+    @Test
+    void terminalFailureEventRefundsHeldPointsExactlyOnce() {
+        PointsLedgerRepository points = mock(PointsLedgerRepository.class);
+        service = new BacktestEventService(events, runs, new ObjectMapper(), points);
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 35)));
+        when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
+        when(runs.updateStatus(anyString(), any(), any(), anyInt(), anyString())).thenReturn(true);
+
+        service.accept("bt_1", event(4, "failed", Map.of(
+                "progress", 100, "errorCode", "CLICKHOUSE_DATA_INVALID")));
 
         verify(runs).updateStatus("bt_1", BacktestRunStatus.RUNNING, BacktestRunStatus.FAILED, 100, "failed");
+        verify(runs).recordErrorCode("bt_1", "CLICKHOUSE_DATA_INVALID");
         verify(points).refund("usr_1", "bt_1", "failed");
     }
 
@@ -99,7 +113,7 @@ class BacktestEventServiceTest {
         BacktestQuotaService quota = mock(BacktestQuotaService.class);
         BacktestResourceUsageRepository usage = mock(BacktestResourceUsageRepository.class);
         service = new BacktestEventService(events, runs, new ObjectMapper(), null, quota, usage);
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.CANCELLING, 80)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.CANCELLING, 80)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
         when(runs.updateStatus(anyString(), any(), any(), anyInt(), anyString())).thenReturn(true);
 
@@ -117,7 +131,7 @@ class BacktestEventServiceTest {
         PointsLedgerRepository points = mock(PointsLedgerRepository.class);
         BacktestQuotaService quota = mock(BacktestQuotaService.class);
         service = new BacktestEventService(events, runs, new ObjectMapper(), points, quota, null);
-        when(runs.findById("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 35)));
+        when(runs.findByIdForUpdate("bt_1")).thenReturn(Optional.of(snapshot(BacktestRunStatus.RUNNING, 35)));
         when(events.insertIfAbsent(any(BacktestEvent.class))).thenReturn(true);
         when(runs.updateStatus(anyString(), any(), any(), anyInt(), anyString())).thenReturn(false);
 
@@ -126,6 +140,7 @@ class BacktestEventServiceTest {
         assertThat(result.duplicate()).isFalse();
         verify(points, never()).refund(anyString(), anyString(), anyString());
         verify(quota, never()).release(anyString(), anyString());
+        verify(runs, never()).recordErrorCode(anyString(), anyString());
     }
 
     private static BacktestEvent event(long sequence, String type, Map<String, Object> payload) {

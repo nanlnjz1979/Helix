@@ -71,7 +71,7 @@ public class BacktestEventService {
         if (!BacktestEventPayloadChecksum.sha256(objectMapper, event.payload()).equals(event.payloadSha256())) {
             throw new BacktestValidationException("回测事件 payload checksum 不匹配");
         }
-        BacktestRunSnapshot current = runs.findById(runId)
+        BacktestRunSnapshot current = runs.findByIdForUpdate(runId)
                 .orElseThrow(() -> new BacktestNotFoundException(runId));
         validateTaskCorrelation(runId, event);
         if (!events.insertIfAbsent(event)) return new BacktestEventAcceptance(event.eventId(), true);
@@ -93,6 +93,9 @@ public class BacktestEventService {
             return new BacktestEventAcceptance(event.eventId(), false);
         }
         if (isTerminal(next)) {
+            if (next == BacktestRunStatus.FAILED || next == BacktestRunStatus.TIMED_OUT) {
+                runs.recordErrorCode(runId, terminalErrorCode(next, event.payload()));
+            }
             if (quotaService != null) quotaService.release(current.ownerId(), runId);
             if (resourceUsage != null) {
                 BacktestResourceUsage usage = BacktestResourceUsage.fromPayload(current.ownerId(), runId, event.payload());
@@ -123,8 +126,12 @@ public class BacktestEventService {
     }
 
     private static BacktestRunStatus statusFor(String type) {
+        String normalized = type.trim().toUpperCase(Locale.ROOT);
+        // Worker 的 succeeded 只表示计算与结果上传结束；结果正文仍可能正在跨进程传输。
+        // 回测必须停在 persisting，直到 BacktestResultService 完成校验和落库后才能进入 succeeded。
+        if ("SUCCEEDED".equals(normalized)) return BacktestRunStatus.PERSISTING;
         try {
-            return BacktestRunStatus.valueOf(type.trim().toUpperCase(Locale.ROOT));
+            return BacktestRunStatus.valueOf(normalized);
         } catch (IllegalArgumentException ignored) {
             return null;
         }
@@ -169,5 +176,11 @@ public class BacktestEventService {
         if (value instanceof Number number) return Optional.of(number.intValue());
         try { return Optional.of(Integer.parseInt(value.toString())); }
         catch (NumberFormatException ignored) { return Optional.empty(); }
+    }
+
+    private static String terminalErrorCode(BacktestRunStatus status, Map<String, Object> payload) {
+        Object value = payload == null ? null : payload.get("errorCode");
+        if (value != null && value.toString().matches("[A-Z0-9_]{1,80}")) return value.toString();
+        return status == BacktestRunStatus.TIMED_OUT ? "BACKTEST_TIMED_OUT" : "BACKTEST_FAILED";
     }
 }

@@ -389,7 +389,7 @@ function MetricLabel({ label, note, placement = 'top' }: { label: string; note: 
       title={<span className="result-tip">{note}</span>}
       placement={placement}
       trigger={['hover', 'focus']}
-      overlayStyle={{ maxWidth: 'min(340px, calc(100vw - 32px))' }}
+      styles={{ root: { maxWidth: 'min(340px, calc(100vw - 32px))' } }}
       getPopupContainer={() => document.body}
     >
       <span className="result-tip-label" tabIndex={0}>{label}</span>

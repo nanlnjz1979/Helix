@@ -1,6 +1,7 @@
 package com.helix.quant.backtest;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -15,11 +16,29 @@ public interface BacktestRunRepository {
 
     Optional<BacktestRunSnapshot> findById(String runId);
 
+    /**
+     * 在当前事务内锁定并读取运行。状态推进和终态副作用必须先取得该锁，避免 Watchdog、事件回调和
+     * 结果回传同时成为赢家。默认实现仅用于内存/精简实现兼容，生产 JDBC 实现必须使用行锁。
+     */
+    default Optional<BacktestRunSnapshot> findByIdForUpdate(String runId) {
+        return findById(runId);
+    }
+
     /** 按 (ownerId, idempotencyKey) 查找，用于创建/重试的幂等去重。 */
     Optional<BacktestRunSnapshot> findByIdempotencyKey(String ownerId, String idempotencyKey);
 
     /** 带归属校验的查询：非本人运行返回空，防止越权读取。 */
     Optional<BacktestRunSnapshot> findByIdForOwner(String runId, String ownerId);
+
+    /**
+     * 带归属校验的详情查询，同时补充当前目录名称和已落库结果摘要。
+     *
+     * <p>默认实现保留内存/精简仓储兼容；JDBC 仓储通过一次联表查询返回完整详情，避免详情页
+     * 与列表页对同一结果摘要出现不一致。</p>
+     */
+    default Optional<BacktestRunResponse> findDetailByIdForOwner(String runId, String ownerId) {
+        return findByIdForOwner(runId, ownerId).map(BacktestRunResponse::from);
+    }
 
     /** 统计排在给定 (createdAt, runId) 之前、处于 queued/submitting 的运行数，用于展示排队位次。 */
     default int countQueuedAhead(OffsetDateTime createdAt, String runId) {
@@ -62,5 +81,22 @@ public interface BacktestRunRepository {
     /** 读取已关联的 Celery 任务 ID，用于结果回传时的任务关联校验与取消投递。 */
     default Optional<String> findCeleryTaskId(String runId) {
         return Optional.empty();
+    }
+
+    /** Watchdog 粗筛候选；真正的超时判断必须在加锁后重新读取上下文。 */
+    default List<BacktestWatchdogCandidate> findWatchdogCandidates(OffsetDateTime activeBefore, int limit) {
+        return List.of();
+    }
+
+    /** 锁定运行并返回最近活动时间、执行起点与冻结的墙钟上限。 */
+    default Optional<BacktestWatchdogContext> findWatchdogContextForUpdate(String runId) {
+        return Optional.empty();
+    }
+
+    /** 带预期状态条件地把运行迁移到 Watchdog 终态；返回是否由本次调用赢得迁移。 */
+    default boolean markWatchdogTerminal(String runId, BacktestRunStatus expected,
+                                         BacktestRunStatus next, int progress, String stage,
+                                         String errorCode) {
+        return false;
     }
 }

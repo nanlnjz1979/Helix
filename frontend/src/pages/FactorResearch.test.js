@@ -70,7 +70,10 @@ test('loads the factor library without exposing internal factor revisions', asyn
   expect(screen.getByText('因子组合回测')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('tab', { name: '因子组合回测' }));
   expect(screen.getByRole('button', { name: /运行组合回测/ })).toBeInTheDocument();
-  expect(screen.getByText(/未模拟手续费、滑点/)).toBeInTheDocument();
+  expect(screen.getByText(/已模拟佣金、最低佣金/)).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: '收益口径' }).closest('.ant-select')).toHaveTextContent('A 股成本');
+  expect(screen.getByRole('switch', { name: '启用 Walk-forward' })).toBeChecked();
+  expect(screen.getByRole('spinbutton', { name: '目标年化收益' }).value).toBe('30');
   expect(screen.getByRole('combobox', { name: '调仓频率' }).closest('.ant-select')).toHaveTextContent('每月');
   expect(Number(screen.getByRole('spinbutton', { name: '持股数量' }).value)).toBe(30);
   await userEvent.click(screen.getByRole('tab', { name: '因子评价' }));
@@ -120,7 +123,7 @@ test('builds a category-to-factor tree and marks personal and built-in sources',
   expect(tree[2].children).toEqual([{ title: '旧分类因子 · 我的', value: 'factor_legacy', selectable: true }]);
 });
 
-test('submits a monthly equal-weighted portfolio request without a client-selected universe', async () => {
+test('submits a cost-aware walk-forward portfolio request without a client-selected universe', async () => {
   const created = { runId: 'fp_123', analysisType: 'portfolio_backtest', status: 'queued', progress: 0, stage: 'queued' };
   typedFactorResearchClient.createPortfolioRun.mockResolvedValue(created);
   renderPage();
@@ -135,14 +138,80 @@ test('submits a monthly equal-weighted portfolio request without a client-select
     factorVersionId: factors[0].versionId,
     datasetId: 'cn-stock-daily',
     datasetVersion: '2026.09',
-    startDate: '2025-10-01',
+    startDate: '2024-01-01',
     endDate: '2026-09-30',
     rebalanceFrequency: 'monthly',
     holdingCount: 30,
     weighting: 'equal',
-    benchmark: '000300'
+    benchmark: '000300',
+    costModel: 'cn_a_share',
+    execution: expect.objectContaining({ initialCapital: 1000000, lotSize: 100, slippageBps: 5 }),
+    walkForward: expect.objectContaining({
+      enabled: true,
+      trainingMonths: 12,
+      validationMonths: 6,
+      stepMonths: 6,
+      candidateHoldingCounts: [10, 20, 30],
+      candidateRebalanceFrequencies: ['weekly', 'monthly']
+    }),
+    acceptance: { targetAnnualizedReturn: 0.3, minimumWalkForwardWindows: 2, requireCostModel: true }
   }), expect.any(String));
   expect(typedFactorResearchClient.createPortfolioRun.mock.calls[0][0]).not.toHaveProperty('universe');
+});
+
+test('shows the current walk-forward window and candidate count while a portfolio run is active', async () => {
+  typedFactorResearchClient.getRun.mockResolvedValue({
+    runId: 'fp_progress', analysisType: 'portfolio_backtest', status: 'running', progress: 63,
+    stage: 'validating_out_of_sample',
+    summary: { progressDetail: { currentWindow: 2, totalWindows: 4, candidateCount: 6 } }
+  });
+  renderPage('/factors?runId=fp_progress');
+
+  expect(await screen.findByText('样本外验证')).toBeInTheDocument();
+  expect(screen.getByText('63%')).toBeInTheDocument();
+  expect(screen.getByText('第 2 / 4 个窗口')).toBeInTheDocument();
+  expect(screen.getByText('候选参数 6 组')).toBeInTheDocument();
+});
+
+test('renders cost-aware acceptance checks and never labels a net portfolio as gross', async () => {
+  const run = {
+    runId: 'fp_net', analysisType: 'portfolio_backtest', factorVersionId: factors[0].versionId,
+    factorHash: factors[0].contentHash, status: 'succeeded', progress: 100, stage: 'completed'
+  };
+  typedFactorResearchClient.getRun.mockResolvedValue(run);
+  typedFactorResearchClient.getResult.mockResolvedValue({
+    analysisType: 'portfolio_backtest',
+    parameters: { costModel: 'cn_a_share', execution: { initialCapital: 1000000 } },
+    warnings: [{ code: 'A_SHARE_CONSTRAINTS_PARTIAL', message: '仍未模拟 ST、停牌与涨跌停。' }],
+    summary: {
+      totalReturn: 0.42, benchmarkReturn: 0.11, excessReturn: 0.31, annualizedReturn: 0.31,
+      annualizedVolatility: 0.24, sharpeRatio: 1.2, maxDrawdown: -0.12, averageTurnover: 0.3,
+      costDrag: 0.025, totalTradingCost: 25000, rebalanceCount: 12, tradeCount: 36
+    },
+    walkForward: { enabled: true, outOfSampleOnly: true, windowCount: 3, windows: [] },
+    acceptance: {
+      status: 'passed', targetStatus: 'passed', targetAnnualizedReturn: 0.3,
+      productionTrusted: false, productionBlockers: ['A_SHARE_CONSTRAINTS_PARTIAL'],
+      checks: [
+        { id: 'annualizedReturn', label: '样本外年化收益达到目标', status: 'passed', actual: 0.31, target: 0.3 },
+        { id: 'walkForwardWindows', label: 'Walk-forward 验证窗口数', status: 'passed', actual: 3, target: 2 },
+        { id: 'costModel', label: '启用 A 股交易成本模型', status: 'passed', actual: 'cn_a_share', target: 'cn_a_share' },
+        { id: 'productionData', label: '生产可信数据与时点约束', status: 'warning', actual: ['A_SHARE_CONSTRAINTS_PARTIAL'], target: [] }
+      ],
+      disclaimer: '年化 30% 是验收目标，不是收益承诺。'
+    },
+    series: [], holdings: [], trades: []
+  });
+  renderPage('/factors?runId=fp_net');
+
+  expect(await screen.findByText('A 股成本 · 净收益')).toBeInTheDocument();
+  expect(screen.queryByText('毛收益 · 未扣交易成本')).not.toBeInTheDocument();
+  expect(screen.getByText('成本拖累')).toBeInTheDocument();
+  expect(screen.getByText('2.50%')).toBeInTheDocument();
+  expect(screen.getByText('回测验收结论')).toBeInTheDocument();
+  expect(screen.getByText('样本外年化收益达到目标')).toBeInTheDocument();
+  expect(screen.getByText('非生产可信')).toBeInTheDocument();
+  expect(screen.getByText(/年化 30% 是验收目标，不是收益承诺/)).toBeInTheDocument();
 });
 
 test('recovers a portfolio run from its URL and renders the gross performance report', async () => {

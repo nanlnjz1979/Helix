@@ -45,12 +45,16 @@ public class JdbcDatasetCatalogService implements DatasetCatalogService {
         List<DatasetVersionSummary> items = jdbc.query(
                 "SELECT id, version, manifest_hash, adjustment_mode, coverage_start, coverage_end, quality_status, "
                         + "schema_version, component_coverage_json, latest_complete_trading_date, common_backtest_end, "
-                        + "point_in_time_json, storage_mode, display_name "
+                        + "point_in_time_json, storage_mode, display_name, manifest_json->>'market' AS market, manifest_json "
                         + "FROM dataset_versions WHERE lifecycle_status = 'ready' AND quality_status = 'ready' "
                         + "AND manifest_json IS NOT NULL AND manifest_json->>'sourceType' = 'clickhouse' "
                         + "AND jsonb_typeof(manifest_json #> '{coverage}') = 'object' "
                         + "AND COALESCE(manifest_json #>> '{coverage,start}', '') = coverage_start::text "
                         + "AND COALESCE(manifest_json #>> '{coverage,end}', '') = coverage_end::text "
+                        + "AND (COALESCE(manifest_json->>'schemaVersion', 'v1') = 'v1' "
+                        + "OR (manifest_json->>'schemaVersion' = 'v2' "
+                        + "AND manifest_json #>> '{capabilities,backtestDailyExecution}' = 'true' "
+                        + "AND manifest_json #>> '{capabilities,catalogOnly}' = 'false')) "
                         + "AND COALESCE(manifest_json #>> '{components,daily,database}', 'default') = 'default' "
                         + "AND jsonb_typeof(manifest_json #> '{components,daily,tables}') = 'object' "
                         + "AND COALESCE(manifest_json #>> '{components,daily,tables,none}', '') ~ '^[A-Za-z_][A-Za-z0-9_]{0,127}$' "
@@ -59,13 +63,15 @@ public class JdbcDatasetCatalogService implements DatasetCatalogService {
                         + "ORDER BY created_at DESC, id, version",
                 (rs, rowNum) -> new DatasetVersionSummary(
                         rs.getString("id"), rs.getString("version"), rs.getString("manifest_hash"),
-                        rs.getString("adjustment_mode"), rs.getObject("coverage_start", java.time.LocalDate.class),
+                        rs.getString("adjustment_mode"),
+                        readAdjustmentModes(rs.getString("manifest_json"), rs.getString("adjustment_mode")),
+                        rs.getObject("coverage_start", java.time.LocalDate.class),
                         rs.getObject("coverage_end", java.time.LocalDate.class), rs.getString("quality_status"),
                         rs.getString("schema_version"), readJson(rs.getString("component_coverage_json")),
                         rs.getObject("latest_complete_trading_date", java.time.LocalDate.class),
                         rs.getObject("common_backtest_end", java.time.LocalDate.class),
                         readJson(rs.getString("point_in_time_json")), rs.getString("storage_mode"),
-                        rs.getString("display_name")))
+                        rs.getString("display_name"), rs.getString("market")))
                 .stream()
                 .filter(item -> authorizations == null
                         || authorizations.hasAccess(userId, item.id(), item.version()))
@@ -93,6 +99,20 @@ public class JdbcDatasetCatalogService implements DatasetCatalogService {
             throw new com.helix.quant.entitlement.DatasetAuthorizationDeniedException(datasetId, version);
         }
         return items.get(0);
+    }
+
+    private List<String> readAdjustmentModes(String manifestJson, String fallback) {
+        Map<String, Object> manifest = readJson(manifestJson);
+        Object declared = manifest == null ? null : manifest.get("adjustmentModes");
+        if (declared instanceof List<?> values) {
+            List<String> modes = values.stream()
+                    .filter(String.class::isInstance)
+                    .map(String.class::cast)
+                    .distinct()
+                    .toList();
+            if (!modes.isEmpty()) return modes;
+        }
+        return fallback == null || fallback.isBlank() ? List.of() : List.of(fallback);
     }
 
     private Map<String, Object> readJson(String value) {

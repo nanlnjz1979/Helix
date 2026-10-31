@@ -701,6 +701,17 @@ export interface components {
       factorVersionId: string;
       datasetId: string;
       datasetVersion: string;
+      /** @description 可选股票池；新客户端应显式提交 index 或 symbols，省略时仅用于兼容旧版全市场请求。 */
+      universe?: OneOf<[{
+        /** @enum {string} */
+        type: "symbols";
+        symbols: string[];
+      }, {
+        /** @enum {string} */
+        type: "index";
+        /** @description 指数当前成分快照池；固定用于历史回测，存在幸存者偏差。 */
+        indexCode: string;
+      }]>;
       /** Format: date */
       startDate: string;
       /** Format: date */
@@ -724,6 +735,72 @@ export interface components {
        * @enum {string}
        */
       benchmark?: "000300";
+      /**
+       * @description none 为毛收益口径；cn_a_share 扣除佣金、印花税、过户费与滑点。
+       * @default none
+       * @enum {string}
+       */
+      costModel?: "none" | "cn_a_share";
+      execution?: components["schemas"]["FactorPortfolioExecution"];
+      walkForward?: components["schemas"]["FactorPortfolioWalkForward"];
+      acceptance?: components["schemas"]["FactorPortfolioAcceptance"];
+    };
+    /** @description A 股组合模拟的资金、费用、整手和成交量约束；未传字段使用服务端默认值。 */
+    FactorPortfolioExecution: {
+      /** @default 1000000 */
+      initialCapital?: number;
+      /** @default 0.0001 */
+      commissionRate?: number;
+      /** @default 5 */
+      minimumCommission?: number;
+      /** @default 0.001 */
+      stampDutyRate?: number;
+      /** @default 0.00002 */
+      transferFeeRate?: number;
+      /** @default 100 */
+      lotSize?: number;
+      /** @default 5 */
+      slippageBps?: number;
+      /** @default 0.1 */
+      maxVolumeParticipation?: number;
+    };
+    /** @description 滚动训练与样本外验证参数；启用时至少需要两个互不重叠的验证窗口。 */
+    FactorPortfolioWalkForward: {
+      /** @default false */
+      enabled?: boolean;
+      /** @default 36 */
+      trainingMonths?: number;
+      /** @default 12 */
+      validationMonths?: number;
+      /**
+       * @description 不得小于 validationMonths，否则验证窗口会重叠。
+       * @default 12
+       */
+      stepMonths?: number;
+      /**
+       * @default [
+       *   10,
+       *   20,
+       *   30
+       * ]
+       */
+      candidateHoldingCounts?: number[];
+      /**
+       * @default [
+       *   "weekly",
+       *   "monthly"
+       * ]
+       */
+      candidateRebalanceFrequencies?: ("daily" | "weekly" | "monthly")[];
+    };
+    /** @description 验收目标仅用于判断是否达标，不构成收益承诺。 */
+    FactorPortfolioAcceptance: {
+      /** @default 0.3 */
+      targetAnnualizedReturn?: number;
+      /** @default 2 */
+      minimumWalkForwardWindows?: number;
+      /** @default false */
+      requireCostModel?: boolean;
     };
     FactorResearchRun: {
       runId: string;
@@ -1383,6 +1460,17 @@ export interface components {
       errorCode?: string | null;
       parentRunId?: string | null;
       retryNo?: number;
+      /** @description Server quote frozen when the run was created. */
+      quotedPoints?: string;
+      /** @description Points frozen by this run at creation. This immutable run field is not the account's current held balance after settlement. */
+      heldPoints?: string;
+      pricingPolicyVersion?: number;
+      /** Format: date-time */
+      quoteExpiresAt?: string;
+      /** @description Current account available/held balances when a points settlement exists; otherwise the creation-time balance snapshot. */
+      pointsBalance?: {
+        [key: string]: string;
+      };
       /** @description Frozen request snapshot name, current catalog name when active and no snapshot name exists, or a deleted-strategy label. */
       strategyName?: string | null;
       /** @description Whether the current strategy catalog entry has been soft-deleted; historical run data remains readable. */
@@ -1465,6 +1553,8 @@ export interface components {
     BacktestResultAcceptance: {
       resultId: string;
       duplicate: boolean;
+      /** @description True when another terminal transition already won and this late result was not persisted or settled. */
+      ignored: boolean;
     };
     BacktestReport: {
       reportId: string;
@@ -1875,11 +1965,16 @@ export interface components {
       id: string;
       version: string;
       manifestHash: string;
+      /** @description Default/compatibility adjustment mode. */
       adjustmentMode: string;
+      /** @description Complete set of adjustment modes declared by the dataset Manifest. */
+      adjustmentModes?: ("none" | "qfq" | "hfq")[];
       /** @description Human-readable dataset name. The id remains the catalog key. */
       displayName?: string | null;
+      /** @description Market declared by the dataset Manifest */
+      market?: string | null;
       /** @enum {unknown} */
-      storageMode: "immutable_table" | "current_view";
+      storageMode: "immutable_table" | "current_view" | "versioned_view";
       /** Format: date */
       coverageStart: string;
       /** Format: date */
@@ -1926,7 +2021,7 @@ export interface components {
       manifestHash: string;
       adjustmentMode: string;
       /** @enum {unknown} */
-      storageMode: "immutable_table" | "current_view";
+      storageMode: "immutable_table" | "current_view" | "versioned_view";
       /** Format: date */
       coverageStart: string;
       /** Format: date */
@@ -1979,7 +2074,7 @@ export interface components {
       manifestHash: string;
       adjustmentMode: string;
       /** @enum {unknown} */
-      storageMode: "immutable_table" | "current_view";
+      storageMode: "immutable_table" | "current_view" | "versioned_view";
       /** Format: date */
       coverageStart: string;
       /** Format: date */
@@ -4640,10 +4735,15 @@ export interface operations {
           "application/json": external["schemas/backtest-result-v1.schema.json"];
         };
       };
-      /** @description Result not ready */
+      /** @description Result is still persisting, or a failed, timed-out, or cancelled run has no result row; inspect status and optional errorCode before continuing to poll. */
       202: {
         content: {
-          "application/json": components["schemas"]["Backtest"];
+          "application/json": {
+            runId: string;
+            /** @enum {string} */
+            status: "persisting" | "failed" | "timed_out" | "cancelled";
+            errorCode?: string | null;
+          };
         };
       };
       403: components["responses"]["ForbiddenError"];
@@ -5110,9 +5210,11 @@ export interface operations {
         datasetId?: string;
         lifecycleStatus?: "registered" | "ready" | "blocked" | "withdrawn";
         qualityStatus?: "ready" | "warning" | "blocked";
-        storageMode?: "immutable_table" | "current_view";
+        storageMode?: "immutable_table" | "current_view" | "versioned_view";
         adjustmentMode?: "none" | "qfq" | "hfq";
         groupBy?: "dataset";
+        /** @description v1 旧版可执行、v2 日线可执行或 v2 仅目录 */
+        executionCapability?: "backtest_executable" | "catalog_only" | "legacy";
         page?: number;
         pageSize?: number;
       };

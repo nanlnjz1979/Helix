@@ -31,8 +31,10 @@ class DatasetCatalogControllerTest {
     @Test
     void listsReadyDatasetVersionsForAuthenticatedUser() throws Exception {
         when(service.listReady("usr_1")).thenReturn(new DatasetVersionPage(List.of(
-                new DatasetVersionSummary("cn-stock-daily", "2026-08-11", "sha256:abc", "前复权",
-                        LocalDate.parse("2020-01-01"), LocalDate.parse("2026-08-11"), "ready"))));
+                new DatasetVersionSummary("cn-stock-daily", "2026-08-11", "sha256:abc", "后复权",
+                        List.of("none", "qfq", "hfq"),
+                        LocalDate.parse("2020-01-01"), LocalDate.parse("2026-08-11"), "ready",
+                        "v2", null, null, null, null, "versioned_view", "A 股个股日线", "CN_A_SHARE"))));
 
         mockMvc.perform(get("/api/v1/datasets")
                         .principal(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
@@ -40,6 +42,7 @@ class DatasetCatalogControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value("cn-stock-daily"))
                 .andExpect(jsonPath("$.items[0].version").value("2026-08-11"))
+                .andExpect(jsonPath("$.items[0].market").value("CN_A_SHARE"))
                 .andExpect(jsonPath("$.items[0].qualityStatus").value("ready"));
         verify(service).listReady("usr_1");
     }

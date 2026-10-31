@@ -28,13 +28,31 @@ public class BacktestQuotaService {
     @Transactional
     public BacktestQuotaReservation reserve(String ownerId, String runId) {
         EntitlementSummary summary = entitlements.getEntitlements(ownerId);
-        Map<String, Object> limits = summary == null || summary.limits() == null ? Map.of() : summary.limits();
-        Long maxConcurrent = positiveLong(limits.get("maxConcurrentBacktests"));
-        if (maxConcurrent == null) maxConcurrent = positiveLong(limits.get("maxConcurrentRuns"));
-        Long maxDaily = positiveLong(limits.get("maxDailyBacktests"));
-        if (maxDaily == null) maxDaily = positiveLong(limits.get("maxDailyRuns"));
+        Limits limits = resolveLimits(summary);
+        Long maxConcurrent = limits.maxConcurrent();
+        Long maxDaily = limits.maxDaily();
         return repository.reserve(ownerId, runId, maxConcurrent, maxDaily,
                 LocalDate.now(ZoneOffset.UTC));
+    }
+
+    /**
+     * 只读检查当前用户是否仍可发起回测，不占用配额。
+     *
+     * <p>报价阶段使用该检查尽早返回额度不足；创建 Run 时仍必须调用 {@link #reserve(String, String)}
+     * 做原子占用，二者之间发生并发争用由创建阶段最终裁决。</p>
+     */
+    @Transactional(readOnly = true)
+    public void requireAvailable(String ownerId) {
+        Limits limits = resolveLimits(entitlements.getEntitlements(ownerId));
+        BacktestQuotaUsage current = repository.usage(ownerId, LocalDate.now(ZoneOffset.UTC));
+        if (limits.maxDaily() != null && current.dailyUsed() >= limits.maxDaily()) {
+            throw new EntitlementQuotaExceededException(
+                    "maxDailyBacktests", limits.maxDaily(), current.dailyUsed());
+        }
+        if (limits.maxConcurrent() != null && current.concurrentUsed() >= limits.maxConcurrent()) {
+            throw new EntitlementQuotaExceededException(
+                    "maxConcurrentBacktests", limits.maxConcurrent(), current.concurrentUsed());
+        }
     }
 
     /** 释放配额（幂等）。 */
@@ -49,6 +67,15 @@ public class BacktestQuotaService {
         return repository.usage(ownerId, LocalDate.now(ZoneOffset.UTC));
     }
 
+    private Limits resolveLimits(EntitlementSummary summary) {
+        Map<String, Object> limits = summary == null || summary.limits() == null ? Map.of() : summary.limits();
+        Long maxConcurrent = positiveLong(limits.get("maxConcurrentBacktests"));
+        if (maxConcurrent == null) maxConcurrent = positiveLong(limits.get("maxConcurrentRuns"));
+        Long maxDaily = positiveLong(limits.get("maxDailyBacktests"));
+        if (maxDaily == null) maxDaily = positiveLong(limits.get("maxDailyRuns"));
+        return new Limits(maxConcurrent, maxDaily);
+    }
+
     /** 将任意配置值解析为正 long；非正数或不可解析时返回 null（表示不限）。 */
     private Long positiveLong(Object value) {
         try {
@@ -58,4 +85,6 @@ public class BacktestQuotaService {
             return null;
         }
     }
+
+    private record Limits(Long maxConcurrent, Long maxDaily) { }
 }

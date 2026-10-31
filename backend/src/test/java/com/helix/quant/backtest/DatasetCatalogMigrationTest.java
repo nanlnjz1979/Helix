@@ -88,4 +88,45 @@ class DatasetCatalogMigrationTest {
                 .contains("coverage_end")
                 .contains("dataset_versions_clickhouse_manifest_check");
     }
+
+    @Test
+    void acceptsV2ExecutionAndCatalogOnlyManifestsInANewMigration() throws Exception {
+        var resource = getClass().getResourceAsStream(
+                "/db/migration/V072__dataset_manifest_v2_catalog.sql");
+        assertThat(resource).as("V072 dataset manifest v2 migration resource").isNotNull();
+        String sql = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql).contains("DROP CONSTRAINT IF EXISTS dataset_versions_clickhouse_manifest_check")
+                .contains("'v1'")
+                .contains("'v2'")
+                .contains("backtestDailyExecution")
+                .contains("catalogOnly")
+                .contains("structureCatalog")
+                .contains("catalogHash")
+                .contains("componentsDdlHash")
+                .contains("dimensions")
+                .contains("industry")
+                .contains("timeseries")
+                .contains("financial");
+    }
+
+    @Test
+    void addsVersionedViewMappingsAndCatalogOnlyDailyObjectSupport() throws Exception {
+        var resource = getClass().getResourceAsStream(
+                "/db/migration/V074__dataset_versioned_views.sql");
+        assertThat(resource).as("V074 versioned view migration resource").isNotNull();
+        String sql = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql).contains("'versioned_view'")
+                .contains("helix_is_valid_source_cutoffs")
+                .contains("helix_is_valid_execution_mappings")
+                .contains("jsonb_object_keys")
+                .doesNotContain("jsonb_object_length")
+                .contains("sourceCutoffs")
+                .contains("executionMappings")
+                .contains("industryClassification")
+                .contains("indexConstituents")
+                .contains("manifest_json #> '{components,daily}' = '{}'::jsonb")
+                .contains("DROP CONSTRAINT IF EXISTS dataset_versions_clickhouse_manifest_check");
+    }
 }

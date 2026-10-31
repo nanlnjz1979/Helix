@@ -41,19 +41,30 @@ public final class ManifestHashing {
      * @throws AdminDatasetValidationException manifest 为空、无法序列化或运行环境缺少 SHA-256 算法时抛出
      */
     public static String sha256(Map<String, Object> manifest, ObjectMapper mapper) {
-        if (manifest == null) {
-            throw new AdminDatasetValidationException("Manifest JSON 不能为空");
+        return sha256Excluding(manifest, "manifestHash", mapper);
+    }
+
+    /**
+     * 对 Manifest 内的嵌套结构计算规范化摘要，并移除结构自身的摘要字段。
+     *
+     * <p>结构目录、对象 DDL 与执行投影复用同一套 canonical JSON 规则，避免 Java
+     * 与 Python 对键顺序、空白或数字格式产生不同结果。</p>
+     */
+    public static String sha256Excluding(Map<String, Object> payload, String excludedField,
+                                         ObjectMapper mapper) {
+        if (payload == null) {
+            throw new AdminDatasetValidationException("待摘要 JSON 不能为空");
         }
-        Map<String, Object> payload = new LinkedHashMap<>(manifest);
-        payload.remove("manifestHash");
+        Map<String, Object> canonicalPayload = new LinkedHashMap<>(payload);
+        if (excludedField != null) canonicalPayload.remove(excludedField);
         ObjectMapper canonicalMapper = mapper.copy()
                 .configure(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY, true)
                 .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
         try {
-            byte[] canonical = canonicalMapper.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8);
+            byte[] canonical = canonicalMapper.writeValueAsString(canonicalPayload).getBytes(StandardCharsets.UTF_8);
             return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
         } catch (JsonProcessingException | NoSuchAlgorithmException exception) {
-            throw new AdminDatasetValidationException("Manifest JSON 无法规范化");
+            throw new AdminDatasetValidationException("JSON 无法规范化");
         }
     }
 }

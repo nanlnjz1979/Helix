@@ -25,7 +25,9 @@ import java.time.Clock;
  * v1 是可重放的，{@code requireTimestamped} 打开后直接拒绝，用于网关升级完成后的收口。</p>
  */
 public class InternalSignatureFilter extends OncePerRequestFilter {
-    static final long DEFAULT_MAX_BODY_BYTES = 1_048_576L;
+    /** Worker 请求允许冻结的输出预算；内部回调不得超过同一上限。 */
+    static final long MAX_SUPPORTED_BODY_BYTES = 16_777_216L;
+    static final long DEFAULT_MAX_BODY_BYTES = MAX_SUPPORTED_BODY_BYTES;
     private static final int READ_BUFFER_BYTES = 8_192;
 
     private final InternalRequestSignatureVerifier verifier;
@@ -44,8 +46,8 @@ public class InternalSignatureFilter extends OncePerRequestFilter {
 
     public InternalSignatureFilter(InternalRequestSignatureVerifier verifier, boolean requireTimestamped, Clock clock,
                                    long maxBodyBytes) {
-        if (maxBodyBytes <= 0 || maxBodyBytes > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("maxBodyBytes must be between 1 and " + Integer.MAX_VALUE);
+        if (maxBodyBytes <= 0 || maxBodyBytes > MAX_SUPPORTED_BODY_BYTES) {
+            throw new IllegalArgumentException("maxBodyBytes must be between 1 and " + MAX_SUPPORTED_BODY_BYTES);
         }
         this.verifier = verifier;
         this.requireTimestamped = requireTimestamped;

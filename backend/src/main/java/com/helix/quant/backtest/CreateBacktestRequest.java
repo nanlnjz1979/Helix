@@ -32,20 +32,22 @@ public record CreateBacktestRequest(
         String costModelVersionId,
         String riskRuleSetVersionId,
         String strategyEntryPoint,
-        String executionAdjustmentMode) {
+        String executionAdjustmentMode,
+        Map<String, Object> stockPool,
+        List<AuxiliaryDatasetSummary> auxiliaryComponents) {
 
     public CreateBacktestRequest(String strategyVersionId, Map<String, Object> parameters, Dataset dataset,
                                  DateRange dateRange, BigDecimal initialCapital, String benchmark,
                                  String costModelVersionId, String riskRuleSetVersionId) {
         this(strategyVersionId, parameters, List.of("000001.SZ"), dataset, dateRange, initialCapital, benchmark,
-                costModelVersionId, riskRuleSetVersionId, "qwesdk_callback_v1", null);
+                costModelVersionId, riskRuleSetVersionId, "qwesdk_callback_v1", null, null, null);
     }
 
     public CreateBacktestRequest(String strategyVersionId, Map<String, Object> parameters, List<String> symbols,
                                  Dataset dataset, DateRange dateRange, BigDecimal initialCapital, String benchmark,
                                  String costModelVersionId, String riskRuleSetVersionId) {
         this(strategyVersionId, parameters, symbols, dataset, dateRange, initialCapital, benchmark,
-                costModelVersionId, riskRuleSetVersionId, "qwesdk_callback_v1", null);
+                costModelVersionId, riskRuleSetVersionId, "qwesdk_callback_v1", null, null, null);
     }
 
     /** 兼容构造器：不传执行口径时沿用旧语义（执行口径等于信号口径）。 */
@@ -53,7 +55,16 @@ public record CreateBacktestRequest(
                                  Dataset dataset, DateRange dateRange, BigDecimal initialCapital, String benchmark,
                                  String costModelVersionId, String riskRuleSetVersionId, String strategyEntryPoint) {
         this(strategyVersionId, parameters, symbols, dataset, dateRange, initialCapital, benchmark,
-                costModelVersionId, riskRuleSetVersionId, strategyEntryPoint, null);
+                costModelVersionId, riskRuleSetVersionId, strategyEntryPoint, null, null, null);
+    }
+
+    /** Compatibility constructor for requests created before stock pools and auxiliary data were frozen. */
+    public CreateBacktestRequest(String strategyVersionId, Map<String, Object> parameters, List<String> symbols,
+                                 Dataset dataset, DateRange dateRange, BigDecimal initialCapital, String benchmark,
+                                 String costModelVersionId, String riskRuleSetVersionId,
+                                 String strategyEntryPoint, String executionAdjustmentMode) {
+        this(strategyVersionId, parameters, symbols, dataset, dateRange, initialCapital, benchmark,
+                costModelVersionId, riskRuleSetVersionId, strategyEntryPoint, executionAdjustmentMode, null, null);
     }
 
     public record Dataset(String id, String version, String manifestHash, String adjustmentMode) {

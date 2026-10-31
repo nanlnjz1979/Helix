@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * 面向用户的回测结果查询入口。
@@ -51,9 +52,18 @@ public class BacktestResultQueryController {
                                  @RequestHeader(value = "X-Helix-User-Id", required = false) String headerOwner) {
         String ownerId = resolveOwner(headerOwner);
         permissions.requirePermission(ownerId, "BACKTEST_READ");
-        return service.getForOwner(runId, ownerId)
-                .<ResponseEntity<?>>map(result -> ResponseEntity.ok(result))
-                .orElseGet(() -> ResponseEntity.accepted().body(Map.of("runId", runId, "status", "persisting")));
+        BacktestResultService.ResultLookup lookup = service.lookupForOwner(runId, ownerId);
+        if (lookup.result().isPresent()) return ResponseEntity.ok(lookup.result().get());
+        BacktestRunStatus status = lookup.run().status();
+        if (status == BacktestRunStatus.FAILED || status == BacktestRunStatus.TIMED_OUT
+                || status == BacktestRunStatus.CANCELLED) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("runId", runId);
+            body.put("status", status.name().toLowerCase(java.util.Locale.ROOT));
+            if (lookup.run().errorCode() != null) body.put("errorCode", lookup.run().errorCode());
+            return ResponseEntity.accepted().body(body);
+        }
+        return ResponseEntity.accepted().body(Map.of("runId", runId, "status", "persisting"));
     }
 
     /** 优先取认证主体；开发态可回退到 X-Helix-User-Id 头；均缺失则抛校验异常。 */

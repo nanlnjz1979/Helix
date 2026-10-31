@@ -13,5 +13,8 @@ public interface BacktestCatalogRepository {
 
     Optional<DatasetVersionRecord> findDatasetVersion(String datasetId, String version);
 
+    /** Selects the newest ready version of a dataset family for an auxiliary role. */
+    Optional<DatasetVersionRecord> findLatestReadyDataset(String datasetId);
+
     Optional<TemplateVersionRecord> findTemplateVersion(String templateVersionId);
 }

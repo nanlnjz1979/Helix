@@ -12,10 +12,11 @@ import java.time.ZoneOffset;
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class InternalSignatureFilterTest {
     private static final String BODY = "{\"event\":\"running\"}";
-    private static final int DEFAULT_MAX_BODY_BYTES = 1_048_576;
+    private static final int DEFAULT_MAX_BODY_BYTES = 16_777_216;
     private static final long NOW = Instant.parse("2026-10-21T12:00:00Z").getEpochSecond();
     private static final Clock CLOCK = Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC);
 
@@ -119,6 +120,31 @@ class InternalSignatureFilterTest {
         filter.doFilter(request, response, new MockFilterChain());
 
         assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void rejectsConfiguredLimitAboveWorkerOutputBudget() {
+        assertThatThrownBy(() -> new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"),
+                false, CLOCK, 16_777_217L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("16777216");
+    }
+
+    @Test
+    void acceptsWorkerResultAboveFormerOneMiBDefaultLimit() throws Exception {
+        // 回测结果包含完整交易明细和曲线，1.4 MiB 级别是正常大小；默认上限必须覆盖
+        // worker 冻结请求中的 16 MiB 输出预算，而不是把正常结果误判为攻击请求。
+        Filter filter = new InternalSignatureFilter(new InternalRequestSignatureVerifier("secret"));
+        String body = "x".repeat(1_500_000);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST",
+                "/internal/v1/backtests/bt_1/result");
+        request.setContent(body.getBytes(StandardCharsets.UTF_8));
+        request.addHeader("X-Helix-Internal-Signature", InternalRequestSignatureVerifier.sign("secret", body));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(200);
     }
 
     @Test

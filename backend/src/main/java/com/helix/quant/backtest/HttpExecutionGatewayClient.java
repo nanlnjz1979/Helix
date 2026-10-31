@@ -2,6 +2,7 @@ package com.helix.quant.backtest;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -42,6 +43,19 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
     private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
     /** 执行口径白名单；缺省时不写入 RunSpec，由 Worker 沿用信号口径。 */
     private static final Set<String> EXECUTION_ADJUSTMENT_MODES = Set.of("none", "qfq", "hfq");
+    private static final Set<String> DATASET_FIELDS = Set.of(
+            "id", "version", "manifestHash", "adjustmentMode", "frequency", "sourceMode",
+            "storageMode", "schemaVersion", "sourceType", "manifest", "componentCoverage",
+            "auxiliaryComponents", "displayName");
+    private static final Set<String> AUXILIARY_FIELDS = Set.of(
+            "role", "id", "version", "manifestHash", "projectionHash", "coverage",
+            "qualityStatus", "pointInTime", "executionMappings");
+    private static final Set<String> AUXILIARY_ROLES = Set.of(
+            "industryClassification", "industryConstituents", "industryIndex",
+            "marketIndexDaily", "indexConstituents");
+    private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER =
+            Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    private static final Pattern SHA256_HASH = Pattern.compile("^sha256:[0-9a-f]{64}$");
     private final URI baseUri;
     private final HttpClient client;
     private final Duration requestTimeout;
@@ -107,7 +121,8 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
 
     /**
      * 请求取消：POST {@code {base}/v1/backtests/{runId}/cancel}，body 为 {@code {"runId":...}}。
-     * 幂等键为 {@code cancel_{runId}}；非 2xx 抛异常。
+     * 幂等键为 {@code cancel_{runId}}。Gateway 明确返回 {@code TASK_NOT_FOUND} 表示远端已无任务，
+     * 取消目标已经达成，因此按成功收敛；其他非 2xx 继续抛异常供 Outbox 重试。
      */
     @Override
     public void cancel(String runId) {
@@ -130,6 +145,9 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
                 .build();
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 404 && isTaskNotFound(response.body())) {
+                return;
+            }
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("Execution Gateway cancellation returned HTTP " + response.statusCode());
             }
@@ -138,6 +156,15 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Execution Gateway cancellation request interrupted", exception);
+        }
+    }
+
+    private boolean isTaskNotFound(String responseBody) {
+        try {
+            var response = objectMapper.readTree(responseBody);
+            return response != null && "TASK_NOT_FOUND".equals(response.path("code").asText());
+        } catch (JsonProcessingException exception) {
+            return false;
         }
     }
 
@@ -209,15 +236,76 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         }
         Map<String, Object> dataset = new LinkedHashMap<>();
         raw.forEach((key, item) -> {
-            if (key instanceof String) dataset.put((String) key, item);
+            if (key instanceof String field && DATASET_FIELDS.contains(field)) {
+                dataset.put(field, item);
+            }
         });
         requireRunSpecField(dataset, "id");
         requireRunSpecField(dataset, "version");
         requireRunSpecField(dataset, "manifestHash");
         requireRunSpecField(dataset, "adjustmentMode");
+        if (dataset.containsKey("auxiliaryComponents")) {
+            dataset.put("auxiliaryComponents", normalizeAuxiliaryComponents(dataset.get("auxiliaryComponents")));
+        }
         dataset.putIfAbsent("frequency", "daily");
         dataset.putIfAbsent("sourceRef", "dataset://" + dataset.get("id") + "/" + dataset.get("version"));
         runSpec.put("dataset", dataset);
+    }
+
+    private List<Map<String, Object>> normalizeAuxiliaryComponents(Object value) {
+        if (!(value instanceof List<?> components)) {
+            throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+        }
+        return components.stream().map(raw -> {
+            if (!(raw instanceof Map<?, ?> component)) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            Map<String, Object> normalized = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : component.entrySet()) {
+                if (entry.getKey() instanceof String field && AUXILIARY_FIELDS.contains(field)) {
+                    normalized.put(field, entry.getValue());
+                }
+            }
+            if (normalized.size() != AUXILIARY_FIELDS.size()
+                    || !(normalized.get("coverage") instanceof Map<?, ?> coverage)
+                    || !(normalized.get("pointInTime") instanceof Boolean)) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            for (String field : List.of("role", "id", "version", "manifestHash", "projectionHash", "qualityStatus")) {
+                if (!(normalized.get(field) instanceof String text) || text.isBlank()) {
+                    throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+                }
+            }
+            if (!AUXILIARY_ROLES.contains(String.valueOf(normalized.get("role")))
+                    || !SHA256_HASH.matcher(String.valueOf(normalized.get("manifestHash"))).matches()
+                    || !SHA256_HASH.matcher(String.valueOf(normalized.get("projectionHash"))).matches()) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            Map<String, Object> safeCoverage = new LinkedHashMap<>();
+            for (String field : List.of("start", "end")) {
+                if (!(coverage.get(field) instanceof String text) || text.isBlank()) {
+                    throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+                }
+                safeCoverage.put(field, text);
+            }
+            normalized.put("coverage", Map.copyOf(safeCoverage));
+            if (!(normalized.get("executionMappings") instanceof Map<?, ?> executionMappings)
+                    || executionMappings.size() != 1
+                    || !executionMappings.containsKey(normalized.get("role"))) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            Object table = executionMappings.get(normalized.get("role"));
+            if (!(table instanceof String tableName)
+                    || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(tableName).matches()) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            normalized.put("executionMappings", Map.of(String.valueOf(normalized.get("role")), tableName));
+            if (!ManifestHashing.sha256Excluding(normalized, "projectionHash", objectMapper)
+                    .equals(normalized.get("projectionHash"))) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents projectionHash 不匹配");
+            }
+            return Map.copyOf(normalized);
+        }).toList();
     }
 
     /**

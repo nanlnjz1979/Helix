@@ -15,4 +15,9 @@ public interface BacktestEventRepository {
     void upsertSubmissionLog(String runId, String level, String message);
 
     List<BacktestEvent> findAfterSequence(String runId, long sequence);
+
+    /** 在已锁定 run 的事务内分配下一事件序号；生产实现须使用数据库聚合查询。 */
+    default long nextSequence(String runId) {
+        return 1L;
+    }
 }

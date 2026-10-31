@@ -28,7 +28,8 @@ public class BacktestResultController {
      *
      * @param runId  回测运行 ID，须与 {@code result.runId()} 一致，否则校验失败
      * @param result 执行侧产出的结果（含状态、指标、交易/持仓明细、artifact 元数据与 payload 摘要）
-     * @return 202，body 为 {@link BacktestResultAcceptance}，其中 alreadyPersisted 表示本次是否命中了已有结果（幂等）
+     * @return 202，body 为 {@link BacktestResultAcceptance}；duplicate 表示幂等命中，ignored 表示迟到结果
+     *         已被其他终态赢家拦截
      */
     @PostMapping("/{runId}/result")
     public ResponseEntity<BacktestResultAcceptance> accept(@PathVariable String runId,

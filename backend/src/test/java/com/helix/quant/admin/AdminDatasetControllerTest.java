@@ -67,6 +67,19 @@ class AdminDatasetControllerTest {
     }
 
     @Test
+    void listPassesExecutionCapabilityFilterThrough() throws Exception {
+        when(service.list(any(AdminDatasetQuery.class))).thenReturn(new AdminDatasetPage(List.of(), 0, 1, 50));
+
+        mockMvc.perform(get("/api/v1/admin/datasets")
+                        .param("executionCapability", "backtest_executable").principal(admin()))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<AdminDatasetQuery> captor = ArgumentCaptor.forClass(AdminDatasetQuery.class);
+        verify(service).list(captor.capture());
+        assertThat(captor.getValue().executionCapability()).isEqualTo("backtest_executable");
+    }
+
+    @Test
     void deleteRequiresManagePermissionAndReturnsNoContent() throws Exception {
         mockMvc.perform(delete("/api/v1/admin/datasets/dataset/versions/v1")
                         .param("reason", "登记错误").principal(admin()))

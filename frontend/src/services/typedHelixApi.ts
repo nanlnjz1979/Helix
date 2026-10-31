@@ -276,6 +276,11 @@ export const typedAuthClient = {
 };
 
 export type BacktestResult = external['schemas/backtest-result-v1.schema.json'];
+export type BacktestResultPending = {
+  runId: string;
+  status: 'persisting' | 'failed' | 'timed_out' | 'cancelled';
+  errorCode?: string | null;
+};
 export type BillingPending = { runId: string; status: 'pending' };
 export type ReportGenerating = { runId: string; status: 'generating' };
 export type QualityPersisting = { runId: string; status: 'persisting' };
@@ -430,7 +435,7 @@ export const typedBacktestClient = {
       'comparison'
     );
   },
-  async getResult(runId: string, developmentUserId?: string): Promise<BacktestResult | components['schemas']['Backtest']> {
+  async getResult(runId: string, developmentUserId?: string): Promise<BacktestResult | BacktestResultPending> {
     return readBacktestResponse(
       helixApi.GET('/api/v1/backtests/{runId}/result', {
         params: { path: { runId } },
@@ -1007,8 +1012,10 @@ export const typedAdminClient = {
       datasetId?: string;
       lifecycleStatus?: 'registered' | 'ready' | 'blocked' | 'withdrawn';
       qualityStatus?: 'ready' | 'warning' | 'blocked';
-      storageMode?: 'immutable_table' | 'current_view';
+      storageMode?: 'immutable_table' | 'current_view' | 'versioned_view';
       adjustmentMode?: 'none' | 'qfq' | 'hfq';
+      groupBy?: 'dataset';
+      executionCapability?: 'backtest_executable' | 'catalog_only' | 'legacy';
       page?: number;
       pageSize?: number;
     } = {}

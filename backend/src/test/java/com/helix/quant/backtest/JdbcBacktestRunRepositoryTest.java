@@ -8,9 +8,11 @@ import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.sql.ResultSet;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -82,6 +84,21 @@ class JdbcBacktestRunRepositoryTest {
     }
 
     @Test
+    void locksRunWhenReadForTerminalTransition() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<BacktestRunSnapshot>>any(), eq("bt_1")))
+                .thenReturn(List.of());
+
+        Optional<BacktestRunSnapshot> run = new JdbcBacktestRunRepository(jdbc, objectMapper)
+                .findByIdForUpdate("bt_1");
+
+        assertThat(run).isEmpty();
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), ArgumentMatchers.<RowMapper<BacktestRunSnapshot>>any(), eq("bt_1"));
+        assertThat(sql.getValue()).endsWith("FOR UPDATE");
+    }
+
+    @Test
     void readsSucceededResultReturnAndDrawdown() throws Exception {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         ResultSet row = mock(ResultSet.class);
@@ -104,6 +121,45 @@ class JdbcBacktestRunRepositoryTest {
 
         assertThat(run.totalReturn()).isEqualTo(0.128);
         assertThat(run.maxDrawdown()).isEqualTo(-0.041);
+    }
+
+    @Test
+    void readsSucceededResultReturnAndDrawdownFromRunDetail() throws Exception {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        ResultSet row = mock(ResultSet.class);
+        when(row.getString("run_id")).thenReturn("bt-1234567890");
+        when(row.getString("owner_id")).thenReturn("owner-1");
+        when(row.getString("strategy_version_id")).thenReturn("sv-1");
+        when(row.getString("status")).thenReturn("succeeded");
+        when(row.getString("request_json")).thenReturn("{\"strategyName\":\"趋势策略\",\"pointsBalance\":{\"availablePoints\":295,\"heldPoints\":1}}");
+        when(row.getString("catalog_strategy_name")).thenReturn("趋势策略");
+        when(row.getString("catalog_dataset_name")).thenReturn("A股日线");
+        when(row.getDouble("total_return")).thenReturn(0.128);
+        when(row.getDouble("max_drawdown")).thenReturn(-0.041);
+        when(row.getBigDecimal("current_available_points")).thenReturn(new BigDecimal("295"));
+        when(row.getBigDecimal("current_held_points")).thenReturn(BigDecimal.ZERO);
+        when(row.wasNull()).thenReturn(false);
+        doAnswer(invocation -> {
+            RowMapper<BacktestRunResponse> mapper = invocation.getArgument(1);
+            return List.of(mapper.mapRow(row, 0));
+        }).when(jdbc).query(anyString(), ArgumentMatchers.<RowMapper<BacktestRunResponse>>any(), any(Object[].class));
+
+        BacktestRunResponse run = new JdbcBacktestRunRepository(jdbc, objectMapper)
+                .findDetailByIdForOwner("bt-1234567890", "owner-1").orElseThrow();
+
+        assertThat(run.totalReturn()).isEqualTo(0.128);
+        assertThat(run.maxDrawdown()).isEqualTo(-0.041);
+        assertThat(run.datasetDisplayName()).isEqualTo("A股日线");
+        assertThat(run.pointsBalance())
+                .containsEntry("availablePoints", new BigDecimal("295"))
+                .containsEntry("heldPoints", BigDecimal.ZERO);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), ArgumentMatchers.<RowMapper<BacktestRunResponse>>any(),
+                eq("bt-1234567890"), eq("owner-1"));
+        assertThat(sql.getValue()).contains("LEFT JOIN backtest_results");
+        assertThat(sql.getValue()).contains("LEFT JOIN points_settlements");
+        assertThat(sql.getValue()).contains("LEFT JOIN points_accounts");
+        assertThat(sql.getValue()).contains("r.run_id = ? AND r.owner_id = ?");
     }
 
     private BacktestRunResponse listOneRun(String requestSnapshot, String catalogName) throws Exception {

@@ -89,6 +89,7 @@ test('synchronizes the server-confirmed lowercase admin identity after login', a
       <Routes>
         <Route path="/login" element={<PublicAuth mode="login" />} />
         <Route path="/dashboard" element={<div>研究工作台</div>} />
+        <Route path="/admin/overview" element={<div>运营总览</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -98,6 +99,8 @@ test('synchronizes the server-confirmed lowercase admin identity after login', a
   fireEvent.click(screen.getByRole('button', { name: '登录', exact: true }));
 
   await waitFor(() => expect(typedAuthClient.me).toHaveBeenCalled());
+  expect(await screen.findByText('运营总览')).toBeInTheDocument();
+  expect(screen.queryByText('研究工作台')).not.toBeInTheDocument();
   expect(JSON.parse(localStorage.getItem('user'))).toMatchObject({ role: 'admin', permissions: ['ADMIN_USER_READ'] });
 });
 

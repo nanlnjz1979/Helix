@@ -37,6 +37,13 @@ public class BacktestResultService {
     private final BacktestPositionRepository positionDetails;
     private final BacktestArtifactRepository artifactRepository;
 
+    /** 一次带归属校验的结果查询：运行快照始终存在，结果可能尚未落库。 */
+    public record ResultLookup(BacktestRunSnapshot run, Optional<BacktestResult> result) {
+        public ResultLookup {
+            result = result == null ? Optional.empty() : result;
+        }
+    }
+
     public BacktestResultService(BacktestResultRepository results, BacktestRunRepository runs, ObjectMapper objectMapper) {
         this(results, runs, objectMapper, null, null, null, null, null, null);
     }
@@ -91,12 +98,17 @@ public class BacktestResultService {
     @Transactional
     public BacktestResultAcceptance accept(String runId, BacktestResult result) {
         validate(runId, result);
-        BacktestRunSnapshot run = runs.findById(runId)
+        BacktestRunSnapshot run = runs.findByIdForUpdate(runId)
                 .orElseThrow(() -> new BacktestNotFoundException(runId));
         validateTaskCorrelation(runId, result);
         validateR8Metrics(result);
         if (!BacktestResultChecksum.sha256(objectMapper, result).equals(result.payloadSha256())) {
             throw new BacktestValidationException("回测结果 payload checksum 不匹配");
+        }
+        // 终态赢家已经完成退款/配额释放。迟到结果不得再落普通结果，更不能把 timed_out/failed/cancelled
+        // 改写成成功或再次触发结算。SUCCEEDED 例外：事件可能先落终态，结果随后补齐并结算。
+        if (isTerminal(run.status()) && run.status() != BacktestRunStatus.SUCCEEDED) {
+            return new BacktestResultAcceptance(result.resultId(), false, true);
         }
         List<BacktestArtifact> validatedArtifacts = validateArtifacts(run, result);
         if (!results.insertIfAbsent(result)) return new BacktestResultAcceptance(result.resultId(), true);
@@ -108,19 +120,23 @@ public class BacktestResultService {
         if ("succeeded".equals(result.status())) {
             if (canTransition) {
                 // 带读到的状态做谓词：并发下另一条回调已把运行推到终态时，这次不覆盖它的结论
-                runs.updateStatus(runId, run.status(), BacktestRunStatus.SUCCEEDED, 100, "result_persisted");
+                if (!runs.updateStatus(runId, run.status(), BacktestRunStatus.SUCCEEDED, 100, "result_persisted")) {
+                    throw new IllegalStateException("回测结果无法推进到 succeeded: " + runId);
+                }
             }
             if (pointsLedger != null) {
                 pointsLedger.settle(run.ownerId(), runId, actualPoints(result, run), "backtest_succeeded");
             }
         } else {
             boolean timedOut = "timed_out".equals(result.status());
-            runs.recordErrorCode(runId, stableErrorCode(result.errorCode()));
             if (canTransition) {
-                runs.updateStatus(runId, run.status(),
+                if (!runs.updateStatus(runId, run.status(),
                         timedOut ? BacktestRunStatus.TIMED_OUT : BacktestRunStatus.FAILED,
-                        100, timedOut ? "result_timed_out" : "result_failed");
+                        100, timedOut ? "result_timed_out" : "result_failed")) {
+                    throw new IllegalStateException("回测失败结果无法推进终态: " + runId);
+                }
             }
+            runs.recordErrorCode(runId, stableErrorCode(result.errorCode()));
             if (pointsLedger != null) {
                 pointsLedger.refund(run.ownerId(), runId, timedOut ? "execution_timeout" : failureReason(result));
             }
@@ -241,6 +257,11 @@ public class BacktestResultService {
                 || status == BacktestRunStatus.CANCELLING;
     }
 
+    private static boolean isTerminal(BacktestRunStatus status) {
+        return status == BacktestRunStatus.SUCCEEDED || status == BacktestRunStatus.CANCELLED
+                || status == BacktestRunStatus.FAILED || status == BacktestRunStatus.TIMED_OUT;
+    }
+
     private static String stableErrorCode(String errorCode) {
         if (errorCode != null && errorCode.matches("[A-Z0-9_]{1,80}")) {
             return errorCode;
@@ -282,10 +303,17 @@ public class BacktestResultService {
 
     @Transactional(readOnly = true)
     public Optional<BacktestResult> getForOwner(String runId, String ownerId) {
+        return lookupForOwner(runId, ownerId).result();
+    }
+
+    /** 查询运行与结果；控制器据此区分“仍在持久化”和“已失败且不会再有结果”。 */
+    @Transactional(readOnly = true)
+    public ResultLookup lookupForOwner(String runId, String ownerId) {
         if (ownerId == null || ownerId.isBlank()) throw new BacktestValidationException("认证主体缺失");
-        runs.findByIdForOwner(runId, ownerId).orElseThrow(() -> new BacktestNotFoundException(runId));
+        BacktestRunSnapshot run = runs.findByIdForOwner(runId, ownerId)
+                .orElseThrow(() -> new BacktestNotFoundException(runId));
         Optional<BacktestResult> stored = results.findByRunId(runId);
-        if (stored.isEmpty() || artifactRepository == null) return stored;
+        if (stored.isEmpty() || artifactRepository == null) return new ResultLookup(run, stored);
         Map<String, Object> artifacts = new LinkedHashMap<>();
         for (BacktestArtifact artifact : artifactRepository.findByRun(runId)) {
             Map<String, Object> view = new LinkedHashMap<>();
@@ -303,7 +331,7 @@ public class BacktestResultService {
             }
             artifacts.put(artifact.name(), view);
         }
-        return stored.map(result -> result.withArtifacts(artifacts));
+        return new ResultLookup(run, stored.map(result -> result.withArtifacts(artifacts)));
     }
 
     private List<BacktestArtifact> validateArtifacts(BacktestRunSnapshot run, BacktestResult result) {

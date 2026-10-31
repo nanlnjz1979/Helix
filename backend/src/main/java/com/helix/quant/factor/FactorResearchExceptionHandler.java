@@ -18,6 +18,13 @@ public class FactorResearchExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("code", "FACTOR_RESEARCH_NOT_FOUND", "message", "因子研究资源不存在"));
     }
 
+    @ExceptionHandler(DatasetCapabilityUnsupportedException.class)
+    ResponseEntity<Map<String, String>> datasetCapabilityUnsupported(DatasetCapabilityUnsupportedException exception) {
+        return ResponseEntity.badRequest().body(Map.of(
+                "code", "DATASET_CAPABILITY_UNSUPPORTED",
+                "message", exception.getMessage()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<Map<String, String>> invalid(IllegalArgumentException exception) {
         return ResponseEntity.badRequest().body(Map.of("code", "FACTOR_RESEARCH_INVALID", "message", exception.getMessage()));

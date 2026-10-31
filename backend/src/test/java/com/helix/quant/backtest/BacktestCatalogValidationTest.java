@@ -31,6 +31,7 @@ class BacktestCatalogValidationTest {
         runs = mock(BacktestRunRepository.class);
         authorizations = mock(DatasetAuthorizationChecker.class);
         service = new BacktestRunService(runs, catalog, null, null, authorizations, new ObjectMapper());
+        when(catalog.findLatestReadyDataset("cn-index-daily")).thenReturn(Optional.of(readyIndexDataset()));
     }
 
     @Test
@@ -141,6 +142,73 @@ class BacktestCatalogValidationTest {
     }
 
     @Test
+    void rejectsEtfStockPoolAgainstStockDatasetBeforeWritingRun() {
+        String code = runnableCode() + "\nSTOCK_POOL = [\"159915\", \"510050\"]\n";
+        DatasetVersionRecord dataset = readyDatasetWithMarket("CN_A_SHARE");
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(
+                strategyVersionWithCode(code)));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(dataset));
+        CreateBacktestRequest request = requestWithDataset(dataset, java.util.List.of());
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("CN_A_ETF")
+                .hasMessageContaining("CN_A_SHARE");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void allowsEtfStockPoolAgainstEtfDataset() {
+        String code = runnableCode() + "\nSTOCK_POOL = [\"159915\", \"510050\"]\n";
+        DatasetVersionRecord dataset = readyDatasetWithMarket("CN_A_ETF");
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(
+                strategyVersionWithCode(code)));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(dataset));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create(
+                "user-1", "idem-123", requestWithDataset(dataset, java.util.List.of()));
+
+        assertThat(response).isNotNull();
+        verify(runs).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsExplicitStockSymbolsAgainstEtfDatasetBeforeWritingRun() {
+        DatasetVersionRecord dataset = readyDatasetWithMarket("CN_A_ETF");
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(dataset));
+        CreateBacktestRequest request = requestWithDataset(
+                dataset, java.util.List.of("000001.SZ", "600000.SH"));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("CN_A_SHARE")
+                .hasMessageContaining("CN_A_ETF");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void allowsUnknownSymbolsBecauseMarketCannotBeInferred() {
+        DatasetVersionRecord dataset = readyDatasetWithMarket("CN_A_SHARE");
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(dataset));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create(
+                "user-1", "idem-123", requestWithDataset(dataset, java.util.List.of("AAA")));
+
+        assertThat(response).isNotNull();
+        verify(runs).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
     void freezesCatalogRecordsAndValidatesParameterSchema() {
         when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
         when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
@@ -208,6 +276,165 @@ class BacktestCatalogValidationTest {
                 .containsEntry("storageMode", "immutable_table")
                 .containsEntry("manifest", manifest);
         assertThat((Map<String, Object>) dataset.get("manifest")).containsKey("components");
+    }
+
+    @Test
+    void sendsOnlyTheExecutionProjectionForV2Manifests() {
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "2026-08-11",
+                "sourceType", "clickhouse",
+                "schemaVersion", "v2",
+                "storageMode", "versioned_view",
+                "adjustmentModes", java.util.List.of("none", "qfq", "hfq"),
+                "capabilities", Map.of("backtestDailyExecution", true, "catalogOnly", false),
+                "coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"),
+                "components", Map.of("daily", Map.of("database", "default", "tables", Map.of(
+                        "none", "stock_daily",
+                        "qfq", "stock_daily_qfq_v",
+                        "hfq", "stock_daily_hfq_v")))));
+        manifest.put("componentsDdlHash", "sha256:" + "1".repeat(64));
+        manifest.put("rowCounts", Map.of(
+                "stock_daily", 100,
+                "stock_daily_qfq_v", 100,
+                "stock_daily_hfq_v", 100));
+        manifest.put("sourceCutoffs", Map.of(
+                "stock_daily", "1",
+                "stock_daily_qfq_v", "1",
+                "stock_daily_hfq_v", "1"));
+        manifest.put("executionMappings", Map.of(
+                "daily", Map.of(
+                        "none", "qv_stock_daily",
+                        "qfq", "qv_stock_daily_qfq",
+                        "hfq", "qv_stock_daily_hfq"),
+                "auxiliary", Map.of()));
+        manifest.put("structureCatalog", Map.of("database", "default"));
+        String sourceHash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        manifest.put("manifestHash", sourceHash);
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", sourceHash, "后复权",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v2", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "versioned_view")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", requestForHash(sourceHash));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>) response.requestSnapshot().get("dataset");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> projected = (Map<String, Object>) dataset.get("manifest");
+
+        assertThat(dataset).containsEntry("manifestHash", sourceHash);
+        assertThat(projected).containsEntry("projectionVersion", "1")
+                .containsEntry("sourceManifestHash", sourceHash)
+                .doesNotContainKeys("structureCatalog", "componentsDdlHash", "rowCounts", "manifestHash");
+        assertThat(projected.get("projectionHash")).asString().startsWith("sha256:");
+        assertThat(response.requestSnapshot()).containsEntry("datasetManifestHash", sourceHash);
+    }
+
+    @Test
+    void acceptsAnyAdjustmentModeDeclaredByAV2Manifest() {
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "2026-08-11",
+                "sourceType", "clickhouse",
+                "schemaVersion", "v2",
+                "storageMode", "current_view",
+                "adjustmentModes", java.util.List.of("none", "qfq", "hfq"),
+                "capabilities", Map.of("backtestDailyExecution", true, "catalogOnly", false),
+                "coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"),
+                "components", Map.of("daily", Map.of("database", "default", "tables", Map.of(
+                        "none", "stock_daily_v",
+                        "qfq", "stock_daily_qfq_v",
+                        "hfq", "stock_daily_hfq_v")))));
+        String sourceHash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        manifest.put("manifestHash", sourceHash);
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", sourceHash, "none",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v2", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "current_view")));
+        when(runs.findByIdempotencyKey("user-1", "idem-123")).thenReturn(Optional.empty());
+        when(runs.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CreateBacktestRequest request = new CreateBacktestRequest(
+                "sv-1", request().parameters(), request().symbols(),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", sourceHash, "hfq"),
+                request().dateRange(), request().initialCapital(), request().benchmark(), null, null);
+
+        BacktestRunResponse response = service.create("user-1", "idem-123", request);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>) response.requestSnapshot().get("dataset");
+        assertThat(dataset).containsEntry("adjustmentMode", "hfq");
+    }
+
+    @Test
+    void rejectsCatalogOnlyDatasetBeforeAdjustmentModeValidation() {
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(Map.of(
+                "datasetId", "cn-stock-dimensions",
+                "releaseVersion", "2026-10-29",
+                "sourceType", "clickhouse",
+                "schemaVersion", "v2",
+                "storageMode", "current_view",
+                "adjustmentModes", java.util.List.of(),
+                "capabilities", Map.of("backtestDailyExecution", false, "catalogOnly", true),
+                "coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"),
+                "components", Map.of("dimensions", Map.of("tables", java.util.List.of("stock_info")))));
+        String sourceHash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        manifest.put("manifestHash", sourceHash);
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-dimensions", "2026-10-29"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-dimensions", "2026-10-29", sourceHash, "none",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v2", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "current_view")));
+        CreateBacktestRequest request = new CreateBacktestRequest(
+                "sv-1", request().parameters(), request().symbols(),
+                new CreateBacktestRequest.Dataset("cn-stock-dimensions", "2026-10-29", sourceHash, "none"),
+                request().dateRange(), request().initialCapital(), request().benchmark(), null, null,
+                "qwesdk_script", null);
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", request))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("dataset capability 不支持普通回测");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void rejectsAdjustmentModeMissingFromAV2ManifestBeforeWritingRun() {
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(Map.of(
+                "datasetId", "cn-stock-daily",
+                "releaseVersion", "2026-08-11",
+                "sourceType", "clickhouse",
+                "schemaVersion", "v2",
+                "storageMode", "current_view",
+                "adjustmentModes", java.util.List.of("none", "qfq"),
+                "capabilities", Map.of("backtestDailyExecution", true, "catalogOnly", false),
+                "coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"),
+                "components", Map.of("daily", Map.of("database", "default", "tables", Map.of(
+                        "none", "stock_daily_v",
+                        "qfq", "stock_daily_qfq_v",
+                        "hfq", "stock_daily_hfq_v")))));
+        String sourceHash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        manifest.put("manifestHash", sourceHash);
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(strategyVersion()));
+        when(catalog.findDatasetVersion("cn-stock-daily", "2026-08-11"))
+                .thenReturn(Optional.of(new DatasetVersionRecord(
+                        "cn-stock-daily", "2026-08-11", sourceHash, "none",
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                        "v2", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                        LocalDate.parse("2024-12-31"), Map.of(), "current_view")));
+
+        assertThatThrownBy(() -> service.create("user-1", "idem-123", requestForHash(sourceHash)))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessageContaining("adjustmentMode");
+        verify(runs, never()).insert(any(BacktestRunSnapshot.class));
     }
 
     @Test
@@ -424,11 +651,66 @@ class BacktestCatalogValidationTest {
                 null, null, "动量策略");
     }
 
+    private static StrategyVersionRecord strategyVersionWithCode(String code) {
+        return new StrategyVersionRecord("sv-1", "strategy-1", "user-1", 3, sha256(code), "published",
+                strategyVersion().parameterSchema(), null, code, "动量策略");
+    }
+
     private static DatasetVersionRecord readyDataset() {
         return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", manifestHash(), "后复权",
                 LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
                 "v1", clickHouseManifest(), Map.of(), LocalDate.parse("2024-12-31"),
                 LocalDate.parse("2024-12-31"), Map.of(), "immutable_table", "A股日线");
+    }
+
+    private static DatasetVersionRecord readyDatasetWithMarket(String market) {
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>(clickHouseManifest());
+        manifest.put("market", market);
+        String hash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        return new DatasetVersionRecord("cn-stock-daily", "2026-08-11", hash, "后复权",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                "v1", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                LocalDate.parse("2024-12-31"), Map.of(), "immutable_table", "A股日线");
+    }
+
+    private static DatasetVersionRecord readyIndexDataset() {
+        Map<String, Object> object = Map.of(
+                "name", "index_daily",
+                "objectType", "table",
+                "engine", "MergeTree",
+                "columns", java.util.List.of(),
+                "ddl", "CREATE TABLE default.index_daily (code String, date Date) ENGINE=MergeTree ORDER BY (code, date)",
+                "ddlHash", "sha256:" + "1".repeat(64),
+                "semanticRole", "market_index_daily",
+                "pointInTimeSafe", false,
+                "limitations", java.util.List.of());
+        Map<String, Object> structureCatalog = Map.of(
+                "database", "default",
+                "objects", java.util.List.of(object),
+                "catalogHash", "sha256:" + "2".repeat(64));
+        Map<String, Object> manifest = new java.util.LinkedHashMap<>();
+        manifest.put("datasetId", "cn-index-daily");
+        manifest.put("releaseVersion", "2026-10-30");
+        manifest.put("sourceType", "clickhouse");
+        manifest.put("schemaVersion", "v2");
+        manifest.put("storageMode", "versioned_view");
+        manifest.put("coverage", Map.of("start", "2024-01-01", "end", "2024-12-31"));
+        manifest.put("capabilities", Map.of("backtestDailyExecution", false, "catalogOnly", true));
+        manifest.put("components", Map.of("timeseries", Map.of(
+                "database", "default", "tables", java.util.List.of("index_daily"))));
+        manifest.put("sourceCutoffs", Map.of("index_daily", "1"));
+        manifest.put("executionMappings", Map.of(
+                "daily", Map.of(),
+                "auxiliary", Map.of(
+                        "marketIndexDaily", "qv_index_daily",
+                        "indexConstituents", "qv_stock_index_v")));
+        manifest.put("structureCatalog", structureCatalog);
+        String hash = ManifestHashing.sha256(manifest, new ObjectMapper());
+        return new DatasetVersionRecord(
+                "cn-index-daily", "2026-10-30", hash, "none",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31"), "ready", "ready",
+                "v2", manifest, Map.of(), LocalDate.parse("2024-12-31"),
+                LocalDate.parse("2024-12-31"), Map.of("indexConstituents", false), "versioned_view");
     }
 
     private static Map<String, Object> clickHouseManifest() {
@@ -458,9 +740,23 @@ class BacktestCatalogValidationTest {
     }
 
     private static CreateBacktestRequest request() {
+        return requestForHash(manifestHash());
+    }
+
+    private static CreateBacktestRequest requestForHash(String manifestHash) {
         return new CreateBacktestRequest("sv-1", Map.of("shortWindow", 5),
-                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", manifestHash(), "后复权"),
+                new CreateBacktestRequest.Dataset("cn-stock-daily", "2026-08-11", manifestHash, "后复权"),
                 new CreateBacktestRequest.DateRange(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31")),
+                new BigDecimal("100000"), "000300.SH", null, null);
+    }
+
+    private static CreateBacktestRequest requestWithDataset(DatasetVersionRecord dataset,
+                                                            java.util.List<String> symbols) {
+        return new CreateBacktestRequest("sv-1", Map.of("shortWindow", 5), symbols,
+                new CreateBacktestRequest.Dataset(
+                        dataset.id(), dataset.version(), dataset.manifestHash(), "后复权"),
+                new CreateBacktestRequest.DateRange(
+                        LocalDate.parse("2024-01-01"), LocalDate.parse("2024-12-31")),
                 new BigDecimal("100000"), "000300.SH", null, null);
     }
 

@@ -26,6 +26,20 @@ const AuthPrivateRoute = ({ children, requireAuth = true }) => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
+  let user = auth?.user;
+  if (!user) {
+    try {
+      user = localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')) : null;
+    } catch (error) {
+      user = null;
+    }
+  }
+
+  // 管理员的个人投研接口按人员类别策略会返回 403，应回到运营总览。
+  if (user?.role === 'admin') {
+    return <Navigate to="/admin/overview" replace />;
+  }
+
   // 已登录，放行
   return children;
 };

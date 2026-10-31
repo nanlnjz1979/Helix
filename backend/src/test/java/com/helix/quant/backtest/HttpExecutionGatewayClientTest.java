@@ -65,7 +65,7 @@ class HttpExecutionGatewayClientTest {
         assertThat(request).containsEntry("runId", "bt_1");
         assertThat(request).containsEntry("requestId", "obx_1");
         assertThat(request).containsEntry("schemaVersion", "1.0");
-        assertThat(((Map<?, ?>) request.get("runtime")).get("qwesdkVersion")).isEqualTo("1.0.75");
+        assertThat(((Map<?, ?>) request.get("runtime")).get("qwesdkVersion")).isEqualTo("1.0.87");
         assertThat(request).containsEntry("symbols", List.of("000001.SZ"));
         assertThat(((Map<?, ?>) request.get("limits")).get("maxOutputBytes"))
                 .isEqualTo(16 * 1024 * 1024);
@@ -95,6 +95,30 @@ class HttpExecutionGatewayClientTest {
         assertThat(exchange.getRequestURI().getPath()).isEqualTo("/v1/backtests/bt_5/cancel");
         assertThat(exchange.getRequestHeaders().getFirst("X-Helix-Internal-Signature")).isNotBlank();
         assertThat(exchange.getRequestHeaders().getFirst("X-Payload-SHA256")).isEqualTo("sha256:" + sha256(bodyRef.get()));
+    }
+
+    @Test
+    void treatsTaskNotFoundAsAnIdempotentCancellation() {
+        server.removeContext("/v1/backtests");
+        server.createContext("/v1/backtests", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            respond(exchange, 404, "{\"code\":\"TASK_NOT_FOUND\"}");
+        });
+
+        client().cancel("bt_already_finished");
+    }
+
+    @Test
+    void stillFailsForA404ThatIsNotTaskNotFound() {
+        server.removeContext("/v1/backtests");
+        server.createContext("/v1/backtests", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            respond(exchange, 404, "{\"code\":\"NOT_FOUND\"}");
+        });
+
+        assertThatThrownBy(() -> client().cancel("bt_5"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("HTTP 404");
     }
 
     @Test

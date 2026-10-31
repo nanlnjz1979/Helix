@@ -14,6 +14,7 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
@@ -46,13 +47,17 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                         + "s.name AS catalog_strategy_name, (s.deleted_at IS NOT NULL) AS catalog_strategy_deleted, "
                         + "dv.display_name AS catalog_dataset_name, "
                         + "(br.summary_json ->> 'totalReturn')::double precision AS total_return, "
-                        + "(br.summary_json ->> 'maxDrawdown')::double precision AS max_drawdown "
+                        + "(br.summary_json ->> 'maxDrawdown')::double precision AS max_drawdown, "
+                        + "pa.available_balance AS current_available_points, "
+                        + "pa.held_balance AS current_held_points "
                         + "FROM backtest_runs r "
                         + "LEFT JOIN strategy_versions sv ON sv.id = r.strategy_version_id "
                         + "LEFT JOIN strategies s ON s.id = sv.strategy_id AND s.owner_id = r.owner_id "
                         + "LEFT JOIN dataset_versions dv ON dv.id = r.request_json #>> '{dataset,id}' "
                         + "AND dv.version = r.request_json #>> '{dataset,version}' "
                         + "LEFT JOIN backtest_results br ON br.run_id = r.run_id AND br.status = 'succeeded' "
+                        + "LEFT JOIN points_settlements ps ON ps.run_id = r.run_id "
+                        + "LEFT JOIN points_accounts pa ON pa.id = ps.account_id "
                         + "WHERE r.owner_id = ?");
         List<Object> args = new ArrayList<>(List.of(ownerId));
         if (status != null) {
@@ -83,6 +88,77 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     }
 
     @Override
+    public Optional<BacktestRunSnapshot> findByIdForUpdate(String runId) {
+        return jdbc.query(
+                "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
+                        + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code "
+                        + "FROM backtest_runs WHERE run_id = ? FOR UPDATE",
+                this::mapOne, runId).stream().findFirst();
+    }
+
+    @Override
+    public List<BacktestWatchdogCandidate> findWatchdogCandidates(OffsetDateTime activeBefore, int limit) {
+        return jdbc.query("""
+                        SELECT r.run_id, r.status, r.request_json,
+                               GREATEST(r.created_at, r.queued_at, e.last_activity_at) AS last_activity_at,
+                               COALESCE(e.execution_started_at, r.queued_at, r.created_at) AS execution_started_at
+                        FROM backtest_runs r
+                        LEFT JOIN LATERAL (
+                            SELECT MAX(occurred_at) AS last_activity_at,
+                                   MIN(occurred_at) FILTER (WHERE event_type IN ('running', 'persisting')) AS execution_started_at
+                            FROM backtest_events WHERE run_id = r.run_id
+                        ) e ON TRUE
+                        WHERE (
+                            (r.status IN ('queued', 'cancelling')
+                                AND GREATEST(r.created_at, r.queued_at, e.last_activity_at) < ?)
+                            OR
+                            (r.status IN ('running', 'persisting')
+                                AND COALESCE(e.execution_started_at, r.queued_at, r.created_at) < ?)
+                        )
+                        ORDER BY COALESCE(e.execution_started_at, r.queued_at, r.created_at), r.run_id
+                        LIMIT ?
+                        """, (rs, rowNum) -> {
+                    Map<String, Object> request = readJson(rs.getString("request_json"));
+                    return new BacktestWatchdogCandidate(rs.getString("run_id"),
+                            BacktestRunStatus.valueOf(rs.getString("status").toUpperCase()),
+                            rs.getObject("last_activity_at", OffsetDateTime.class),
+                            rs.getObject("execution_started_at", OffsetDateTime.class),
+                            wallSeconds(request));
+                }, activeBefore, activeBefore, limit);
+    }
+
+    @Override
+    public Optional<BacktestWatchdogContext> findWatchdogContextForUpdate(String runId) {
+        Optional<BacktestRunSnapshot> locked = findByIdForUpdate(runId);
+        if (locked.isEmpty()) return Optional.empty();
+        BacktestRunSnapshot run = locked.get();
+        TimeContext time = jdbc.query("""
+                        SELECT GREATEST(r.created_at, r.queued_at, MAX(e.occurred_at)) AS last_activity_at,
+                               COALESCE(MIN(e.occurred_at) FILTER (WHERE e.event_type IN ('running', 'persisting')),
+                                        r.queued_at, r.created_at) AS execution_started_at
+                        FROM backtest_runs r
+                        LEFT JOIN backtest_events e ON e.run_id = r.run_id
+                        WHERE r.run_id = ?
+                        GROUP BY r.run_id
+                        """, (rs, rowNum) -> new TimeContext(
+                        rs.getObject("last_activity_at", OffsetDateTime.class),
+                        rs.getObject("execution_started_at", OffsetDateTime.class)), runId).stream().findFirst()
+                .orElse(new TimeContext(run.createdAt(), run.createdAt()));
+        return Optional.of(new BacktestWatchdogContext(run, time.lastActivityAt(),
+                time.executionStartedAt(), wallSeconds(run.requestSnapshot())));
+    }
+
+    @Override
+    public boolean markWatchdogTerminal(String runId, BacktestRunStatus expected,
+                                        BacktestRunStatus next, int progress, String stage,
+                                        String errorCode) {
+        return jdbc.update("UPDATE backtest_runs SET status = ?, progress = ?, current_stage = ?, error_code = ? "
+                        + "WHERE run_id = ? AND status = ? AND status IN ('queued', 'running', 'persisting', 'cancelling')",
+                next.name().toLowerCase(), progress, stage, errorCode, runId,
+                expected.name().toLowerCase()) == 1;
+    }
+
+    @Override
     public Optional<BacktestRunSnapshot> findByIdempotencyKey(String ownerId, String idempotencyKey) {
         return jdbc.query(
                 "SELECT run_id, owner_id, strategy_version_id, status, progress, current_stage, "
@@ -98,6 +174,30 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
                         + "idempotency_key, request_json, created_at, quoted_points, held_points, pricing_policy_version, quote_expires_at, parent_run_id, retry_no, error_code FROM backtest_runs "
                         + "WHERE run_id = ? AND owner_id = ?",
                 this::mapOne, runId, ownerId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<BacktestRunResponse> findDetailByIdForOwner(String runId, String ownerId) {
+        return jdbc.query(
+                "SELECT r.run_id, r.owner_id, r.strategy_version_id, r.status, r.progress, r.current_stage, "
+                        + "r.idempotency_key, r.request_json, r.created_at, r.quoted_points, r.held_points, "
+                        + "r.pricing_policy_version, r.quote_expires_at, r.parent_run_id, r.retry_no, r.error_code, "
+                        + "s.name AS catalog_strategy_name, (s.deleted_at IS NOT NULL) AS catalog_strategy_deleted, "
+                        + "dv.display_name AS catalog_dataset_name, "
+                        + "(br.summary_json ->> 'totalReturn')::double precision AS total_return, "
+                        + "(br.summary_json ->> 'maxDrawdown')::double precision AS max_drawdown, "
+                        + "pa.available_balance AS current_available_points, "
+                        + "pa.held_balance AS current_held_points "
+                        + "FROM backtest_runs r "
+                        + "LEFT JOIN strategy_versions sv ON sv.id = r.strategy_version_id "
+                        + "LEFT JOIN strategies s ON s.id = sv.strategy_id AND s.owner_id = r.owner_id "
+                        + "LEFT JOIN dataset_versions dv ON dv.id = r.request_json #>> '{dataset,id}' "
+                        + "AND dv.version = r.request_json #>> '{dataset,version}' "
+                        + "LEFT JOIN backtest_results br ON br.run_id = r.run_id AND br.status = 'succeeded' "
+                        + "LEFT JOIN points_settlements ps ON ps.run_id = r.run_id "
+                        + "LEFT JOIN points_accounts pa ON pa.id = ps.account_id "
+                        + "WHERE r.run_id = ? AND r.owner_id = ?",
+                this::mapDetail, runId, ownerId).stream().findFirst();
     }
 
     /** 统计排在本运行之前（同序按 created_at, run_id）的 queued/submitting 运行数，用于展示排队位次。 */
@@ -203,11 +303,53 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
 
     private record RunCorrelation(String status, String gatewayRequestId, String celeryTaskId) { }
 
+    private record TimeContext(OffsetDateTime lastActivityAt, OffsetDateTime executionStartedAt) { }
+
+    private static long wallSeconds(Map<String, Object> request) {
+        Object limitsValue = request.get("limits");
+        if (limitsValue instanceof Map<?, ?> limits) {
+            Object value = limits.get("wallSeconds");
+            if (value instanceof Number number) return number.longValue();
+            if (value != null) {
+                try {
+                    return Long.parseLong(value.toString());
+                } catch (NumberFormatException ignored) {
+                    return 0L;
+                }
+            }
+        }
+        return 0L;
+    }
+
     private BacktestRunResponse mapListItem(ResultSet rs, int rowNum) throws SQLException {
-        return BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"),
+        BacktestRunResponse response = BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"),
                 rs.getString("catalog_dataset_name"),
                 readNullableDouble(rs, "total_return"), readNullableDouble(rs, "max_drawdown"),
                 rs.getBoolean("catalog_strategy_deleted"));
+        return withCurrentPointsBalance(rs, response);
+    }
+
+    private BacktestRunResponse mapDetail(ResultSet rs, int rowNum) throws SQLException {
+        BacktestRunResponse response = BacktestRunResponse.from(mapOne(rs, rowNum), rs.getString("catalog_strategy_name"),
+                rs.getString("catalog_dataset_name"),
+                readNullableDouble(rs, "total_return"), readNullableDouble(rs, "max_drawdown"),
+                rs.getBoolean("catalog_strategy_deleted"));
+        return withCurrentPointsBalance(rs, response);
+    }
+
+    /**
+     * 创建时的余额属于不可变请求快照；存在结算记录后，对外 Run 视图改用账户当前余额，
+     * 避免成功回测已释放冻结积分却仍回放创建时 heldPoints 的不一致。
+     */
+    private BacktestRunResponse withCurrentPointsBalance(ResultSet rs, BacktestRunResponse response)
+            throws SQLException {
+        java.math.BigDecimal available = rs.getBigDecimal("current_available_points");
+        java.math.BigDecimal held = rs.getBigDecimal("current_held_points");
+        if (available == null && held == null) return response;
+        Map<String, Object> balance = new LinkedHashMap<>();
+        if (available != null) balance.put("availablePoints", available);
+        if (held != null) balance.put("heldPoints", held);
+        return response.withPointsBalance(balance);
     }
 
     private BacktestRunSnapshot mapOne(ResultSet rs, int rowNum) throws SQLException {
