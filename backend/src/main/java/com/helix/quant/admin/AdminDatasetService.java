@@ -43,7 +43,9 @@ public class AdminDatasetService {
     /** versioned_view 可暴露给 QWeSDK 的辅助执行角色。 */
     private static final Set<String> AUXILIARY_EXECUTION_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
-            "marketIndexDaily", "indexConstituents");
+            "marketIndexDaily", "indexConstituents",
+            // 财务指标：按报告可见日 as-of 合并，不进行情面板。
+            "financialMetrics");
     /** ClickHouse 结构目录允许的对象类型。 */
     private static final Set<String> CATALOG_OBJECT_TYPES = Set.of("table", "view", "materialized_view", "dictionary");
     /** 允许的生命周期状态筛选值。 */
