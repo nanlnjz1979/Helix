@@ -6,17 +6,13 @@
  * 免得出现「浅色底卡片糊在深色工作台里」。
  */
 .mt-surface {
-  --mt-ink: #1A2332;
-  --mt-scale: #5C6B7A;
-  --mt-rule: #D5DCE6;
-  --mt-paper: #FFFFFF;
-  --mt-desk: #E8EDF2;
-  /* 主按钮悬停底色：比 --mt-ink 亮一档，夜间会反相成更亮的白 */
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里只保留页面特有的悬停态。 */
+  /* 主按钮悬停底色：比主色亮一档，夜间会反相成更亮的白 */
   --mt-ink-hover: #2A3545;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  color: var(--mt-ink);
+  color: var(--hx-ink);
 }
 
 /* 冷灰蓝锐角终端风：按钮和筛选/表单控件收成直角，跟「我的策略」保持一致 */
@@ -52,15 +48,15 @@
 
 .mt-heading h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.3;
 }
 
 .mt-heading p {
   margin: 6px 0 0;
-  color: var(--mt-scale);
-  font-size: 13px;
+  color: var(--hx-muted);
+  font-size: 14px;
   line-height: 1.5;
   max-width: 36rem;
 }
@@ -85,8 +81,8 @@
   height: 36px;
   padding: 0 12px;
   box-sizing: border-box;
-  border: 1px solid var(--mt-rule);
-  background: var(--mt-paper);
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
 }
 
 .mt-balance-inner {
@@ -96,7 +92,7 @@
 }
 
 .mt-balance-label {
-  color: var(--mt-scale);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
@@ -107,13 +103,13 @@
 }
 
 .mt-balance-held {
-  color: var(--mt-scale);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
 .mt-panel {
-  background: var(--mt-paper);
-  border: 1px solid var(--mt-rule);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
   padding: 16px;
 }
 
@@ -126,15 +122,15 @@
 
 /* 跟「我的策略」的 .ms-sort 一致：筛选控件也换成主题描边，不要 antd 的默认灰 */
 .mt-filters .ant-select-selector {
-  border-color: var(--mt-rule) !important;
+  border-color: var(--hx-line) !important;
   box-shadow: none !important;
 }
 
 /* 提示条同样收直角 + 走主题描边/底色（对齐 .ms-alert / .bt-create-alerts） */
 .mt-surface .ant-alert {
   border-radius: 0;
-  border-color: var(--mt-rule);
-  background: var(--mt-paper);
+  border-color: var(--hx-line);
+  background: var(--hx-surface);
 }
 
 .mt-toolbar-actions .ant-btn {
@@ -143,19 +139,19 @@
 }
 
 .mt-toolbar-actions .ant-btn-default {
-  border-color: var(--mt-rule);
-  color: var(--mt-ink);
-  background: var(--mt-paper);
+  border-color: var(--hx-line);
+  color: var(--hx-ink);
+  background: var(--hx-surface);
 }
 
 .mt-toolbar-actions .ant-btn-default:hover:not(:disabled) {
-  border-color: var(--mt-ink) !important;
-  color: var(--mt-ink) !important;
+  border-color: var(--hx-ink) !important;
+  color: var(--hx-ink) !important;
 }
 
 .mt-toolbar-actions .ant-btn-primary {
-  background: var(--mt-ink);
-  border-color: var(--mt-ink);
+  background: var(--hx-ink);
+  border-color: var(--hx-ink);
 }
 
 .mt-toolbar-actions .ant-btn-primary:hover:not(:disabled) {
@@ -180,16 +176,16 @@
   align-self: flex-start;
   height: auto;
   padding: 0;
-  color: var(--mt-scale);
+  color: var(--hx-muted);
 }
 
 .mt-back.ant-btn:hover:not(:disabled) {
-  color: var(--mt-ink) !important;
+  color: var(--hx-ink) !important;
 }
 
 .mt-submit h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -206,19 +202,19 @@
 }
 
 .mt-submit-actions .ant-btn-default {
-  border-color: var(--mt-rule);
-  color: var(--mt-ink);
-  background: var(--mt-paper);
+  border-color: var(--hx-line);
+  color: var(--hx-ink);
+  background: var(--hx-surface);
 }
 
 .mt-submit-actions .ant-btn-default:hover:not(:disabled) {
-  border-color: var(--mt-ink) !important;
-  color: var(--mt-ink) !important;
+  border-color: var(--hx-ink) !important;
+  color: var(--hx-ink) !important;
 }
 
 .mt-submit-actions .ant-btn-primary {
-  background: var(--mt-ink);
-  border-color: var(--mt-ink);
+  background: var(--hx-ink);
+  border-color: var(--hx-ink);
 }
 
 .mt-submit-actions .ant-btn-primary:hover:not(:disabled) {
@@ -228,12 +224,8 @@
 
 /* ---------- 夜间 ---------- */
 
+/* 夜间只覆盖页面特有的悬停值，其余 --hx-* 令牌已随主题切换。 */
 .workspace-theme-dark .mt-surface {
-  --mt-ink: #EDF5F3;
-  --mt-scale: #9AACAE;
-  --mt-rule: #26353A;
-  --mt-paper: #111A1E;
-  --mt-desk: #0B1114;
   --mt-ink-hover: #FFFFFF;
 }
 
@@ -254,9 +246,9 @@
 
 .workspace-theme-dark .mt-toolbar-actions .ant-btn-default,
 .workspace-theme-dark .mt-submit-actions .ant-btn-default {
-  background: var(--mt-paper);
-  border-color: var(--mt-rule);
-  color: var(--mt-ink);
+  background: var(--hx-surface);
+  border-color: var(--hx-line);
+  color: var(--hx-ink);
 }
 
 /* 空态文案在暗色下别用默认的浅灰 */

@@ -101,7 +101,7 @@ export default function AdminTemplates() {
 
     return <div>
         <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
-            <div><Typography.Title level={2} style={{ margin: 0 }}>模板管理</Typography.Title><Typography.Text type="secondary">管理已进入模板目录的公开版本。</Typography.Text></div>
+            <div><Typography.Title level={3} style={{ margin: 0 }}>模板管理</Typography.Title><Typography.Text type="secondary">管理已进入模板目录的公开版本。</Typography.Text></div>
             <Space><Button icon={<FileSearchOutlined />} onClick={() => navigate('/admin/templates/reviews')}>模板审核</Button><Button icon={<ReloadOutlined />} onClick={load}>刷新</Button></Space>
         </Space>
         {state.error && <Alert type="error" showIcon message="模板目录加载失败" description={state.error.message || '请稍后重试'} action={<Button onClick={load}>重试</Button>} style={{ marginBottom: 16 }} />}

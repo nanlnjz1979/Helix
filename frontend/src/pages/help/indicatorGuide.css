@@ -4,10 +4,10 @@
    颜色走 --help-* 变量，随日间/夜间切换。 */
 
 .indicator-guide {
-  color: var(--help-ink);
+  color: var(--hx-ink);
 }
 .indicator-guide a {
-  color: var(--help-ink);
+  color: var(--hx-ink);
 }
 
 /* 表格里的表达式很长，不加底色边框，靠单元格本身分隔 */
@@ -29,15 +29,15 @@
 }
 .indicator-nav a {
   text-decoration: none;
-  border-bottom: 1px solid var(--help-line);
+  border-bottom: 1px solid var(--hx-line);
 }
 .indicator-nav a:hover {
-  border-bottom-color: var(--help-ink);
+  border-bottom-color: var(--hx-ink);
 }
 
 .indicator-call {
-  background: var(--help-surface);
-  border: 1px solid var(--help-line);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
   padding: 16px 18px;
   margin-top: 16px;
 }
@@ -49,8 +49,8 @@
 
 .indicator-table-wrap {
   overflow-x: auto;
-  background: var(--help-surface);
-  border: 1px solid var(--help-line);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
 }
 .indicator-guide table {
   width: 100%;
@@ -60,29 +60,29 @@
 .indicator-guide th,
 .indicator-guide td {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--help-line);
+  border-bottom: 1px solid var(--hx-line);
   text-align: left;
   vertical-align: top;
 }
 .indicator-guide th {
-  color: var(--help-muted);
+  color: var(--hx-muted);
   font-weight: 600;
 }
 
 .indicator-copy {
   margin-top: 4px;
-  border: 1px solid var(--help-line);
-  background: var(--help-surface);
-  color: var(--help-ink);
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
+  color: var(--hx-ink);
   font: inherit;
   font-size: 12px;
   padding: 2px 8px;
   cursor: pointer;
 }
 .indicator-copy:hover {
-  border-color: var(--help-ink);
+  border-color: var(--hx-ink);
 }
 
 .indicator-empty {
-  color: var(--help-muted);
+  color: var(--hx-muted);
 }

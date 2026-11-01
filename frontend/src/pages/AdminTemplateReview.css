@@ -1,21 +1,13 @@
 .template-review {
-  --rev-ink: #1A2332;
-  --rev-muted: #5C6B7A;
-  --rev-line: #D5DCE6;
-  --rev-surface: #fff;
-  --rev-subtle: #F3F7FA;
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里只保留代码块特有的底色。 */
   --rev-code-bg: #F6F8FA;
   --rev-code-ink: #1A2332;
   width: 100%;
-  color: var(--rev-ink);
+  color: var(--hx-ink);
 }
 
+/* 夜间只覆盖代码块特有的底色，其余 --hx-* 令牌已随主题切换。 */
 .admin-theme-dark .template-review {
-  --rev-ink: #EDF5F3;
-  --rev-muted: #9AACAE;
-  --rev-line: #26353A;
-  --rev-surface: #111A1E;
-  --rev-subtle: #162126;
   --rev-code-bg: #0D1417;
   --rev-code-ink: #D6E2E0;
 }
@@ -31,13 +23,13 @@
 .rev-stat {
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid var(--rev-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  background: var(--rev-surface);
+  background: var(--hx-surface);
 }
 
 .rev-stat-label {
-  color: var(--rev-muted);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
@@ -50,7 +42,7 @@
 
 .rev-stat-hint {
   margin-top: 4px;
-  color: var(--rev-muted);
+  color: var(--hx-muted);
   font-size: 11px;
 }
 
@@ -63,7 +55,7 @@
   overflow: auto;
   padding: 12px;
   margin: 0;
-  border: 1px solid var(--rev-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
   background: var(--rev-code-bg);
   color: var(--rev-code-ink);
@@ -80,18 +72,18 @@
 
 .rev-section-title {
   margin: 18px 0 8px;
-  color: var(--rev-ink);
-  font-size: 13px;
+  color: var(--hx-ink);
+  font-size: 14px;
   font-weight: 600;
 }
 
 .rev-reason {
   padding: 10px 12px;
-  border: 1px solid var(--rev-line);
+  border: 1px solid var(--hx-line);
   border-left: 3px solid #C7362F;
   border-radius: 2px;
-  background: var(--rev-subtle);
-  color: var(--rev-ink);
+  background: var(--hx-surface-raised);
+  color: var(--hx-ink);
   font-size: 13px;
   white-space: pre-wrap;
 }

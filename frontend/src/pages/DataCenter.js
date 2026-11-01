@@ -54,7 +54,7 @@ export default function DataCenter() {
 
   return <Space direction="vertical" size="large" style={{ width: '100%' }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <div><Typography.Title level={2} style={{ margin: 0 }}>数据中心</Typography.Title><Typography.Text type="secondary">查看当前账号已授权的数据集版本和质量状态</Typography.Text></div>
+      <div><Typography.Title level={3} style={{ margin: 0 }}>数据中心</Typography.Title><Typography.Text type="secondary">查看当前账号已授权的数据集版本和质量状态</Typography.Text></div>
       <Button aria-label="刷新" icon={<ReloadOutlined />} onClick={load} loading={state.loading}>刷新</Button>
     </div>
     {state.error && <Alert type="error" showIcon message="数据集目录加载失败" description={state.error?.response?.data?.message || state.error.message || '请稍后重试'} action={<Button aria-label="重试" onClick={load}>重试</Button>} />}

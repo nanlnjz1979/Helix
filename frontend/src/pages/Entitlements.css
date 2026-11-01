@@ -1,30 +1,14 @@
 .entitlements-page {
-  --ent-ink: #1A2332;
-  --ent-muted: #5C6B7A;
-  --ent-line: #D5DCE6;
-  --ent-surface: #fff;
-  --ent-subtle: #F3F7FA;
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里只保留页面特有的轨道底色。 */
   --ent-track: #EEF2F6;
-  --ent-up: #237804;
-  --ent-down: #cf1322;
-  --ent-run: #1677ff;
-  --ent-wait: #d48806;
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   max-width: 1440px;
   margin: 0 auto;
 }
 
+/* 夜间只覆盖页面特有的轨道底色，其余 --hx-* 令牌已随主题切换。 */
 .workspace-theme-dark .entitlements-page {
-  --ent-ink: #EDF5F3;
-  --ent-muted: #9AACAE;
-  --ent-line: #26353A;
-  --ent-surface: #111A1E;
-  --ent-subtle: #162126;
   --ent-track: #1F2C31;
-  --ent-up: #73d13d;
-  --ent-down: #ff7875;
-  --ent-run: #69b1ff;
-  --ent-wait: #ffc53d;
 }
 
 /* ── 页头 ─────────────────────────────────────────── */
@@ -34,20 +18,20 @@
   justify-content: space-between;
   gap: 24px;
   padding-bottom: 20px;
-  border-bottom: 1px solid var(--ent-line);
+  border-bottom: 1px solid var(--hx-line);
 }
 
 .ent-header h2 {
   margin: 0;
-  color: var(--ent-ink);
-  font-size: 22px;
+  color: var(--hx-ink);
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.35;
 }
 
 .ent-header p {
   margin: 6px 0 0;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
@@ -60,15 +44,15 @@
 
 .ent-chip {
   padding: 4px 10px;
-  border: 1px solid var(--ent-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   font-size: 12px;
   font-weight: 600;
 }
 
 .ent-header-note {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -84,9 +68,9 @@
 .ent-panel {
   min-width: 0;
   padding: 16px 18px;
-  border: 1px solid var(--ent-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  background: var(--ent-surface);
+  background: var(--hx-surface);
 }
 
 .ent-span {
@@ -107,13 +91,13 @@
 
 .ent-panel-head h3 {
   margin: 0;
-  color: var(--ent-ink);
-  font-size: 14px;
+  color: var(--hx-ink);
+  font-size: 16px;
   font-weight: 600;
 }
 
 .ent-panel-hint {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -126,7 +110,7 @@
 }
 
 .ent-points-value {
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   font-size: 32px;
   font-weight: 650;
   letter-spacing: -0.02em;
@@ -135,13 +119,13 @@
 }
 
 .ent-points-unit {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
 .ent-points-caption {
   margin: 3px 0 0;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
@@ -150,12 +134,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 18px 0 0;
   padding-top: 15px;
-  border-top: 1px solid var(--ent-line);
+  border-top: 1px solid var(--hx-line);
 }
 
 .ent-points-metrics > div {
   padding: 0 16px;
-  border-left: 1px solid var(--ent-line);
+  border-left: 1px solid var(--hx-line);
 }
 
 .ent-points-metrics > div:first-child {
@@ -165,13 +149,13 @@
 
 .ent-points-metrics dt {
   margin: 0;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 11px;
 }
 
 .ent-points-metrics dd {
   margin: 5px 0 0;
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -180,7 +164,7 @@
 .ent-points-metrics small {
   display: block;
   margin-top: 3px;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 11px;
 }
 
@@ -205,19 +189,19 @@
 }
 
 .ent-limit-label {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
 .ent-limit-value {
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .ent-limit-value em {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-style: normal;
   font-size: 12px;
   font-weight: 400;
@@ -234,16 +218,16 @@
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--ent-run);
+  background: var(--hx-run);
   transition: width 0.3s ease;
 }
 
 .ent-limit.is-high .ent-quota-bar > span {
-  background: var(--ent-wait);
+  background: var(--hx-wait);
 }
 
 .ent-limit.is-full .ent-quota-bar > span {
-  background: var(--ent-down);
+  background: var(--hx-danger);
 }
 
 /* ── 功能权限 ─────────────────────────────────────── */
@@ -262,7 +246,7 @@
 
 .ent-perm-domain {
   padding-top: 5px;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
@@ -274,15 +258,15 @@
 
 .ent-perm-chip {
   padding: 4px 10px;
-  border: 1px solid var(--ent-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   font-size: 12px;
   cursor: default;
 }
 
 .ent-perm-chip:hover {
-  border-color: var(--ent-ink);
+  border-color: var(--hx-ink);
 }
 
 /* ── 临时例外 ─────────────────────────────────────── */
@@ -297,7 +281,7 @@
   align-items: center;
   gap: 10px;
   padding: 12px 0;
-  border-top: 1px solid var(--ent-line);
+  border-top: 1px solid var(--hx-line);
 }
 
 .ent-override:first-child {
@@ -306,7 +290,7 @@
 }
 
 .ent-override-scope {
-  color: var(--ent-ink);
+  color: var(--hx-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -319,22 +303,22 @@
 
 .ent-override-chip.is-add {
   background: rgba(35, 120, 4, 0.1);
-  color: var(--ent-up);
+  color: var(--hx-success);
 }
 
 .ent-override-chip.is-remove {
   background: rgba(207, 19, 34, 0.1);
-  color: var(--ent-down);
+  color: var(--hx-danger);
 }
 
 .ent-override-note {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
 .ent-override-period {
   margin-left: auto;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -345,11 +329,11 @@
 }
 
 .ent-delta.is-up {
-  color: var(--ent-up);
+  color: var(--hx-rise);
 }
 
 .ent-delta.is-down {
-  color: var(--ent-down);
+  color: var(--hx-fall);
 }
 
 .ent-ledger-type {
@@ -360,7 +344,7 @@
   line-height: 18px;
 }
 
-.ent-ledger-type.tone-credit { color: #237804; background: rgba(35, 120, 4, 0.1); }
+.ent-ledger-type.tone-credit { color: var(--hx-success); background: rgba(35, 120, 4, 0.1); }
 .ent-ledger-type.tone-hold { color: #874d00; background: rgba(212, 136, 6, 0.12); }
 .ent-ledger-type.tone-settle { color: #0958d9; background: rgba(22, 119, 255, 0.1); }
 .ent-ledger-type.tone-admin { color: #531dab; background: rgba(114, 46, 209, 0.1); }
@@ -389,7 +373,7 @@
 }
 
 .ent-ledger-count {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -401,28 +385,28 @@
 
 .ent-more {
   padding: 4px 14px;
-  border: 1px solid var(--ent-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  background: var(--ent-surface);
-  color: var(--ent-ink);
+  background: var(--hx-surface);
+  color: var(--hx-ink);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .ent-more:hover:not(:disabled) {
-  border-color: var(--ent-ink);
+  border-color: var(--hx-ink);
 }
 
 .ent-more:disabled {
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   cursor: default;
 }
 
 /* ── 空态 / 错误 ──────────────────────────────────── */
 .ent-empty {
   padding: 16px 0;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
@@ -430,23 +414,23 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  color: var(--ent-muted);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
 .ent-error button {
   padding: 4px 12px;
-  border: 1px solid var(--ent-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  background: var(--ent-surface);
-  color: var(--ent-ink);
+  background: var(--hx-surface);
+  color: var(--hx-ink);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .ent-error button:hover {
-  border-color: var(--ent-ink);
+  border-color: var(--hx-ink);
 }
 
 /* ── 响应式 ───────────────────────────────────────── */

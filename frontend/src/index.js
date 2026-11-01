@@ -7,6 +7,7 @@ import App from './App';
 import LoginModal from './components/modals/LoginModal';
 import RegisterModal from './components/modals/RegisterModal';
 import './index.css';
+import './theme/tokens.css';
 import { loadUser } from './store/actions/authActions';
 import { fetchStrategies } from './store/actions/strategyActions';
 import { applyThemePreference } from './theme/theme';

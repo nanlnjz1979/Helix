@@ -4,20 +4,16 @@
  * 其余颜色交给 antd 组件自身，避免明暗各写一份。
  */
 .admin-points-adjust {
-  --apa-ink: #1a2332;
-  --apa-rule: #d5dce6;
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里只保留页面特有的底色。 */
   --apa-desk: #f3f5f7;
-  --apa-muted: #5f6d73;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
+/* 夜间只覆盖页面特有的底色，其余 --hx-* 令牌已随主题切换。 */
 .admin-theme-dark .admin-points-adjust {
-  --apa-ink: #edf5f3;
-  --apa-rule: #26353a;
   --apa-desk: #111a1e;
-  --apa-muted: #9aacae;
 }
 
 .apa-header {
@@ -29,7 +25,7 @@
 
 .apa-header h3 {
   margin: 0;
-  color: var(--apa-ink);
+  color: var(--hx-ink);
 }
 
 /* 左栏选人与名单，右栏摘要+理由+提交；宽屏右栏吸顶 */
@@ -55,7 +51,7 @@
 }
 
 .apa-row + .apa-row {
-  border-top: 1px solid var(--apa-rule);
+  border-top: 1px solid var(--hx-line);
 }
 
 .apa-row-main {
@@ -76,19 +72,19 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   padding: 12px;
-  border: 1px solid var(--apa-rule);
+  border: 1px solid var(--hx-line);
   border-radius: 4px;
   background: var(--apa-desk);
 }
 
 .apa-summary dt {
-  color: var(--apa-muted);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
 .apa-summary dd {
   margin: 4px 0 0;
-  color: var(--apa-ink);
+  color: var(--hx-ink);
   font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
@@ -96,7 +92,7 @@
 .apa-field-label {
   display: block;
   margin-bottom: 6px;
-  color: var(--apa-ink);
+  color: var(--hx-ink);
   font-size: 13px;
 }
 
@@ -120,7 +116,7 @@
 }
 
 .apa-history-row + .apa-history-row {
-  border-top: 1px solid var(--apa-rule);
+  border-top: 1px solid var(--hx-line);
 }
 
 .apa-history-main {

@@ -47,7 +47,7 @@ export default function AdminTemplatePolicy() {
   };
 
   return <div>
-    <Typography.Title level={2}>模板积分政策</Typography.Title>
+    <Typography.Title level={3}>模板积分政策</Typography.Title>
     {error && <Alert type="error" showIcon message="政策加载失败" description={error.message || '请稍后重试'} action={<Button onClick={load}>重试</Button>} />}
     <Card title={policy ? `当前版本 v${policy.versionNo}（${POLICY_STATUS_LABELS[policy.status] || policy.status}）` : '模板政策'}>
       {loading ? <Spin /> : <Form form={form} layout="vertical">

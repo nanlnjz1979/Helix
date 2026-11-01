@@ -1,9 +1,9 @@
-.result-page{--rs-ink:#1A2332;--rs-muted:#5C6B7A;--rs-line:#D5DCE6;--rs-surface:#fff;--rs-up:#C7362F;--rs-down:#1F7A4D;width:100%;max-width:none;container-type:inline-size;display:flex;flex-direction:column;gap:20px;color:var(--rs-ink)}
+.result-page{/* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里不再重定义。 */width:100%;max-width:none;container-type:inline-size;display:flex;flex-direction:column;gap:20px;color:var(--hx-ink)}
 .result-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.result-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px 28px;margin:0;padding:0 0 14px;border-bottom:1px solid var(--rs-line)}
+.result-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px 28px;margin:0;padding:0 0 14px;border-bottom:1px solid var(--hx-line)}
 .result-title-group{min-width:0}
 .result-heading h1{margin:0;font-size:24px;font-weight:650;line-height:1.25;text-wrap:balance;overflow-wrap:anywhere}
-.result-run{margin:0;color:var(--rs-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.result-run{margin:0;color:var(--hx-muted);font-size:13px;font-variant-numeric:tabular-nums}
 .result-sheet .result-num{font-variant-numeric:tabular-nums}
 .result-sheet .result-ledger.ant-table-wrapper .ant-table-thead > tr > th,
 .result-sheet .result-ledger.ant-table-wrapper .ant-table-tbody > tr > td{padding:5px 8px;line-height:20px}
@@ -11,44 +11,44 @@
 .result-sheet .result-trades.ant-table-wrapper .ant-table-tbody > tr > td{padding-inline:6px}
 .result-trade-time{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .result-trade-direction{display:inline-flex;align-items:center;font-size:12px;line-height:1}
-.result-trade-direction.buy{color:var(--rs-up)}
-.result-trade-direction.sell{color:var(--rs-down)}
-.result-trade-cashflow.buy{color:var(--rs-up)}
-.result-trade-cashflow.sell{color:var(--rs-down)}
-.result-sheet .result-num.up{color:var(--rs-up)}
-.result-sheet .result-num.down{color:var(--rs-down)}
-.result-range{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:6px 0 0;color:var(--rs-muted);font-size:13px;line-height:1.45}
+.result-trade-direction.buy{color:var(--hx-rise)}
+.result-trade-direction.sell{color:var(--hx-fall)}
+.result-trade-cashflow.buy{color:var(--hx-rise)}
+.result-trade-cashflow.sell{color:var(--hx-fall)}
+.result-sheet .result-num.up{color:var(--hx-rise)}
+.result-sheet .result-num.down{color:var(--hx-fall)}
+.result-range{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:6px 0 0;color:var(--hx-muted);font-size:13px;line-height:1.45}
 .result-facts{display:flex;align-items:stretch;gap:0;margin:0;padding:0;font-size:12px;font-variant-numeric:tabular-nums}
-.result-facts>div{display:flex;min-width:112px;flex-direction:column;justify-content:center;gap:5px;margin-left:18px;padding-left:18px;border-left:1px solid var(--rs-line)}
+.result-facts>div{display:flex;min-width:112px;flex-direction:column;justify-content:center;gap:5px;margin-left:18px;padding-left:18px;border-left:1px solid var(--hx-line)}
 .result-facts>div:first-child{margin-left:0;padding-left:0;border-left:0}
-.result-facts dt{color:var(--rs-muted);font-size:12px;line-height:1.3}
-.result-facts dd{margin:0;color:var(--rs-ink);font-size:16px;font-weight:650;line-height:1.3;white-space:nowrap}
-.result-facts dd.up{color:var(--rs-up)}
-.result-facts dd.down{color:var(--rs-down)}
+.result-facts dt{color:var(--hx-muted);font-size:12px;line-height:1.3}
+.result-facts dd{margin:0;color:var(--hx-ink);font-size:16px;font-weight:650;line-height:1.3;white-space:nowrap}
+.result-facts dd.up{color:var(--hx-rise)}
+.result-facts dd.down{color:var(--hx-fall)}
 .result-analysis-layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
 .result-analysis-layout.no-charts{grid-template-columns:minmax(0,1fr)}
 .result-chart-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
-.result-stage,.result-sheet{background:var(--rs-surface);border:1px solid var(--rs-line)}
+.result-stage,.result-sheet{background:var(--hx-surface);border:1px solid var(--hx-line)}
 .result-stage{display:flex;flex:1;min-height:340px;padding:8px 12px 12px}
 .result-stage>div{display:flex;flex:1;min-width:0}
 .result-stage>div>div{flex:1;min-width:0}
 /* 净值卡片在有叠加时顶部多一条说明：舞台改成纵向排布，图表仍撑满剩余高度。
    叠加条必须 flex:0 0 auto，否则会跟图表平分高度（.result-stage>div 默认 flex:1）。 */
 .result-equity-stage{flex-direction:column;gap:4px}
-.result-equity-stage>.result-overlay-bar{flex:0 0 auto;align-items:center;gap:8px;flex-wrap:wrap;padding:0 0 4px;border-bottom:1px solid var(--rs-line)}
-.result-overlay-name{color:var(--rs-ink);font-size:12px;font-variant-numeric:tabular-nums}
+.result-equity-stage>.result-overlay-bar{flex:0 0 auto;align-items:center;gap:8px;flex-wrap:wrap;padding:0 0 4px;border-bottom:1px solid var(--hx-line)}
+.result-overlay-name{color:var(--hx-ink);font-size:12px;font-variant-numeric:tabular-nums}
 .result-overlay-name b{font-weight:600}
-.result-overlay-note{color:var(--rs-muted);font-size:12px;line-height:1.45}
-.result-overlay-note--error{color:var(--rs-up)}
-.result-overlay-bar .ant-btn{margin-left:auto;color:var(--rs-muted)}
+.result-overlay-note{color:var(--hx-muted);font-size:12px;line-height:1.45}
+.result-overlay-note--error{color:var(--hx-danger)}
+.result-overlay-bar .ant-btn{margin-left:auto;color:var(--hx-muted)}
 .result-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0;padding:0}
-.result-figure{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--rs-surface);border:1px solid var(--rs-line);padding:16px 12px}
-.result-figure-value{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;color:var(--rs-ink)}
-.result-figure.up .result-figure-value{color:var(--rs-up)}
-.result-figure.down .result-figure-value{color:var(--rs-down)}
-.result-figure-label{display:block;margin-top:4px;color:var(--rs-muted);font-size:12px}
-.result-tip-label{cursor:help;border-bottom:1px dotted var(--rs-muted)}
-.result-tip-label:focus-visible{outline:2px solid var(--rs-ink);outline-offset:2px}
+.result-figure{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--hx-surface);border:1px solid var(--hx-line);padding:16px 12px}
+.result-figure-value{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;color:var(--hx-ink)}
+.result-figure.up .result-figure-value{color:var(--hx-rise)}
+.result-figure.down .result-figure-value{color:var(--hx-fall)}
+.result-figure-label{display:block;margin-top:4px;color:var(--hx-muted);font-size:12px}
+.result-tip-label{cursor:help;border-bottom:1px dotted var(--hx-muted)}
+.result-tip-label:focus-visible{outline:2px solid var(--hx-ink);outline-offset:2px}
 .result-tip{display:block;max-width:min(340px,calc(100vw - 32px));line-height:1.55;text-align:left}
 .result-sheet{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:4px 12px 16px}
 .result-sheet .ant-tabs{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
@@ -59,30 +59,30 @@
 .result-sheet .ant-tabs-tabpane-active{display:flex;flex:1 1 auto;flex-direction:column;height:100%;min-width:0;min-height:0}
 .result-tab-content{display:flex;flex:1;flex-direction:column;gap:8px;width:100%;min-height:0}
 .result-ledger-scroll{flex:1;min-height:120px;overflow:auto}
-.result-pagination{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;border-top:1px solid var(--rs-line);color:var(--rs-muted);font-size:12px}
+.result-pagination{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;border-top:1px solid var(--hx-line);color:var(--hx-muted);font-size:12px}
 .result-pagination-actions{display:flex;align-items:center;gap:4px}
 .result-pagination-actions .ant-btn{width:28px;height:28px;padding:0}
-.result-pagination-current{min-width:54px;text-align:center;font-variant-numeric:tabular-nums;color:var(--rs-ink)}
-.result-fold{background:var(--rs-surface);border:1px solid var(--rs-line)}
-.result-fold summary{cursor:pointer;padding:14px 16px;font-size:14px;color:var(--rs-ink)}
-.result-fold summary:focus-visible{outline:2px solid var(--rs-ink);outline-offset:-2px}
+.result-pagination-current{min-width:54px;text-align:center;font-variant-numeric:tabular-nums;color:var(--hx-ink)}
+.result-fold{background:var(--hx-surface);border:1px solid var(--hx-line)}
+.result-fold summary{cursor:pointer;padding:14px 16px;font-size:14px;color:var(--hx-ink)}
+.result-fold summary:focus-visible{outline:2px solid var(--hx-ink);outline-offset:-2px}
 .result-fold-body{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
 .result-more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 32px;padding:4px 16px 16px}
-.result-metric-group h2{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--rs-muted)}
+.result-metric-group h2{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--hx-muted)}
 .result-metric-group dl{margin:0}
-.result-metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px;padding:7px 0;border-top:1px solid var(--rs-line)}
-.result-metric-group dt{margin:0;color:var(--rs-ink);font-size:13px}
-.result-metric-group dd{margin:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--rs-ink)}
-.result-metric-group dd.up{color:var(--rs-up)}
-.result-metric-group dd.down{color:var(--rs-down)}
-.result-fold .ant-card{border-color:var(--rs-line);border-radius:0;box-shadow:none}
+.result-metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px;padding:7px 0;border-top:1px solid var(--hx-line)}
+.result-metric-group dt{margin:0;color:var(--hx-ink);font-size:13px}
+.result-metric-group dd{margin:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--hx-ink)}
+.result-metric-group dd.up{color:var(--hx-rise)}
+.result-metric-group dd.down{color:var(--hx-fall)}
+.result-fold .ant-card{border-color:var(--hx-line);border-radius:0;box-shadow:none}
 @container (max-width:920px){
   .result-analysis-layout{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:720px){
   .result-heading{grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
   .result-facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
-  .result-facts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;margin:0;padding:7px 0;border-top:1px solid var(--rs-line);border-left:0}
+  .result-facts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;margin:0;padding:7px 0;border-top:1px solid var(--hx-line);border-left:0}
   .result-facts>div:first-child{padding-top:0;border-top:0}
   .result-facts dd{font-size:14px}
   .result-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -94,39 +94,30 @@
 }
 
 /* ── 夜间模式 ─────────────────────────────────────── */
-.workspace-theme-dark .result-page{
-  --rs-ink:#EDF5F3;
-  --rs-muted:#9AACAE;
-  --rs-line:#26353A;
-  --rs-surface:#111A1E;
-  --rs-up:#ff7875;
-  --rs-down:#73d13d;
-}
-
 /* ── 个股盈亏分布（③.5 区块）──────────────────────── */
 /* 左 treemap / 右 Top5 榜单。列宽必须跟上面的 .result-analysis-layout 一致，
    两栏（成交明细表 / 盈亏榜）的左右边缘才会对齐。 */
 .result-pnl-layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:16px;align-items:stretch;min-width:0}
-.result-pnl-status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:180px;color:var(--rs-muted);font-size:13px}
+.result-pnl-status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:180px;color:var(--hx-muted);font-size:13px}
 .result-pnl-treemap{min-height:360px}
-.result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--rs-surface);border:1px solid var(--rs-line);container-type:inline-size}
+.result-pnl-board{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;background:var(--hx-surface);border:1px solid var(--hx-line);container-type:inline-size}
 /* 只在统计被截断时出现（图例已按反馈去掉）。 */
-.result-pnl-note{margin:0;color:var(--rs-muted);font-size:12px;line-height:1.6}
+.result-pnl-note{margin:0;color:var(--hx-muted);font-size:12px;line-height:1.6}
 .result-pnl-rank{display:flex;flex-direction:column;gap:6px;min-width:0}
-.result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--rs-muted)}
-.result-pnl-rank-empty{margin:0;font-size:12px;color:var(--rs-muted)}
+.result-pnl-rank-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--hx-muted)}
+.result-pnl-rank-empty{margin:0;font-size:12px;color:var(--hx-muted)}
 .result-pnl-rank-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
 /* 五列等分：跟上面「成交明细」表的列距节奏一致，把面板宽度铺满，不再出现
    「代码—数字」之间一个孤立的大空档。min-content 兜底，任何一列都不会被压到
    放不下内容（之前用 minmax(0,1fr) 时代码列会被挤成 0，整列代码消失）。 */
 .result-pnl-rank-item{display:grid;grid-template-columns:repeat(5,minmax(min-content,1fr));align-items:baseline;gap:4px 10px;width:100%;padding:5px 8px;border:1px solid transparent;border-radius:4px;background:none;font:inherit;text-align:left;cursor:pointer}
-.result-pnl-rank-item:hover,.result-pnl-rank-item:focus-visible{border-color:var(--rs-line);background:var(--rs-surface)}
-.result-pnl-rank-symbol{overflow:hidden;font-variant-numeric:tabular-nums;color:var(--rs-ink);text-overflow:ellipsis;white-space:nowrap}
-.result-pnl-rank-return,.result-pnl-rank-meta,.result-pnl-rank-hold{font-size:12px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums;text-align:right}
-.result-pnl-rank-return{color:var(--rs-ink)}
+.result-pnl-rank-item:hover,.result-pnl-rank-item:focus-visible{border-color:var(--hx-line);background:var(--hx-surface)}
+.result-pnl-rank-symbol{overflow:hidden;font-variant-numeric:tabular-nums;color:var(--hx-ink);text-overflow:ellipsis;white-space:nowrap}
+.result-pnl-rank-return,.result-pnl-rank-meta,.result-pnl-rank-hold{font-size:12px;white-space:nowrap;color:var(--hx-muted);font-variant-numeric:tabular-nums;text-align:right}
+.result-pnl-rank-return{color:var(--hx-ink)}
 .result-pnl-rank-value{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
-.result-pnl-rank--up .result-pnl-rank-value,.result-pnl-rank--up .result-pnl-rank-return{color:var(--rs-up)}
-.result-pnl-rank--down .result-pnl-rank-value,.result-pnl-rank--down .result-pnl-rank-return{color:var(--rs-down)}
+.result-pnl-rank--up .result-pnl-rank-value,.result-pnl-rank--up .result-pnl-rank-return{color:var(--hx-rise)}
+.result-pnl-rank--down .result-pnl-rank-value,.result-pnl-rank--down .result-pnl-rank-return{color:var(--hx-fall)}
 
 /* 容器查询必须排在基础规则之后：同优先级下后写的胜，写在前面的那份会被上面的两栏定义盖掉。 */
 @container (max-width:920px){

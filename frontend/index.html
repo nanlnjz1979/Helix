@@ -11,6 +11,16 @@
   <body>
     <noscript>需要启用 JavaScript 才能使用 Helix 量化。</noscript>
     <div id="root"></div>
+    <!-- 主题令牌在 CSS 里按 [data-helix-theme] 切换。这里先同步落一次属性，
+         避免模块脚本加载完成前先闪一帧浅色（令牌与 theme/theme.js 共用同一个键）。 -->
+    <script>
+      try {
+        var stored = window.localStorage.getItem('helix-theme');
+        document.documentElement.dataset.helixTheme = stored === 'dark' ? 'dark' : 'light';
+      } catch (error) {
+        document.documentElement.dataset.helixTheme = 'light';
+      }
+    </script>
     <script type="module" src="/src/index.js"></script>
   </body>
 </html>

@@ -2,26 +2,18 @@
    与 indicatorGuide.css / workspaceTheme.css 保持同一套视觉：直角、无投影、左对齐。
    配色一律走变量，夜间选择器与 workspaceTheme.css 对齐，避免浅底浅字。 */
 .help-center {
-  --help-ink: #1A2332;
-  --help-muted: #5C6B7A;
-  --help-line: #D5DCE6;
-  --help-surface: #fff;
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里只保留页面特有的浅底色。 */
   --help-soft: #F7F9FB;
-  --help-focus: #1A2332;
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
   gap: 36px;
   align-items: start;
   max-width: 1120px;
-  color: var(--help-ink);
+  color: var(--hx-ink);
 }
+/* 夜间只覆盖页面特有的浅底色，其余 --hx-* 令牌已随主题切换。 */
 .workspace-theme-dark .help-center {
-  --help-ink: #edf5f3;
-  --help-muted: #9aacae;
-  --help-line: #26353a;
-  --help-surface: #111a1e;
   --help-soft: #0e171a;
-  --help-focus: #E8EDF2;
 }
 
 /* 左侧目录 */
@@ -35,7 +27,7 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: .04em;
-  color: var(--help-muted);
+  color: var(--hx-muted);
 }
 .help-toc ul {
   margin: 0;
@@ -47,25 +39,25 @@
 .help-toc a {
   display: block;
   padding: 7px 10px;
-  color: var(--help-muted);
+  color: var(--hx-muted);
   text-decoration: none;
   border-left: 2px solid transparent;
 }
 .help-toc a:hover {
-  color: var(--help-ink);
+  color: var(--hx-ink);
   background: var(--help-soft);
 }
 .help-toc a.is-active {
-  color: var(--help-ink);
+  color: var(--hx-ink);
   font-weight: 600;
-  border-left-color: var(--help-focus);
+  border-left-color: var(--hx-ink);
   background: var(--help-soft);
 }
 .help-toc a:focus-visible,
 .help-main a:focus-visible,
 .help-main button:focus-visible,
 .help-main input:focus-visible {
-  outline: 2px solid var(--help-focus);
+  outline: 2px solid var(--hx-ink);
   outline-offset: 2px;
 }
 
@@ -83,7 +75,7 @@
   font-size: 17px;
   font-weight: 600;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--help-line);
+  border-bottom: 1px solid var(--hx-line);
   scroll-margin-top: 80px;
 }
 .help-main h3 {
@@ -101,16 +93,16 @@
   font-size: 12.5px;
   padding: 1px 5px;
   background: var(--help-soft);
-  border: 1px solid var(--help-line);
+  border: 1px solid var(--hx-line);
 }
 .help-lead {
-  color: var(--help-muted);
+  color: var(--hx-muted);
   margin: 0 0 4px;
 }
 
 /* 提示块：只在真会踩坑的地方用，控制密度 */
 .help-callout {
-  border-left: 3px solid var(--help-focus);
+  border-left: 3px solid var(--hx-ink);
   background: var(--help-soft);
   padding: 12px 14px;
   margin: 16px 0;
@@ -130,8 +122,8 @@
 .help-steps > li {
   position: relative;
   padding: 14px 16px 14px 52px;
-  border: 1px solid var(--help-line);
-  background: var(--help-surface);
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
 }
 .help-steps > li::before {
   counter-increment: help-step;
@@ -143,8 +135,8 @@
   height: 24px;
   display: grid;
   place-items: center;
-  background: var(--help-focus);
-  color: var(--help-surface);
+  background: var(--hx-ink);
+  color: var(--hx-surface);
   font-size: 13px;
   font-weight: 600;
 }
@@ -154,22 +146,22 @@
 }
 .help-steps p {
   margin: 0;
-  color: var(--help-muted);
+  color: var(--hx-muted);
 }
 
 /* 搜索框 */
 .help-search {
   width: min(360px, 100%);
   height: 36px;
-  border: 1px solid var(--help-line);
-  background: var(--help-surface);
-  color: var(--help-ink);
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
+  color: var(--hx-ink);
   padding: 0 10px;
   font: inherit;
   margin: 6px 0 14px;
 }
 .help-empty {
-  color: var(--help-muted);
+  color: var(--hx-muted);
   font-size: 14px;
 }
 
@@ -189,7 +181,7 @@
   }
   .help-toc a {
     border-left: 0;
-    border: 1px solid var(--help-line);
+    border: 1px solid var(--hx-line);
   }
 }
 
@@ -210,12 +202,12 @@
   display: block;
   width: 100%;
   height: auto;
-  border: 1px solid var(--help-line);
+  border: 1px solid var(--hx-line);
 }
 
 .help-figures figcaption {
   margin-top: 6px;
-  color: var(--help-muted);
+  color: var(--hx-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -234,7 +226,7 @@
   align-items: flex-start;
   gap: 8px;
   cursor: pointer;
-  color: var(--help-ink);
+  color: var(--hx-ink);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -244,12 +236,12 @@
   margin: 3px 0 0;
   width: 15px;
   height: 15px;
-  accent-color: var(--help-focus);
+  accent-color: var(--hx-ink);
   cursor: pointer;
 }
 
 .help-checklist-count {
   margin-top: 12px;
-  color: var(--help-muted);
+  color: var(--hx-muted);
   font-size: 13px;
 }

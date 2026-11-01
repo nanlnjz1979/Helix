@@ -1,0 +1,88 @@
+/*
+ * Helix 视觉令牌唯一真相源。
+ *
+ * 之前 12 个页面 CSS 各自定义 --ms-ink / --dash-ink / --bt-ink 等重复变量，
+ * 字面值相同但作用域割裂，改一处要改 12 处，语义容易漂移。本文件把这些收敛成
+ * 一份 --hx-* 令牌，页面只引用不重定义。
+ *
+ * 明暗两套通过 [data-helix-theme] 选择器切换，与 theme/theme.js 里
+ * document.documentElement.dataset.helixTheme 的写法对齐，无需额外 JS。
+ *
+ * 语义分组（不要混用）：
+ *   - 中性色   --hx-canvas / surface / raised / ink / muted / faint / line
+ *   - 品牌色   --hx-brand / brand-text / brand-soft   （主操作色，不是涨跌色）
+ *   - 方向色   --hx-rise / --hx-fall                  （价格方向：正/负）
+ *   - 状态色   --hx-success / danger / run / wait / idle （任务状态：成/败/行）
+ *   - 图表色   --hx-chart-equity / baseline / drawdown
+ *
+ * 方向色与状态色虽然色相接近，但语义完全不同，靠「形态」区分：
+ *   - 方向色只用于带正负号的数字（+1.56% / -0.42）
+ *   - 状态色只用于状态标签、状态圆点、Tag
+ * 两者不出现在同一视觉单元内。
+ */
+
+:root {
+  /* ── 中性色：画布与文字 ───────────────────────────── */
+  --hx-canvas: #E8EDF2;
+  --hx-surface: #FFFFFF;
+  --hx-surface-raised: #F3F7FA;
+  --hx-ink: #1A2332;
+  --hx-muted: #5C6B7A;
+  --hx-faint: #8A97A6;
+  --hx-line: #D5DCE6;
+
+  /* ── 品牌色：主操作色 ─────────────────────────────── */
+  /* 浅色下取深一档的绿，保证白字按钮对比度 ≥4.5:1（#32F08C 在白底只有 1.5:1） */
+  --hx-brand: #0A804F;
+  --hx-brand-text: #0B7A47;
+  --hx-brand-soft: rgba(10, 128, 79, 0.10);
+
+  /* ── 方向色：价格方向（A 股习惯，红涨绿跌）───────── */
+  --hx-rise: #C7362F;
+  --hx-fall: #1F7A4D;
+
+  /* ── 状态色：任务状态 ─────────────────────────────── */
+  --hx-success: #237804;
+  --hx-danger: #cf1322;
+  --hx-run: #1677ff;
+  --hx-wait: #d48806;
+  --hx-idle: #b3bfca;
+
+  /* ── 图表色 ───────────────────────────────────────── */
+  --hx-chart-equity: #1677ff;
+  --hx-chart-baseline: #98A6B3;
+  --hx-chart-drawdown: #cf1322;
+}
+
+[data-helix-theme='dark'] {
+  /* ── 中性色：画布与文字 ───────────────────────────── */
+  --hx-canvas: #0B1114;
+  --hx-surface: #111A1E;
+  --hx-surface-raised: #162126;
+  --hx-ink: #EDF5F3;
+  --hx-muted: #9AACAE;
+  --hx-faint: #687C80;
+  --hx-line: #26353A;
+
+  /* ── 品牌色：主操作色 ─────────────────────────────── */
+  /* 深底上荧光绿对比度 11.7:1，可直接作为按钮底；按钮文字须用深色 */
+  --hx-brand: #32F08C;
+  --hx-brand-text: #32F08C;
+  --hx-brand-soft: rgba(50, 240, 140, 0.14);
+
+  /* ── 方向色：价格方向 ─────────────────────────────── */
+  --hx-rise: #ff7875;
+  --hx-fall: #73d13d;
+
+  /* ── 状态色：任务状态 ─────────────────────────────── */
+  --hx-success: #73d13d;
+  --hx-danger: #ff7875;
+  --hx-run: #69b1ff;
+  --hx-wait: #ffc53d;
+  --hx-idle: #5c6b7a;
+
+  /* ── 图表色 ───────────────────────────────────────── */
+  --hx-chart-equity: #69b1ff;
+  --hx-chart-baseline: #5C6B7A;
+  --hx-chart-drawdown: #ff7875;
+}

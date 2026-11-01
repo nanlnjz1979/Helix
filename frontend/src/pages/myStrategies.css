@@ -1,19 +1,13 @@
 .ms-page {
-  --ms-ink: #1A2332;
-  --ms-scale: #5C6B7A;
-  --ms-rule: #D5DCE6;
-  --ms-paper: #FFFFFF;
-  --ms-desk: #E8EDF2;
-  --ms-up: #C7362F;
-  --ms-down: #1F7A4D;
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里只保留页面特有的悬停态。 */
   /* 悬停态：底色和描边一起变。只改描边在深色下几乎看不出来。
-     底色要比桌面色(--ms-desk #E8EDF2)浅一档，卡片才不会糊进背景。 */
+     底色要比画布色(--hx-canvas)浅一档，卡片才不会糊进背景。 */
   --ms-card-hover: #EDF2F8;
   --ms-rule-hover: #8A97A6;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  color: var(--ms-ink);
+  color: var(--hx-ink);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -29,7 +23,7 @@
 
 .ms-heading h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.3;
   text-wrap: balance;
@@ -37,8 +31,8 @@
 
 .ms-heading p {
   margin: 6px 0 0;
-  color: var(--ms-scale);
-  font-size: 13px;
+  color: var(--hx-muted);
+  font-size: 14px;
   line-height: 1.5;
   max-width: 36rem;
 }
@@ -57,19 +51,19 @@
 }
 
 .ms-actions .ant-btn-default {
-  border-color: var(--ms-rule);
-  color: var(--ms-ink);
-  background: var(--ms-paper);
+  border-color: var(--hx-line);
+  color: var(--hx-ink);
+  background: var(--hx-surface);
 }
 
 .ms-actions .ant-btn-default:hover:not(:disabled) {
-  border-color: var(--ms-ink) !important;
-  color: var(--ms-ink) !important;
+  border-color: var(--hx-ink) !important;
+  color: var(--hx-ink) !important;
 }
 
 .ms-actions .ant-btn-primary {
-  background: var(--ms-ink);
-  border-color: var(--ms-ink);
+  background: var(--hx-ink);
+  border-color: var(--hx-ink);
 }
 
 .ms-actions .ant-btn-primary:hover:not(:disabled) {
@@ -78,14 +72,14 @@
 }
 
 .ms-actions .ms-link-btn.ant-btn {
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   border: 0;
   background: transparent;
   padding-inline: 8px;
 }
 
 .ms-actions .ms-link-btn.ant-btn:hover:not(:disabled) {
-  color: var(--ms-ink) !important;
+  color: var(--hx-ink) !important;
   background: transparent !important;
 }
 
@@ -96,8 +90,8 @@
   gap: 12px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  background: var(--ms-paper);
-  border: 1px solid var(--ms-rule);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
 }
 
 .ms-filters {
@@ -110,7 +104,7 @@
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   height: 30px;
   padding: 0 10px;
   font-size: 13px;
@@ -127,17 +121,17 @@
 }
 
 .ms-filter:hover {
-  color: var(--ms-ink);
+  color: var(--hx-ink);
 }
 
 .ms-filter.active {
-  color: var(--ms-ink);
-  border-color: var(--ms-rule);
+  color: var(--hx-ink);
+  border-color: var(--hx-line);
   background: #F4F7FA;
 }
 
 .ms-filter:focus-visible {
-  outline: 2px solid var(--ms-ink);
+  outline: 2px solid var(--hx-ink);
   outline-offset: 2px;
 }
 
@@ -145,25 +139,25 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
 .ms-sort .ant-select-selector {
   border-radius: 0 !important;
-  border-color: var(--ms-rule) !important;
+  border-color: var(--hx-line) !important;
   box-shadow: none !important;
 }
 
 .ms-alert .ant-alert {
   border-radius: 0;
-  border-color: var(--ms-rule);
-  background: var(--ms-paper);
+  border-color: var(--hx-line);
+  background: var(--hx-surface);
 }
 
 .ms-skeleton {
-  background: var(--ms-paper);
-  border: 1px solid var(--ms-rule);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
   padding: 20px;
   display: grid;
   gap: 14px;
@@ -187,8 +181,8 @@
 }
 
 .ms-empty {
-  background: var(--ms-paper);
-  border: 1px solid var(--ms-rule);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
   padding: 48px 24px;
   text-align: center;
 }
@@ -205,7 +199,7 @@
 
 .ms-empty p {
   margin: 0 0 18px;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
@@ -220,8 +214,8 @@
 
 .ms-card {
   min-width: 0;
-  background: var(--ms-paper);
-  border: 1px solid var(--ms-rule);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
   display: flex;
   flex-direction: column;
   padding: 16px;
@@ -256,7 +250,7 @@
 }
 
 .ms-card-body:focus-visible {
-  outline: 2px solid var(--ms-ink);
+  outline: 2px solid var(--hx-ink);
   outline-offset: 2px;
 }
 
@@ -288,15 +282,15 @@
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--ms-rule);
-  color: var(--ms-scale);
+  border: 1px solid var(--hx-line);
+  color: var(--hx-muted);
   font-size: 12px;
   line-height: 1;
   background: #F4F7FA;
 }
 
 .ms-status.active {
-  color: var(--ms-down);
+  color: var(--hx-success);
   border-color: #B7D4C4;
   background: #F2F8F5;
 }
@@ -308,15 +302,16 @@
 }
 
 .ms-status.archived {
-  color: var(--ms-scale);
+  color: var(--hx-muted);
 }
 
 .ms-card-desc {
   margin: 0 0 12px;
-  color: var(--ms-scale);
-  font-size: 13px;
+  color: var(--hx-muted);
+  font-size: 14px;
   line-height: 1.5;
-  height: 3.9em;
+  /* 固定三行高度，保证同排卡片描述区对齐。3 行 × 1.5 行高 = 4.5em。 */
+  height: 4.5em;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -339,7 +334,7 @@
   height: 20px;
   padding: 0 8px;
   background: #EEF3F7;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   font-size: 11px;
   line-height: 1;
 }
@@ -355,8 +350,8 @@
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px 0;
-  border-top: 1px solid var(--ms-rule);
-  border-bottom: 1px solid var(--ms-rule);
+  border-top: 1px solid var(--hx-line);
+  border-bottom: 1px solid var(--hx-line);
 }
 
 .ms-metric {
@@ -370,12 +365,12 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  color: var(--ms-ink);
+  color: var(--hx-ink);
   line-height: 1.2;
 }
 
-.ms-metric b.up { color: var(--ms-up); }
-.ms-metric b.down { color: var(--ms-down); }
+.ms-metric b.up { color: var(--hx-rise); }
+.ms-metric b.down { color: var(--hx-fall); }
 .ms-metric b.empty {
   color: #A0ADB8;
   font-weight: 500;
@@ -384,7 +379,7 @@
 .ms-metric span {
   display: block;
   margin-top: 4px;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
@@ -393,7 +388,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 8px 12px;
   margin-bottom: 14px;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   font-size: 12px;
   text-align: left;
 }
@@ -406,7 +401,7 @@
 .ms-meta strong {
   display: block;
   margin-top: 2px;
-  color: var(--ms-ink);
+  color: var(--hx-ink);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -442,19 +437,19 @@
 }
 
 .ms-card-actions .ant-btn-default {
-  border-color: var(--ms-rule);
-  color: var(--ms-ink);
-  background: var(--ms-paper);
+  border-color: var(--hx-line);
+  color: var(--hx-ink);
+  background: var(--hx-surface);
 }
 
 .ms-card-actions .ant-btn-default:hover:not(:disabled) {
-  border-color: var(--ms-ink) !important;
-  color: var(--ms-ink) !important;
+  border-color: var(--hx-ink) !important;
+  color: var(--hx-ink) !important;
 }
 
 .ms-card-actions .ant-btn-primary {
-  background: var(--ms-ink);
-  border-color: var(--ms-ink);
+  background: var(--hx-ink);
+  border-color: var(--hx-ink);
 }
 
 .ms-card-actions .ant-btn-primary:hover:not(:disabled) {
@@ -468,7 +463,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  color: var(--ms-scale);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 
@@ -502,14 +497,8 @@
 }
 
 /* ── 夜间模式 ─────────────────────────────────────── */
+/* 夜间悬停态：--hx-* 令牌已随主题切换，这里只覆盖页面特有的两个悬停值。 */
 .workspace-theme-dark .ms-page {
-  --ms-ink: #EDF5F3;
-  --ms-scale: #9AACAE;
-  --ms-rule: #26353A;
-  --ms-paper: #111A1E;
-  --ms-desk: #0B1114;
-  --ms-up: #ff7875;
-  --ms-down: #73d13d;
   --ms-card-hover: #1B272C;
   --ms-rule-hover: #46585F;
 }

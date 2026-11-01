@@ -26,7 +26,8 @@ const formatDate = (value) => (value ? new Date(value).toLocaleString() : '--');
 const formatPercent = (value) => (value === null || value === undefined ? '--' : `${(value * 100).toFixed(2)}%`);
 const percentTone = (value) => {
   if (value === null || value === undefined) return undefined;
-  return value >= 0 ? 'var(--st-up)' : 'var(--st-down)';
+  // 方向色：正收益红、负收益绿（A 股习惯）。与状态色分开，勿复用 --hx-success/--hx-danger。
+  return value >= 0 ? 'var(--hx-rise)' : 'var(--hx-fall)';
 };
 
 export default function AdminStrategies() {

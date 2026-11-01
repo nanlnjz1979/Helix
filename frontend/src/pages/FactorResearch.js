@@ -881,7 +881,7 @@ export default function FactorResearch() {
 
   return <main className="factor-research-page">
     <header className="factor-page-header">
-      <div><Title level={2}>因子研究</Title><Text type="secondary">行情因子与横截面预测能力评价</Text></div>
+      <div><Title level={3}>因子研究</Title><Text type="secondary">行情因子与横截面预测能力评价</Text></div>
       <Button aria-label="刷新因子研究" icon={<ReloadOutlined />} onClick={load} loading={loadState.loading}>刷新</Button>
     </header>
     {loadState.error && <Alert type="error" showIcon message="因子研究数据加载失败" description={errorText(loadState.error)} action={<Button onClick={load}>重试</Button>} />}

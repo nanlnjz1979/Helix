@@ -1,13 +1,6 @@
 /* 策略管理页：等宽数字、2px 直角，涨跌色走变量以适配明暗主题。 */
 .admin-strategies-page {
-  --st-up: #237804;
-  --st-down: #cf1322;
   font-variant-numeric: tabular-nums;
-}
-
-.admin-theme-dark .admin-strategies-page {
-  --st-up: #ff7875;
-  --st-down: #73d13d;
 }
 
 .admin-strategies-page .st-head {

@@ -1,19 +1,7 @@
 .system-monitor {
-  --sys-ink: #1A2332;
-  --sys-muted: #5C6B7A;
-  --sys-line: #D5DCE6;
-  --sys-surface: #fff;
-  --sys-subtle: #F3F7FA;
+  /* 配色统一走 theme/tokens.css 的 --hx-* 令牌，这里不再重定义。 */
   width: 100%;
-  color: var(--sys-ink);
-}
-
-.admin-theme-dark .system-monitor {
-  --sys-ink: #EDF5F3;
-  --sys-muted: #9AACAE;
-  --sys-line: #26353A;
-  --sys-surface: #111A1E;
-  --sys-subtle: #162126;
+  color: var(--hx-ink);
 }
 
 /* ── 面板栅格 ─────────────────────────────────────── */
@@ -26,9 +14,9 @@
 .sys-panel {
   min-width: 0;
   padding: 16px 18px;
-  border: 1px solid var(--sys-line);
+  border: 1px solid var(--hx-line);
   border-radius: 2px;
-  background: var(--sys-surface);
+  background: var(--hx-surface);
 }
 
 .sys-span {
@@ -45,13 +33,13 @@
 
 .sys-panel-head h3 {
   margin: 0;
-  color: var(--sys-ink);
+  color: var(--hx-ink);
   font-size: 14px;
   font-weight: 600;
 }
 
 .sys-panel-hint {
-  color: var(--sys-muted);
+  color: var(--hx-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -66,8 +54,8 @@
 .sys-subhead {
   margin: 16px 0 8px;
   padding-top: 14px;
-  border-top: 1px solid var(--sys-line);
-  color: var(--sys-muted);
+  border-top: 1px solid var(--hx-line);
+  color: var(--hx-muted);
   font-size: 12px;
 }
 
@@ -84,7 +72,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
-  border-top: 1px solid var(--sys-line);
+  border-top: 1px solid var(--hx-line);
   font-size: 13px;
 }
 
@@ -114,13 +102,13 @@
 
 .sys-service-name {
   min-width: 150px;
-  color: var(--sys-ink);
+  color: var(--hx-ink);
   font-weight: 500;
 }
 
 .sys-empty {
   padding: 14px 0;
-  color: var(--sys-muted);
+  color: var(--hx-muted);
   font-size: 13px;
 }
 

@@ -5,7 +5,7 @@
 .faq-question {
   font-size: 14px;
   font-weight: 500;
-  color: var(--help-ink);
+  color: var(--hx-ink);
 }
 
 /* antd Collapse：去掉默认圆角与投影，改成扁平方块 */
@@ -15,17 +15,17 @@
 }
 .help-center .ant-collapse-item {
   margin-bottom: 8px;
-  border: 1px solid var(--help-line);
+  border: 1px solid var(--hx-line);
   border-radius: 0;
   overflow: hidden;
-  background: var(--help-surface);
+  background: var(--hx-surface);
 }
 .help-center .ant-collapse-item:last-child {
-  border-bottom: 1px solid var(--help-line);
+  border-bottom: 1px solid var(--hx-line);
 }
 .help-center .ant-collapse-header {
   padding: 12px 44px 12px 14px;
-  background: var(--help-surface);
+  background: var(--hx-surface);
   border-radius: 0;
   align-items: center;
 }
@@ -33,13 +33,13 @@
   background: var(--help-soft);
 }
 .help-center .ant-collapse-header-text {
-  color: var(--help-ink);
+  color: var(--hx-ink);
 }
 .help-center .ant-collapse-expand-icon {
-  color: var(--help-muted);
+  color: var(--hx-muted);
 }
 .help-center .ant-collapse-content {
-  border-top: 1px solid var(--help-line);
+  border-top: 1px solid var(--hx-line);
   background: var(--help-soft);
 }
 .help-center .ant-collapse-content-box {
@@ -50,36 +50,36 @@
   margin: 0;
   font-size: 14px;
   line-height: 1.8;
-  color: var(--help-ink);
+  color: var(--hx-ink);
 }
 .faq-links {
   margin: 10px 0 0;
   font-size: 13px;
-  color: var(--help-muted);
+  color: var(--hx-muted);
 }
 .faq-links a {
   margin-left: 8px;
-  color: var(--help-ink);
+  color: var(--hx-ink);
   text-decoration: none;
-  border-bottom: 1px solid var(--help-line);
+  border-bottom: 1px solid var(--hx-line);
 }
 .faq-links a:hover {
-  border-bottom-color: var(--help-ink);
+  border-bottom-color: var(--hx-ink);
 }
 
 .faq-copy-link {
   margin-top: 12px;
-  border: 1px solid var(--help-line);
-  background: var(--help-surface);
-  color: var(--help-muted);
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
+  color: var(--hx-muted);
   font: inherit;
   font-size: 12px;
   padding: 3px 10px;
   cursor: pointer;
 }
 .faq-copy-link:hover {
-  color: var(--help-ink);
-  border-color: var(--help-ink);
+  color: var(--hx-ink);
+  border-color: var(--hx-ink);
 }
 
 /* 深链定位到某一题时，留出顶部间距，避免被吸顶元素压住 */

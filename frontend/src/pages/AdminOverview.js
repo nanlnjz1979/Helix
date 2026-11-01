@@ -137,8 +137,8 @@ export default function AdminOverview() {
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}><Card className="ov-kpi"><Statistic title={<>回测总数 <span className="ov-caliber">累计</span></>} value={formatNumber(runs.total)} /></Card></Col>
         <Col xs={24} sm={12} lg={6}><Card className="ov-kpi"><Statistic title={<>队列等待 <span className="ov-caliber">当前</span></>} value={formatNumber(runs.queueWaiting)} /></Card></Col>
-        <Col xs={24} sm={12} lg={6}><Card className="ov-kpi"><Statistic title={<>失败 <span className="ov-caliber">近24h</span></>} value={formatNumber(runs.failedLast24h)} valueStyle={runs.failedLast24h ? { color: 'var(--ov-bad)' } : undefined} /></Card></Col>
-        <Col xs={24} sm={12} lg={6}><Card className="ov-kpi"><Statistic title={<>超时 <span className="ov-caliber">近24h</span></>} value={formatNumber(runs.timedOutLast24h)} valueStyle={runs.timedOutLast24h ? { color: 'var(--ov-bad)' } : undefined} /></Card></Col>
+        <Col xs={24} sm={12} lg={6}><Card className="ov-kpi"><Statistic title={<>失败 <span className="ov-caliber">近24h</span></>} value={formatNumber(runs.failedLast24h)} valueStyle={runs.failedLast24h ? { color: 'var(--hx-danger)' } : undefined} /></Card></Col>
+        <Col xs={24} sm={12} lg={6}><Card className="ov-kpi"><Statistic title={<>超时 <span className="ov-caliber">近24h</span></>} value={formatNumber(runs.timedOutLast24h)} valueStyle={runs.timedOutLast24h ? { color: 'var(--hx-danger)' } : undefined} /></Card></Col>
       </Row>
 
       <div className="ov-grid">
@@ -174,15 +174,15 @@ export default function AdminOverview() {
           <Card title="Outbox" className="ov-panel">
             <Space size="large">
               <Statistic title="待发布" value={formatNumber(outbox.pending)} />
-              <Statistic title="失败" value={formatNumber(outbox.failed)} valueStyle={outbox.failed ? { color: 'var(--ov-bad)' } : undefined} />
+              <Statistic title="失败" value={formatNumber(outbox.failed)} valueStyle={outbox.failed ? { color: 'var(--hx-danger)' } : undefined} />
             </Space>
             <div className="ov-note">{outbox.oldestPendingAt ? `最早待发布：${dayjs(outbox.oldestPendingAt).format('MM-DD HH:mm')}` : '无待发布'}</div>
           </Card>
           <Card title="积分与数据质量" className="ov-panel">
             <Space size="large" wrap>
               <Statistic title="冻结积分" value={formatNumber(settlement.heldPoints)} />
-              <Statistic title="未对账运行" value={formatNumber(settlement.unreconciledRuns)} valueStyle={settlement.unreconciledRuns ? { color: 'var(--ov-warn)' } : undefined} />
-              <Statistic title="质量告警" value={formatNumber(quality.warningResultsLast24h)} valueStyle={quality.warningResultsLast24h ? { color: 'var(--ov-warn)' } : undefined} />
+              <Statistic title="未对账运行" value={formatNumber(settlement.unreconciledRuns)} valueStyle={settlement.unreconciledRuns ? { color: 'var(--hx-wait)' } : undefined} />
+              <Statistic title="质量告警" value={formatNumber(quality.warningResultsLast24h)} valueStyle={quality.warningResultsLast24h ? { color: 'var(--hx-wait)' } : undefined} />
             </Space>
           </Card>
         </div>
