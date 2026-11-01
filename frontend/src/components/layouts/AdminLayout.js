@@ -144,8 +144,22 @@ const AdminLayout = ({ children }) => {
       algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
       // 与工作台共用同一套品牌色与状态色，避免后台和工作台是两套主色。
       token: dark
-        ? { colorPrimary: '#32F08C', colorTextLightSolid: '#0B1114', colorSuccess: '#73d13d', colorError: '#ff7875', colorWarning: '#ffc53d', colorInfo: '#69b1ff' }
-        : { colorPrimary: '#0A804F', colorSuccess: '#237804', colorError: '#cf1322', colorWarning: '#d48806', colorInfo: '#1677ff' }
+        ? { colorPrimary: '#32F08C', colorSuccess: '#73d13d', colorError: '#ff7875', colorWarning: '#ffc53d', colorInfo: '#69b1ff' }
+        : { colorPrimary: '#0A804F', colorSuccess: '#237804', colorError: '#cf1322', colorWarning: '#d48806', colorInfo: '#1677ff' },
+      // 夜间品牌绿是荧光绿，主按钮文字要转深色。用 Button 的组件级令牌，
+      // 不用全局 colorTextLightSolid —— 后者是暗色 Menu 文字色的来源，
+      // 改成深色会让侧栏菜单项在深色侧栏上几乎看不见。
+      components: {
+        Button: { primaryColor: dark ? '#0B1114' : '#FFFFFF', dangerColor: dark ? '#0B1114' : '#FFFFFF' },
+        // antd 暗色菜单默认给子菜单一层 #000c17 的深色带，在深色侧栏上会显出一条
+        // 更黑的横带。改成透明，让侧栏底色统一。groupTitleColor 用次要文字色。
+        Menu: {
+          itemBg: 'transparent',
+          subMenuItemBg: 'transparent',
+          popupBg: dark ? '#111A1E' : '#FFFFFF',
+          groupTitleColor: dark ? '#9AACAE' : '#5C6B7A'
+        }
+      }
     }}>
       <Layout className={`admin-layout ${dark ? 'admin-theme-dark' : 'admin-theme-light'}`}>
       <Sider trigger={null} collapsible collapsed={collapsed}>

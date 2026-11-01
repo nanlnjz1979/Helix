@@ -281,8 +281,6 @@ export default function HelixWorkspaceLayout({ children }) {
   const themeToken = dark
     ? {
       colorPrimary: '#32F08C',
-      // 夜间品牌绿是荧光绿，白字对比度仅 2.03；这里改用深色文字（9.35）。
-      colorTextLightSolid: '#0B1114',
       colorSuccess: '#73d13d',
       colorError: '#ff7875',
       colorWarning: '#ffc53d',
@@ -302,7 +300,17 @@ export default function HelixWorkspaceLayout({ children }) {
       fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
     };
   return (
-    <ConfigProvider theme={{ algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm, token: themeToken }}>
+    <ConfigProvider theme={{
+      algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      token: themeToken,
+      // 夜间品牌绿是荧光绿，白字对比度仅 2.03，必须改深色文字（9.35）。
+      // 这里用 Button 的组件级令牌而不是全局 colorTextLightSolid：
+      // 后者同时是暗色 Menu 的 darkItemColor 来源，改成深色会让侧栏菜单文字
+      // 叠在深色侧栏上（对比度 1.03，等于看不见）。
+      components: {
+        Button: { primaryColor: dark ? '#0B1114' : '#FFFFFF', dangerColor: dark ? '#0B1114' : '#FFFFFF' }
+      }
+    }}>
     <div className={`helix-workspace ${dark ? 'workspace-theme-dark' : 'workspace-theme-light'}`} data-theme={themePreference}>
       {mobileNavOpen && <button type="button" tabIndex={-1} className="mobile-nav-backdrop" aria-label="关闭导航菜单" onClick={() => setMobileNavOpen(false)} />}
       <aside

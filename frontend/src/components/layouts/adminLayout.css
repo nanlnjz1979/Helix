@@ -38,9 +38,15 @@
   align-items: center;
   white-space: nowrap;
 }
-.admin-layout .ant-menu { background: transparent; color: var(--admin-muted); }
+/* antd 的暗色菜单给子菜单项加了一层 #000c17 的深色带（选择器是
+   .ant-menu-sub.ant-menu-inline，比单类名特异性更高），在深色侧栏上
+   会显出一条更黑的横带。这里按同样的复合选择器覆盖掉。 */
+.admin-layout .ant-menu,
+.admin-layout .ant-menu-sub.ant-menu-inline,
+.admin-layout .ant-menu-inline { background: transparent; }
+.admin-layout .ant-menu { color: var(--admin-muted); }
 /* 二级分类标题：比可点击的子项更轻，读作分区标签而非入口 */
-.admin-layout .ant-menu-submenu-title { color: #8a969b; font-size: 12px; font-weight: 600; }
+.admin-layout .ant-menu-submenu-title { color: var(--hx-muted); font-size: 12px; font-weight: 600; }
 .admin-layout .ant-menu-item-selected { color: var(--hx-brand-text); background: var(--hx-brand-soft); }
 .admin-layout .admin-header { background: var(--admin-surface); border-bottom: 1px solid var(--admin-border); }
 .admin-layout .admin-content { margin: 20px 18px; padding: 24px; background: var(--admin-surface); color: var(--admin-text); border: 1px solid var(--admin-border); border-radius: 6px; }
@@ -50,8 +56,13 @@
 }
 .admin-layout.admin-theme-dark .ant-layout-sider { background: #0e171a; }
 .admin-layout.admin-theme-dark .admin-sider-logo { color: var(--admin-text); }
-.admin-layout.admin-theme-dark .ant-menu { background: transparent; color: var(--admin-muted); }
-.admin-layout.admin-theme-dark .ant-menu-submenu-title { color: #687c80; }
+/* antd 暗色菜单默认给子菜单一层 #000c17 的深色带，在深色侧栏上会显出一条
+   更黑的横带（对比度 1.09）。这里统一让菜单各层透明，只保留侧栏底色。 */
+.admin-layout.admin-theme-dark .ant-menu,
+.admin-layout.admin-theme-dark .ant-menu-sub.ant-menu-inline,
+.admin-layout.admin-theme-dark .ant-menu-inline { background: transparent; }
+.admin-layout.admin-theme-dark .ant-menu { color: var(--admin-muted); }
+.admin-layout.admin-theme-dark .ant-menu-submenu-title { color: var(--hx-muted); }
 .admin-layout.admin-theme-dark .ant-menu-item-selected { color: var(--hx-brand-text); background: var(--hx-brand-soft); }
 .admin-layout.admin-theme-dark .admin-header,.admin-layout.admin-theme-dark .admin-content { background: var(--admin-surface); border-color: var(--admin-border); }
 .admin-layout.admin-theme-dark .admin-content .ant-card,
