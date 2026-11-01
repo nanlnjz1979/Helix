@@ -44,8 +44,8 @@ export default function DataCenter() {
   const columns = [
     { title: '数据集', dataIndex: 'id', key: 'id' },
     { title: '版本', dataIndex: 'version', key: 'version' },
-    { title: '复权方式', dataIndex: 'adjustmentMode', key: 'adjustmentMode' },
-    { title: '覆盖范围', key: 'coverage', render: (_, item) => `${item.coverageStart} 至 ${item.coverageEnd}` },
+    { title: '复权方式', dataIndex: 'adjustmentMode', key: 'adjustmentMode', render: (value) => value || '--' },
+    { title: '覆盖范围', key: 'coverage', render: (_, item) => `${item.coverageStart || '--'} 至 ${item.coverageEnd || '--'}` },
     { title: '最新完整交易日', dataIndex: 'latestCompleteTradingDate', key: 'latestCompleteTradingDate', render: (value) => value || '-' },
     { title: '历史时点', key: 'pointInTime', render: (_, item) => item.pointInTime?.daily === true || item.pointInTimeSupport ? '支持' : '不保证' },
     { title: '质量状态', dataIndex: 'qualityStatus', key: 'qualityStatus', render: statusTag },
@@ -68,7 +68,7 @@ export default function DataCenter() {
         <Descriptions.Item label="版本">{quality.version}</Descriptions.Item>
         <Descriptions.Item label="质量状态">{statusTag(quality.qualityStatus)}</Descriptions.Item>
         <Descriptions.Item label="复权方式">{quality.adjustmentMode || '-'}</Descriptions.Item>
-        <Descriptions.Item label="覆盖范围">{quality.coverageStart} 至 {quality.coverageEnd}</Descriptions.Item>
+        <Descriptions.Item label="覆盖范围">{quality.coverageStart || '--'} 至 {quality.coverageEnd || '--'}</Descriptions.Item>
         <Descriptions.Item label="最新完整交易日">{quality.latestCompleteTradingDate || '-'}</Descriptions.Item>
         <Descriptions.Item label="公共回测结束日">{quality.commonBacktestEnd || '-'}</Descriptions.Item>
         <Descriptions.Item label="历史时点">{quality.pointInTime?.daily === true ? '支持' : '不保证'}</Descriptions.Item>

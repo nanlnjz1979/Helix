@@ -54,6 +54,14 @@ export const signedTone = (value) => {
   return '';
 };
 
+/**
+ * 回撤专用色调。回撤恒为负数，若走方向色，在 A2（红涨绿跌）下会显示成绿色，
+ * 与设计文档「负收益和回撤用红色」冲突。回撤一律走 danger 色。
+ */
+export const drawdownTone = (value) => (
+  value === null || value === undefined || Number.isNaN(Number(value)) ? 'empty' : 'danger'
+);
+
 const timestamp = (value) => {
   if (!value) return 0;
   const time = new Date(value).getTime();
@@ -308,12 +316,12 @@ const MyStrategies = () => {
 
                       <div aria-label="回测指标" className="ms-metrics">
                         {[
-                          ['回测收益', strategy.lastTotalReturn],
-                          ['最大回撤', strategy.lastMaxDrawdown],
-                          ['年化收益', strategy.lastAnnualizedReturn]
-                        ].map(([label, value]) => (
+                          ['回测收益', strategy.lastTotalReturn, signedTone],
+                          ['最大回撤', strategy.lastMaxDrawdown, drawdownTone],
+                          ['年化收益', strategy.lastAnnualizedReturn, signedTone]
+                        ].map(([label, value, tone]) => (
                           <div className="ms-metric" key={label}>
-                            <b className={signedTone(value)}>{formatPercent(value)}</b>
+                            <b className={tone(value)}>{formatPercent(value)}</b>
                             <span>{label}</span>
                           </div>
                         ))}

@@ -162,7 +162,7 @@ type PnlRow = {
   symbol: string;
   name: string;
   pnl: number;
-  /** 成交额（买+卖），用作 treemap 面积。 */
+  /** 成交额（买+卖），tooltip 展示用。 */
   turnover: number;
   /** 买入金额合计，用来算收益率。 */
   buyAmount: number;
@@ -170,7 +170,7 @@ type PnlRow = {
   firstAt?: string;
   lastAt?: string;
 };
-/** treemap 数据项：节点名用代码，中文名另存 nameLabel 供 tooltip 使用。 */
+/** treemap 数据项：节点名用代码，中文名另存 nameLabel 供 tooltip 使用；value 为盈亏绝对值，决定格子面积。 */
 type PnlTreemapDatum = { name: string; nameLabel: string; value: number; pnl: number; turnover: number; tradeCount: number; returnRate: number | null };
 /** 叠加在净值图上的个股：价格线 + 该股全部成交（用于标买卖点）。 */
 type OverlayState = {
@@ -285,6 +285,15 @@ function shortHash(value: string | null | undefined): string {
 function signedTone(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(Number(value)) || Number(value) === 0) return '';
   return Number(value) > 0 ? 'up' : 'down';
+}
+
+/**
+ * 回撤专用色调。回撤恒为负数，若直接用方向色，在 A2（红涨绿跌）下会显示成绿色，
+ * 与设计文档「负收益和回撤用红色」冲突。回撤一律走 danger 色，与方向色分开。
+ */
+function drawdownTone(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '';
+  return 'danger';
 }
 
 /** 色块上的文字色：取对比度更高的一侧。0.179 是「白字 / 纯黑字」对比度相等的分界点；
@@ -1151,7 +1160,7 @@ export default function BacktestResultSummary() {
   const pnlTreemapOption = useMemo(() => {
     const rows = pnlRows || [];
     const ranks = pnlRanks(rows);
-    const totalTurnover = rows.reduce((sum, row) => sum + Math.max(row.turnover, 0), 0);
+    const totalAbsPnl = rows.reduce((sum, row) => sum + Math.abs(row.pnl), 0);
     return {
       animation: false,
       tooltip: {
@@ -1189,11 +1198,11 @@ export default function BacktestResultSummary() {
         },
         data: rows.map((row) => {
           const style = pnlCellStyle(row.pnl, ranks.get(row.symbol) ?? 0, darkTheme);
-          const share = totalTurnover > 0 ? Math.max(row.turnover, 0) / totalTurnover : 0;
+          const share = totalAbsPnl > 0 ? Math.abs(row.pnl) / totalAbsPnl : 0;
           return {
             name: row.symbol,
             nameLabel: row.name,
-            value: Math.max(row.turnover, 1),
+            value: Math.abs(row.pnl),
             pnl: row.pnl,
             turnover: row.turnover,
             tradeCount: row.tradeCount,
@@ -1395,8 +1404,8 @@ export default function BacktestResultSummary() {
     ['风险', [
       ['年化波动', percentOrDash(summary.annualizedVolatility), '表示净值上涨和下跌时的起伏程度。数值越高，历史收益通常越不平稳；它不区分涨跌，也不代表最终赚了还是亏了。'],
       ['下行风险', percentOrDash(summary.downsideRisk), '关注策略表现不利时的波动。数值越高，历史上的下跌起伏通常越明显；它不是未来最大亏损的预测。'],
-      ['历史 VaR', percentOrDash(summary.historicalVaR), '用来感受历史较差行情下的单日损失量级。数值越负，表示这类不利情形下的损失越大；它不是最大可能亏损，实际损失可能更大。', signedTone(summary.historicalVaR)],
-      ['历史 CVaR', percentOrDash(summary.historicalCvar), '关注历史上最差行情中的平均单日损失。数值越负，表示极端不利行情下平均损失越大；它不代表最大可能亏损，也不能限定未来损失。', signedTone(summary.historicalCvar)]
+      ['历史 VaR', percentOrDash(summary.historicalVaR), '用来感受历史较差行情下的单日损失量级。数值越负，表示这类不利情形下的损失越大；它不是最大可能亏损，实际损失可能更大。', drawdownTone(summary.historicalVaR)],
+      ['历史 CVaR', percentOrDash(summary.historicalCvar), '关注历史上最差行情中的平均单日损失。数值越负，表示极端不利行情下平均损失越大；它不代表最大可能亏损，也不能限定未来损失。', drawdownTone(summary.historicalCvar)]
     ]],
     ['风险调整', [
       ['索提诺', numberOrDash(summary.sortinoRatio), '衡量策略收益相对于下跌风险是否划算。通常越高越好，表示历史收益相对于不利波动更有优势；回测时间较短时，数值可能不稳定。'],
@@ -1545,7 +1554,7 @@ export default function BacktestResultSummary() {
       <section className="result-figures" aria-label="核心指标">
         <ResultFigure label="收益率" value={percentOrDash(summary.totalReturn)} note="表示策略在本次回测期间整体增长或缩水的比例。正数表示资产增长，负数表示资产减少。它反映的是这段历史表现，不代表未来结果。" tone={signedTone(summary.totalReturn)} />
         <ResultFigure label="年化收益" value={percentOrDash(summary.annualizedReturn)} note="把本次回测的表现换成一年的参考水平，方便比较不同长度的回测。回测时间较短时，这个数容易被放大，不代表未来一年一定能达到。" tone={signedTone(summary.annualizedReturn)} />
-        <ResultFigure label="最大回撤" value={percentOrDash(summary.maxDrawdown)} note="表示回测期间净值从阶段高点跌到随后低点时，最深的一次下跌。数值越接近 0，历史上这次最深下跌越小；未来仍可能出现更大回撤。" tone={signedTone(summary.maxDrawdown)} />
+        <ResultFigure label="最大回撤" value={percentOrDash(summary.maxDrawdown)} note="表示回测期间净值从阶段高点跌到随后低点时，最深的一次下跌。数值越接近 0，历史上这次最深下跌越小；未来仍可能出现更大回撤。" tone={drawdownTone(summary.maxDrawdown)} />
         <ResultFigure label="夏普比率" value={numberOrDash(summary.sharpeRatio)} note="衡量策略取得的收益相对于净值起伏是否划算。通常越高越好；较低或为负，说明历史收益对所承担的波动补偿有限。它不能单独代表策略优劣。" />
         <ResultFigure label="区间基准" value={percentOrDash(summary.benchmarkReturn)} note="显示本次回测同期沪深300的涨跌，作为市场参照。与策略收益对照，可以看出策略在这段时间跑赢还是跑输市场。" tone={signedTone(summary.benchmarkReturn)} />
         <ResultFigure label="区间超额" value={percentOrDash(summary.excessReturn)} note="表示策略相对同期基准多出的或少掉的收益。正数表示这段时间跑赢基准，负数表示落后；它只反映本次历史区间。" tone={signedTone(summary.excessReturn)} />

@@ -13,6 +13,7 @@ import {
 } from '../services/typedHelixApi';
 import useThemePreference from '../theme/useThemePreference';
 import './dashboard.css';
+import { directionTone, formatAmount, formatCount, formatSignedAmount } from '../utils/format';
 
 const ACTIVE_STATUSES = new Set(['created', 'submitting', 'queued', 'running', 'persisting', 'cancelling']);
 const STATUS_LABELS = {
@@ -47,33 +48,12 @@ function timestamp(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function money(value) {
-  if (value == null || value === '') return '--';
-  const number = Number(value);
-  if (!Number.isFinite(number)) return String(value);
-  return number.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function signedMoney(value) {
-  if (value == null || value === '') return '--';
-  const number = Number(value);
-  if (!Number.isFinite(number)) return String(value);
-  return `${number >= 0 ? '+' : ''}${money(number)}`;
-}
-
-function signedTone(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number === 0) return '';
-  return number > 0 ? 'is-up' : 'is-down';
-}
-
+// 数字格式化统一走 utils/format.js，避免同屏出现多种记法。
+const money = formatAmount;
+const signedMoney = formatSignedAmount;
+const signedTone = directionTone;
 /** 积分类计数：整数不补小数位，与金额的 money() 区分。 */
-function count(value) {
-  if (value === null || value === undefined || value === '') return '--';
-  const number = Number(value);
-  if (!Number.isFinite(number)) return String(value);
-  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-}
+const count = formatCount;
 
 function formatDate(value) {
   if (!value) return '时间未知';
@@ -153,37 +133,43 @@ function PanelHead({ title, hint, href, linkLabel }) {
   );
 }
 
-/** 走势图配色：跟随明暗主题，避免硬编码浅色在夜间不可读。 */
-function chartPalette(dark, positive) {
+/**
+ * 走势图配色：跟随明暗主题，避免硬编码浅色在夜间不可读。
+ *
+ * 净值线固定用深蓝，不再随涨跌在绿/红之间切换 ——
+ * 依据设计文档「深蓝为策略净值，灰色为基准，红色填充/线条为回撤」。
+ * 净值是一条曲线，涨跌是数字方向，两者本就不该共用颜色。
+ */
+function chartPalette(dark) {
   if (dark) {
     return {
-      line: positive ? '#73d13d' : '#ff7875',
+      line: '#69b1ff',
       axis: '#9AACAE',
       axisLine: '#26353A',
       split: '#1F2C31',
       baseline: '#5C6B7A',
       tooltipBg: '#EDF5F3',
       tooltipText: '#111A1E',
-      area: positive ? ['rgba(115,209,61,0.24)', 'rgba(115,209,61,0.02)'] : ['rgba(255,120,117,0.2)', 'rgba(255,120,117,0.02)']
+      area: ['rgba(105,177,255,0.22)', 'rgba(105,177,255,0.02)']
     };
   }
   return {
-    line: positive ? '#237804' : '#cf1322',
+    line: '#1677ff',
     axis: '#5C6B7A',
     axisLine: '#D5DCE6',
     split: '#E7ECF1',
     baseline: '#98A6B3',
     tooltipBg: '#1A2332',
     tooltipText: '#ffffff',
-    area: positive ? ['rgba(56,158,13,0.16)', 'rgba(56,158,13,0.01)'] : ['rgba(207,19,34,0.14)', 'rgba(207,19,34,0.01)']
+    area: ['rgba(22,119,255,0.14)', 'rgba(22,119,255,0.01)']
   };
 }
 
 /** 资产走势折线：以初始资金为虚线基准，纵轴按数据范围取整避免重复刻度。 */
-function buildEquityOption(points, baseline, positive, dark) {
+function buildEquityOption(points, baseline, dark) {
   const dates = points.map((point) => point.date);
   const values = points.map((point) => Number(point.totalAssets));
-  const palette = chartPalette(dark, positive);
+  const palette = chartPalette(dark);
   const pool = baseline > 0 ? [...values, baseline] : values;
   const low = Math.min(...pool);
   const high = Math.max(...pool);
@@ -292,8 +278,7 @@ function CurvePanel({ curve, capital, loading, errored }) {
   const dark = theme === 'dark';
   const points = useMemo(() => curve?.points || [], [curve]);
   const baseline = Number(curve?.initialCapital ?? capital?.initialCapital ?? 0);
-  const positive = Number(capital?.totalPnl) >= 0;
-  const option = useMemo(() => buildEquityOption(points, baseline, positive, dark), [points, baseline, positive, dark]);
+  const option = useMemo(() => buildEquityOption(points, baseline, dark), [points, baseline, dark]);
   const baselineLabel = baseline > 0 ? `${(baseline / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 万` : '';
   return (
     <section className="dash-panel dash-curve" aria-label="总资产走势">

@@ -46,6 +46,9 @@
 .result-figure-value{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;color:var(--hx-ink)}
 .result-figure.up .result-figure-value{color:var(--hx-rise)}
 .result-figure.down .result-figure-value{color:var(--hx-fall)}
+/* 回撤：设计文档要求「负收益和回撤用红色」。回撤恒为负数，
+   若走方向色，在红涨绿跌下会变绿，所以单独用 danger 色。 */
+.result-figure.danger .result-figure-value{color:var(--hx-danger)}
 .result-figure-label{display:block;margin-top:4px;color:var(--hx-muted);font-size:12px}
 .result-tip-label{cursor:help;border-bottom:1px dotted var(--hx-muted)}
 .result-tip-label:focus-visible{outline:2px solid var(--hx-ink);outline-offset:2px}
