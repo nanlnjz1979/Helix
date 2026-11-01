@@ -2,14 +2,14 @@
 .notification-heading{display:flex;justify-content:space-between;align-items:center}.notification-heading span{color:#8c8c8c;font-size:11px}.notification-popover ul{list-style:none;margin:8px 0 0;padding:0}.notification-popover li{border-top:1px solid #f5f5f5}.notification-item{display:flex;flex-direction:column;gap:4px;width:100%;padding:10px 0;border:0;background:#fff;text-align:left;color:#262626;cursor:pointer}.notification-item small{color:#8c8c8c;font-size:10px}.notification-item.read{color:#8c8c8c}.notification-popover>button{border:1px solid #d9d9d9;background:#fff;border-radius:4px;padding:4px 10px;cursor:pointer}.notification-error{color:#ff4d4f!important}
 
 .helix-workspace{background:#E8EDF2;color:#1A2332}
-.helix-workspace .helix-mark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:2px;background:#1A2332;color:#fff;font-weight:600}
+.helix-workspace .helix-mark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:2px;background:var(--hx-brand);color:var(--hx-brand-on);font-weight:600}
 .helix-sidebar{background:#fff;border-right-color:#D5DCE6}
 .workspace-logo{border-bottom-color:#D5DCE6}
 .workspace-logo b{color:#1A2332}
 .workspace-logo small{color:#5C6B7A}
 .nav-section{padding:16px 16px 4px;color:#5C6B7A;font-size:12px;letter-spacing:0;text-transform:none}
 .workspace-nav button{border-left-width:2px;color:#1A2332}
-.workspace-nav button.active{background:transparent;border-left-color:#1A2332;color:#1A2332;font-weight:600}
+.workspace-nav button.active{background:var(--hx-brand-soft);border-left-color:var(--hx-brand);color:var(--hx-brand-text);font-weight:600}
 /* 侧栏底部的「管理后台」入口与「收起」：同款描边+透明底+钝角，与后台侧栏的「返回工作台」一致 */
 .collapse-toggle{display:flex;align-items:center;gap:10px;height:40px;margin:8px 12px;padding:0 12px;border:1px solid #D5DCE6;border-radius:6px;background:transparent;color:#5C6B7A;font:inherit;font-size:13px;text-align:left;cursor:pointer;white-space:nowrap}
 .collapse-toggle:hover{color:#1A2332;border-color:#1A2332}
@@ -25,7 +25,7 @@
 .notification-button{color:#1A2332}
 .help-button{background:#E8EDF2;color:#1A2332}
 .user-button{border-color:#D5DCE6;border-radius:2px}
-.user-button>span{background:#1A2332}
+.user-button>span{background:var(--hx-brand);color:var(--hx-brand-on)}
 .user-button small{color:#1A2332}
 .notification-popover{border-color:#D5DCE6;border-radius:2px;box-shadow:none}
 .workspace-content{padding:28px 32px 48px}
@@ -321,12 +321,16 @@
 }
 
 .helix-workspace.workspace-theme-dark .workspace-nav button.workspace-nav-item.active {
-  background: #202e33;
-  color: #edf5f3;
-  box-shadow: inset 2px 0 #e8edf2;
+  background: var(--hx-brand-soft);
+  border-left-color: var(--hx-brand);
+  color: var(--hx-brand-text);
+  box-shadow: inset 2px 0 var(--hx-brand);
 }
 
-.helix-workspace.workspace-theme-dark .workspace-nav-item.active .nav-icon,
+.helix-workspace.workspace-theme-dark .workspace-nav-item.active .nav-icon {
+  color: var(--hx-brand-text);
+}
+
 .workspace-theme-dark .workspace-nav-group.has-active-item > .workspace-nav-group-toggle {
   color: #edf5f3;
 }
@@ -538,4 +542,105 @@
     width: min(380px, calc(100vw - 16px));
     max-height: calc(100dvh - 68px);
   }
+}
+
+/* ── 品牌色（B1：主操作色 + 强调点）────────────────────────
+   品牌绿只承担「主操作」和「强调」职责，页面主色仍是 --hx-ink 深靛。
+   --hx-brand-on 是按钮底上的文字色：浅色下品牌绿较深，需要白字；
+   夜间品牌绿是荧光绿，文字必须转深色，否则白底白字。 */
+.helix-workspace .helix-mark { background: var(--hx-brand); color: var(--hx-brand-on); }
+
+.helix-workspace .workspace-nav button.workspace-nav-item.active {
+  background: var(--hx-brand-soft);
+  border-left-color: var(--hx-brand);
+  color: var(--hx-brand-text);
+  box-shadow: inset 2px 0 var(--hx-brand);
+}
+
+.helix-workspace .workspace-nav-item.active .nav-icon {
+  color: var(--hx-brand-text);
+}
+
+.helix-workspace .user-button > span {
+  background: var(--hx-brand);
+  color: var(--hx-brand-on);
+}
+
+.helix-workspace .breadcrumb strong,
+.helix-workspace .workspace-logo b {
+  color: var(--hx-ink);
+}
+
+/* 主题切换按钮：与帮助按钮同尺寸的方形图标按钮 */
+.workspace-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--hx-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--hx-muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.workspace-theme-toggle:hover {
+  color: var(--hx-brand-text);
+  border-color: var(--hx-brand-text);
+}
+
+.workspace-theme-toggle:focus-visible {
+  outline: 2px solid var(--hx-brand);
+  outline-offset: 2px;
+}
+
+/* ── 顶栏图标按钮 ──────────────────────────────────────
+   换用 @ant-design/icons 后，按钮尺寸与对齐需要显式定住，
+   否则 antd 图标的行高会让顶栏 56px 高度跳动。 */
+.helix-workspace .notification-button,
+.helix-workspace .help-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  line-height: 1;
+  border-radius: 2px;
+}
+
+.helix-workspace .help-button {
+  border: 1px solid transparent;
+}
+
+.helix-workspace .notification-button:hover,
+.helix-workspace .help-button:hover {
+  color: var(--hx-brand-text);
+  background: var(--hx-brand-soft);
+}
+
+.helix-workspace .notification-button:focus-visible,
+.helix-workspace .help-button:focus-visible {
+  outline: 2px solid var(--hx-brand);
+  outline-offset: 2px;
+}
+
+.helix-workspace .workspace-search .anticon {
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+
+/* 换图标后搜索框的占位文字要单行省略，否则会挤换行把 ⌘K 顶出按钮 */
+.helix-workspace .workspace-search span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.helix-workspace .workspace-search kbd {
+  flex: 0 0 auto;
 }

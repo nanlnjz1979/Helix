@@ -1,9 +1,11 @@
+/* 后台底色与边框沿用全局 --hx-* 令牌；--admin-bg 单独保留，因为后台画布
+   比工作台略深一档，用来衬托内容卡片。 */
 .admin-layout {
   --admin-bg: #f3f5f7;
-  --admin-surface: #ffffff;
-  --admin-border: #e6eaed;
-  --admin-text: #172126;
-  --admin-muted: #6f7d82;
+  --admin-surface: var(--hx-surface);
+  --admin-border: var(--hx-line);
+  --admin-text: var(--hx-ink);
+  --admin-muted: var(--hx-muted);
   min-height: 100vh;
   background: var(--admin-bg);
 }
@@ -39,22 +41,18 @@
 .admin-layout .ant-menu { background: transparent; color: var(--admin-muted); }
 /* 二级分类标题：比可点击的子项更轻，读作分区标签而非入口 */
 .admin-layout .ant-menu-submenu-title { color: #8a969b; font-size: 12px; font-weight: 600; }
-.admin-layout .ant-menu-item-selected { color: #1677ff; background: #eaf4ff; }
+.admin-layout .ant-menu-item-selected { color: var(--hx-brand-text); background: var(--hx-brand-soft); }
 .admin-layout .admin-header { background: var(--admin-surface); border-bottom: 1px solid var(--admin-border); }
 .admin-layout .admin-content { margin: 20px 18px; padding: 24px; background: var(--admin-surface); color: var(--admin-text); border: 1px solid var(--admin-border); border-radius: 6px; }
 .admin-layout .admin-identity { color: var(--admin-text); }
 .admin-layout.admin-theme-dark {
   --admin-bg: #0b1114;
-  --admin-surface: #111a1e;
-  --admin-border: #26353a;
-  --admin-text: #edf5f3;
-  --admin-muted: #9aacae;
 }
 .admin-layout.admin-theme-dark .ant-layout-sider { background: #0e171a; }
 .admin-layout.admin-theme-dark .admin-sider-logo { color: var(--admin-text); }
 .admin-layout.admin-theme-dark .ant-menu { background: transparent; color: var(--admin-muted); }
 .admin-layout.admin-theme-dark .ant-menu-submenu-title { color: #687c80; }
-.admin-layout.admin-theme-dark .ant-menu-item-selected { color: #7de3c1; background: rgba(125, 227, 193, .12); }
+.admin-layout.admin-theme-dark .ant-menu-item-selected { color: var(--hx-brand-text); background: var(--hx-brand-soft); }
 .admin-layout.admin-theme-dark .admin-header,.admin-layout.admin-theme-dark .admin-content { background: var(--admin-surface); border-color: var(--admin-border); }
 .admin-layout.admin-theme-dark .admin-content .ant-card,
 .admin-layout.admin-theme-dark .admin-content .ant-table,

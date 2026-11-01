@@ -4,6 +4,7 @@ import { ConfigProvider, theme as antdTheme } from 'antd';
 import {
   AppstoreOutlined,
   BarChartOutlined,
+  BellOutlined,
   CloseOutlined,
   CodeOutlined,
   CreditCardOutlined,
@@ -14,14 +15,20 @@ import {
   ExportOutlined,
   FolderOpenOutlined,
   FundOutlined,
+  MenuFoldOutlined,
   MenuOutlined,
+  MenuUnfoldOutlined,
+  MoonOutlined,
   NotificationOutlined,
   PieChartOutlined,
   QuestionCircleOutlined,
   SafetyCertificateOutlined,
   ScheduleOutlined,
+  SearchOutlined,
+  SettingOutlined,
   SlidersOutlined,
   StockOutlined,
+  SunOutlined,
   SwapOutlined,
   RightOutlined
 } from '@ant-design/icons';
@@ -150,7 +157,7 @@ export default function HelixWorkspaceLayout({ children }) {
   // 那份缓存里没有姓名/类别，且登录接口并不回写它。
   const [profile, setProfile] = useState(null);
   const [profileSettled, setProfileSettled] = useState(false);
-  const { theme: themePreference } = useThemePreference();
+  const { theme: themePreference, setTheme } = useThemePreference();
   const dark = themePreference === 'dark';
   const currentUser = readCurrentUser();
   const routeSegment = location.pathname.split('/')[1] || 'dashboard';
@@ -269,10 +276,25 @@ export default function HelixWorkspaceLayout({ children }) {
   // 取不到身份时明确说「没拿到」而不是一直显示「加载中」
   const userLabel = userDisplayName || (profileSettled ? '未获取到账号' : '加载中…');
   const userCategoryName = accountSummary?.entitlements?.category?.name || '';
+  // 品牌绿承担主操作色；涨跌色与状态色分离，antd 的 success/error 也统一到状态色，
+  // 避免 Tag 的默认绿红与 --hx-rise/--hx-fall 混在一起。
   const themeToken = dark
-    ? { colorPrimary: '#E8EDF2', fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif' }
+    ? {
+      colorPrimary: '#32F08C',
+      // 夜间品牌绿是荧光绿，白字对比度仅 2.03；这里改用深色文字（9.35）。
+      colorTextLightSolid: '#0B1114',
+      colorSuccess: '#73d13d',
+      colorError: '#ff7875',
+      colorWarning: '#ffc53d',
+      colorInfo: '#69b1ff',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
+    }
     : {
-      colorPrimary: '#1A2332',
+      colorPrimary: '#0A804F',
+      colorSuccess: '#237804',
+      colorError: '#cf1322',
+      colorWarning: '#d48806',
+      colorInfo: '#1677ff',
       colorText: '#1A2332',
       colorTextSecondary: '#5C6B7A',
       colorBorder: '#D5DCE6',
@@ -330,17 +352,18 @@ export default function HelixWorkspaceLayout({ children }) {
             })}
           </div>
         </nav>
-        {currentUser?.role === 'admin' && <button className="workspace-admin-entry" onClick={() => go('admin')} title="管理后台"><span className="nav-icon">⚙</span>{!collapsed && '管理后台'}</button>}
+        {currentUser?.role === 'admin' && <button className="workspace-admin-entry" onClick={() => go('admin')} title="管理后台"><SettingOutlined className="nav-icon" aria-hidden="true" />{!collapsed && '管理后台'}</button>}
         {mobileNavOpen && <button type="button" className="mobile-nav-logout" onClick={logout}>退出登录</button>}
-        {!mobileNavOpen && <button type="button" className="collapse-toggle" onClick={() => setCollapsed((value) => !value)}><span className="nav-icon">{collapsed ? '→' : '←'}</span>{!collapsed && '收起'}</button>}
+        {!mobileNavOpen && <button type="button" className="collapse-toggle" onClick={() => setCollapsed((value) => !value)}>{collapsed ? <MenuUnfoldOutlined className="nav-icon" aria-hidden="true" /> : <MenuFoldOutlined className="nav-icon" aria-hidden="true" />}{!collapsed && '收起'}</button>}
       </aside>
       <div className="helix-workspace-main">
         <header className="workspace-topbar">
           <button ref={mobileNavTriggerRef} type="button" className="mobile-nav-trigger" aria-label="打开导航菜单" aria-expanded={mobileNavOpen} onClick={() => { setCollapsed(false); setMobileNavOpen(true); }}><MenuOutlined /></button>
           <div className="breadcrumb"><span>Helix 量化</span><b>/</b><strong>{breadcrumbLabels[selected] || selected}</strong></div>
-          <button className="workspace-search" onClick={() => window.alert('搜索功能将在后续切片接入')}>⌕ <span>搜索页面与操作…</span><kbd>⌘K</kbd></button>
-          <button className="notification-button" aria-label={unreadCount ? `通知，未读 ${unreadCount}` : '通知'} aria-expanded={notifications} onClick={() => setNotifications((value) => !value)}>♢{unreadCount > 0 && <em aria-label={`${unreadCount} 条未读通知`}>{unreadCount}</em>}</button>
-          <button type="button" className="help-button" aria-label="帮助" onClick={() => go('faq')}>?</button>
+          <button className="workspace-search" onClick={() => window.alert('搜索功能将在后续切片接入')}><SearchOutlined aria-hidden="true" /><span>搜索页面与操作…</span><kbd>⌘K</kbd></button>
+          <button className="notification-button" aria-label={unreadCount ? `通知，未读 ${unreadCount}` : '通知'} aria-expanded={notifications} onClick={() => setNotifications((value) => !value)}><BellOutlined aria-hidden="true" />{unreadCount > 0 && <em aria-label={`${unreadCount} 条未读通知`}>{unreadCount}</em>}</button>
+          <button type="button" className="workspace-theme-toggle" aria-label={dark ? '切换到浅色主题' : '切换到深色主题'} title={dark ? '切换到浅色主题' : '切换到深色主题'} onClick={() => setTheme(dark ? 'light' : 'dark')}>{dark ? <SunOutlined aria-hidden="true" /> : <MoonOutlined aria-hidden="true" />}</button>
+          <button type="button" className="help-button" aria-label="帮助" onClick={() => go('faq')}><QuestionCircleOutlined aria-hidden="true" /></button>
           <button className="user-button" onClick={() => go('profile')}><span>{userInitial}</span><small>{userLabel}{userCategoryName ? <><br /><i>{userCategoryName}</i></> : null}</small>⌄</button>
           <button className="logout-button" onClick={logout}>退出登录</button>
           {notifications && (

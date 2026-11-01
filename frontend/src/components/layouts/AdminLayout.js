@@ -140,7 +140,13 @@ const AdminLayout = ({ children }) => {
     .filter((group) => group.children.length > 0);
 
   return (
-    <ConfigProvider theme={{ algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm }}>
+    <ConfigProvider theme={{
+      algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      // 与工作台共用同一套品牌色与状态色，避免后台和工作台是两套主色。
+      token: dark
+        ? { colorPrimary: '#32F08C', colorTextLightSolid: '#0B1114', colorSuccess: '#73d13d', colorError: '#ff7875', colorWarning: '#ffc53d', colorInfo: '#69b1ff' }
+        : { colorPrimary: '#0A804F', colorSuccess: '#237804', colorError: '#cf1322', colorWarning: '#d48806', colorInfo: '#1677ff' }
+    }}>
       <Layout className={`admin-layout ${dark ? 'admin-theme-dark' : 'admin-theme-light'}`}>
       <Sider trigger={null} collapsible collapsed={collapsed}>
         <div className="admin-sider-logo">
