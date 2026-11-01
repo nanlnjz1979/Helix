@@ -17,7 +17,7 @@ const statusColor = (status) => ({
 }[status] || 'default');
 
 // 健康度色调：ok/warn/bad 三档，颜色走 CSS 变量以适配明暗主题。
-const TONE_COLOR = { ok: 'var(--bk-ok)', warn: 'var(--bk-warn)', bad: 'var(--bk-bad)' };
+const TONE_COLOR = { ok: 'var(--hx-success)', warn: 'var(--hx-wait)', bad: 'var(--hx-danger)' };
 
 const formatDate = (value) => value ? new Date(value).toLocaleString() : '--';
 const formatBytes = (value) => {

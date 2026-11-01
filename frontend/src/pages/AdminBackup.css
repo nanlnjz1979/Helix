@@ -1,15 +1,7 @@
 /* 备份恢复页：健康度颜色走变量以适配明暗主题；数字等宽、2px 直角，对齐工作台终端风。 */
 .admin-backup-page {
-  --bk-ok: #237804;
-  --bk-warn: #b45309;
-  --bk-bad: #cf1322;
+  /* 健康度色调是状态色，统一走 theme/tokens.css 的状态令牌。 */
   font-variant-numeric: tabular-nums;
-}
-
-.admin-theme-dark .admin-backup-page {
-  --bk-ok: #73d13d;
-  --bk-warn: #ffc069;
-  --bk-bad: #ff7875;
 }
 
 .admin-backup-page .ant-card,
