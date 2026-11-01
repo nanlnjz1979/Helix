@@ -784,7 +784,7 @@ export default function FactorResearch() {
       <label>说明<Input.TextArea aria-label="因子说明" value={factorDescription} onChange={(event) => setFactorDescription(event.target.value)} rows={2} maxLength={2000} /></label>
       {factorError && <Alert type="error" showIcon message="因子未保存" description={errorText(factorError)} />}
       <Button type="primary" htmlType="submit" icon={<PlusOutlined />}>添加到因子库</Button>
-      <Text type="secondary">仅允许行情字段和受限算子；财务字段、Python 与 SQL 不可用于历史评价。</Text>
+      <Text type="secondary">允许行情字段与财务字段（fin_ 前缀，按报告可见日生效）与受限算子；Python 与 SQL 不可用于历史评价。</Text>
     </form>
   </div>;
 

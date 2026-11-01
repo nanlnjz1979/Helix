@@ -19,11 +19,26 @@ class FactorExpressionValidatorTest {
     }
 
     @Test
-    void rejectsFinancialFieldsAndUnsupportedOperations() throws Exception {
+    void rejectsUnknownFieldsAndUnsupportedOperations() throws Exception {
         assertThrows(IllegalArgumentException.class,
                 () -> validator.validate(new ObjectMapper().readTree("{\"op\":\"field\",\"name\":\"net_profit\"}")));
         assertThrows(IllegalArgumentException.class,
                 () -> validator.validate(new ObjectMapper().readTree("{\"op\":\"python\",\"source\":\"close\"}")));
+    }
+
+    @Test
+    void acceptsContractFinancialFields() throws Exception {
+        var result = validator.validate(new ObjectMapper().readTree(
+                "{\"op\":\"field\",\"name\":\"fin_roe_ytd\"}"));
+
+        assertEquals(java.util.Set.of("fin_roe_ytd"), result.dependencies());
+    }
+
+    @Test
+    void rejectsFinancialFieldsOutsideTheContract() throws Exception {
+        assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(new ObjectMapper().readTree(
+                        "{\"op\":\"field\",\"name\":\"fin_not_in_contract\"}")));
     }
 
     @Test

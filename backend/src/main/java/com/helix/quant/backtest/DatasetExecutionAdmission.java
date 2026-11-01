@@ -47,10 +47,12 @@ final class DatasetExecutionAdmission {
             "industryConstituents", "cn-sw-industry",
             "industryIndex", "cn-sw-industry",
             "marketIndexDaily", "cn-index-daily",
-            "indexConstituents", "cn-index-daily");
+            "indexConstituents", "cn-index-daily",
+            // 财务指标：按报告可见日 as-of 合并，不进行情面板。
+            "financialMetrics", "cn-stock-financials");
     private static final Set<String> ALLOWED_AUXILIARY_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
-            "marketIndexDaily", "indexConstituents");
+            "marketIndexDaily", "indexConstituents", "financialMetrics");
 
     private final BacktestCatalogRepository catalog;
     private final DatasetAuthorizationChecker authorizations;

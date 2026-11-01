@@ -1,4 +1,8 @@
-const FIELDS = new Set(['open', 'high', 'low', 'close', 'volume', 'amount', 'turnover', 'returns']);
+import { FACTOR_FIELD_NAMES, MARKET_FIELD_NAMES } from '../constants/factorFieldNames';
+
+// 字段白名单以跨仓库契约（factor-research/1.1.0）为唯一来源，
+// 派生文件由契约生成，见 constants/factorFieldNames.js 的说明。
+const FIELDS = new Set(FACTOR_FIELD_NAMES.length ? FACTOR_FIELD_NAMES : MARKET_FIELD_NAMES);
 const WINDOWS = new Set(['lag', 'rolling_mean', 'rolling_std']);
 const CROSS_SECTIONAL = new Set(['rank', 'zscore']);
 

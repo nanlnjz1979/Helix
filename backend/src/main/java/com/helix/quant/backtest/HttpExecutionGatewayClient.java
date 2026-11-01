@@ -52,7 +52,9 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
             "qualityStatus", "pointInTime", "executionMappings");
     private static final Set<String> AUXILIARY_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
-            "marketIndexDaily", "indexConstituents");
+            "marketIndexDaily", "indexConstituents",
+            // 财务指标：按报告可见日 as-of 合并，不进行情面板。
+            "financialMetrics");
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER =
             Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
     private static final Pattern SHA256_HASH = Pattern.compile("^sha256:[0-9a-f]{64}$");

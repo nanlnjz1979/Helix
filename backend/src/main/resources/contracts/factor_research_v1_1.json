@@ -1,0 +1,1527 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qwesdk.dev/contracts/factor-research/1.1.0/schema.json",
+  "title": "QWeSDK Factor Research Contract 1.1.0",
+  "$defs": {
+    "clickHouseIdentifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    },
+    "expression": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "const": "literal"
+            },
+            "value": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "name"
+          ],
+          "properties": {
+            "op": {
+              "const": "field"
+            },
+            "name": {
+              "enum": [
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "amount",
+                "turnover",
+                "returns",
+                "fin_revenue_ytd",
+                "fin_net_profit_ytd",
+                "fin_parent_net_profit_ytd",
+                "fin_operating_cash_flow_ytd",
+                "fin_basic_eps",
+                "fin_bvps",
+                "fin_roe_ytd",
+                "fin_gross_margin_ytd",
+                "fin_net_margin_ytd",
+                "fin_debt_ratio"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "positive",
+                "negative",
+                "rank",
+                "zscore"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/expression"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value",
+            "window"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "lag",
+                "rolling_mean",
+                "rolling_std"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/expression"
+            },
+            "window": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 252
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "left",
+            "right"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "add",
+                "sub",
+                "mul",
+                "div"
+              ]
+            },
+            "left": {
+              "$ref": "#/$defs/expression"
+            },
+            "right": {
+              "$ref": "#/$defs/expression"
+            }
+          }
+        }
+      ]
+    },
+    "dateRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "date"
+        },
+        "end": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "universe": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "all_observed_symbols"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "indexCode",
+            "membershipMode"
+          ],
+          "properties": {
+            "type": {
+              "const": "index"
+            },
+            "indexCode": {
+              "type": "string",
+              "pattern": "^[0-9]{6}$"
+            },
+            "membershipMode": {
+              "const": "latest_constituents_fixed"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "symbols"
+          ],
+          "properties": {
+            "type": {
+              "const": "explicit"
+            },
+            "symbols": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5000,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "strategy_universe": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/universe"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "industryPath"
+          ],
+          "properties": {
+            "type": {
+              "const": "sw_industry"
+            },
+            "industryPath": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          }
+        }
+      ]
+    },
+    "auxiliaryComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "id",
+        "version",
+        "manifestHash",
+        "projectionHash",
+        "coverage",
+        "qualityStatus",
+        "pointInTime",
+        "executionMappings"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "industryClassification",
+            "industryConstituents",
+            "industryIndex",
+            "marketIndexDaily",
+            "indexConstituents",
+            "financialMetrics"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "manifestHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "projectionHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": "string",
+              "format": "date"
+            },
+            "end": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "qualityStatus": {
+          "const": "ready"
+        },
+        "pointInTime": {
+          "type": "boolean"
+        },
+        "executionMappings": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "industryClassification",
+              "industryConstituents",
+              "industryIndex",
+              "marketIndexDaily",
+              "indexConstituents",
+              "financialMetrics"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "industryClassification"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "cn-sw-industry"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "industryConstituents"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "cn-sw-industry"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "industryIndex"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "cn-sw-industry"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "marketIndexDaily"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "cn-index-daily"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "indexConstituents"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "cn-index-daily"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "manifestHash",
+        "sourceType",
+        "frequency",
+        "adjustmentMode",
+        "manifest"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifestHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "sourceType": {
+          "const": "clickhouse"
+        },
+        "frequency": {
+          "const": "daily"
+        },
+        "adjustmentMode": {
+          "enum": [
+            "none",
+            "qfq",
+            "hfq"
+          ]
+        },
+        "auxiliaryComponents": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/auxiliaryComponent"
+          }
+        },
+        "manifest": {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "enum": [
+                "v1",
+                "v2"
+              ]
+            },
+            "capabilities": {
+              "type": "object",
+              "required": [
+                "backtestDailyExecution",
+                "catalogOnly"
+              ],
+              "properties": {
+                "backtestDailyExecution": {
+                  "type": "boolean"
+                },
+                "catalogOnly": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "projectionVersion": {
+              "const": "1"
+            },
+            "sourceManifestHash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "projectionHash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "sourceCutoffs": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            },
+            "executionMappings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "daily",
+                "auxiliary"
+              ],
+              "properties": {
+                "daily": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "none": {
+                      "$ref": "#/$defs/clickHouseIdentifier"
+                    },
+                    "qfq": {
+                      "$ref": "#/$defs/clickHouseIdentifier"
+                    },
+                    "hfq": {
+                      "$ref": "#/$defs/clickHouseIdentifier"
+                    }
+                  }
+                },
+                "auxiliary": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/clickHouseIdentifier"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "industryClassification",
+                      "industryConstituents",
+                      "industryIndex",
+                      "marketIndexDaily",
+                      "indexConstituents"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "projectionVersion"
+                ],
+                "properties": {
+                  "projectionVersion": {
+                    "const": "1"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "sourceManifestHash",
+                  "projectionHash"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "datasetId",
+                    "releaseVersion",
+                    "sourceType",
+                    "schemaVersion",
+                    "storageMode",
+                    "market",
+                    "frequency",
+                    "timeZone",
+                    "adjustmentModes",
+                    "capabilities",
+                    "coverage",
+                    "components",
+                    "executionMappings",
+                    "sourceCutoffs",
+                    "qualityStatus",
+                    "pointInTime",
+                    "latestCompleteTradingDate",
+                    "commonBacktestEnd",
+                    "generatedAt",
+                    "projectionVersion",
+                    "sourceManifestHash",
+                    "projectionHash"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "schemaVersion"
+                ],
+                "properties": {
+                  "schemaVersion": {
+                    "const": "v2"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "capabilities",
+                  "projectionVersion"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "storageMode"
+                ],
+                "properties": {
+                  "storageMode": {
+                    "const": "versioned_view"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "executionMappings",
+                  "sourceCutoffs"
+                ]
+              }
+            }
+          ]
+        },
+        "financialFieldCatalog": {
+          "$ref": "#/$defs/financialFieldCatalog"
+        }
+      }
+    },
+    "factor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "factorId",
+        "versionId",
+        "version",
+        "contentHash",
+        "direction",
+        "expression"
+      ],
+      "properties": {
+        "factorId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "contentHash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "ascending",
+            "descending"
+          ]
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expression": {
+          "$ref": "#/$defs/expression"
+        }
+      }
+    },
+    "portfolio": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rebalanceFrequency": {
+          "enum": [
+            "daily",
+            "weekly",
+            "monthly"
+          ],
+          "default": "monthly"
+        },
+        "holdingCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 30
+        },
+        "weighting": {
+          "const": "equal",
+          "default": "equal"
+        },
+        "benchmark": {
+          "const": "000300",
+          "default": "000300"
+        },
+        "costModel": {
+          "enum": [
+            "none",
+            "cn_a_share"
+          ],
+          "default": "none"
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "initialCapital": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "commissionRate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.1
+            },
+            "minimumCommission": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "stampDutyRate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.1
+            },
+            "transferFeeRate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.1
+            },
+            "lotSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "slippageBps": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "maxVolumeParticipation": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "walkForward": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "trainingMonths": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "validationMonths": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "stepMonths": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "candidateHoldingCounts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              }
+            },
+            "candidateRebalanceFrequencies": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "items": {
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ]
+              }
+            }
+          }
+        },
+        "acceptance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "targetAnnualizedReturn": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "minimumWalkForwardWindows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "requireCostModel": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "factor_research_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "runId",
+        "requestId",
+        "analysisType",
+        "factor",
+        "dataset",
+        "universe",
+        "dateRange",
+        "forwardPeriod",
+        "preprocessing",
+        "limits"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "1.1.0"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "analysisType": {
+          "enum": [
+            "factor_evaluation",
+            "portfolio_backtest"
+          ]
+        },
+        "factor": {
+          "$ref": "#/$defs/factor"
+        },
+        "dataset": {
+          "$ref": "#/$defs/dataset"
+        },
+        "universe": {
+          "$ref": "#/$defs/universe"
+        },
+        "dateRange": {
+          "$ref": "#/$defs/dateRange"
+        },
+        "forwardPeriod": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 252
+        },
+        "preprocessing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "quantiles": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 20
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxRows",
+            "maxSymbols"
+          ],
+          "properties": {
+            "maxRows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000000
+            },
+            "maxSymbols": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000
+            },
+            "wallSeconds": {
+              "type": "number",
+              "minimum": 300,
+              "maximum": 3600
+            }
+          }
+        },
+        "timeoutPolicy": {
+          "$ref": "#/$defs/timeoutPolicy"
+        },
+        "portfolio": {
+          "$ref": "#/$defs/portfolio"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "analysisType": {
+                "const": "portfolio_backtest"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "portfolio"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "analysisType": {
+                "const": "factor_evaluation"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "portfolio"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "timeoutPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "estimateVersion",
+        "estimatedSeconds",
+        "hardLimitSeconds",
+        "safetyMultiplier"
+      ],
+      "properties": {
+        "mode": {
+          "const": "server_estimated"
+        },
+        "estimateVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "estimatedSeconds": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 3600
+        },
+        "hardLimitSeconds": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 3600
+        },
+        "safetyMultiplier": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 3
+        }
+      }
+    },
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "factor_research_result": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "contractVersion",
+        "runId",
+        "analysisType",
+        "status",
+        "engineVersion",
+        "summary",
+        "warnings"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "1.1.0"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "analysisType": {
+          "enum": [
+            "factor_evaluation",
+            "portfolio_backtest"
+          ]
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed"
+          ]
+        },
+        "engineVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/warning"
+          }
+        },
+        "error": {
+          "$ref": "#/$defs/factor_error"
+        },
+        "walkForward": {
+          "$ref": "#/$defs/portfolioWalkForward"
+        },
+        "acceptance": {
+          "$ref": "#/$defs/portfolioAcceptance"
+        }
+      }
+    },
+    "factor_strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "formula",
+        "direction",
+        "universe",
+        "selection",
+        "rebalance",
+        "execution",
+        "sizing"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "1.0.0"
+        },
+        "formula": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "direction": {
+          "enum": [
+            "ascending",
+            "descending"
+          ]
+        },
+        "universe": {
+          "$ref": "#/$defs/strategy_universe"
+        },
+        "selection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "holdingCount"
+          ],
+          "properties": {
+            "method": {
+              "const": "top_n"
+            },
+            "holdingCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        },
+        "rebalance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "frequency"
+          ],
+          "properties": {
+            "frequency": {
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly"
+              ]
+            }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "signalPrice",
+            "entryPrice"
+          ],
+          "properties": {
+            "signalPrice": {
+              "const": "close"
+            },
+            "entryPrice": {
+              "const": "next_open"
+            }
+          }
+        },
+        "sizing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method"
+          ],
+          "properties": {
+            "method": {
+              "const": "equal_weight"
+            }
+          }
+        }
+      }
+    },
+    "factor_capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "fields",
+        "functions",
+        "frequencies",
+        "maxWindow",
+        "categories",
+        "analysisTypes"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "1.0.0"
+        },
+        "fields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "functions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "frequencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxWindow": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "available"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "available": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "analysisTypes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "factor_evaluation",
+              "portfolio_backtest"
+            ]
+          }
+        }
+      }
+    },
+    "factor_error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "1.0.0"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "portfolioWalkForwardWindow": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "index",
+        "training",
+        "validation",
+        "selectedParameters",
+        "candidateCount",
+        "failedCandidateCount"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "training": {
+          "type": "object",
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": "string",
+              "format": "date"
+            },
+            "end": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "validation": {
+          "type": "object",
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": "string",
+              "format": "date"
+            },
+            "end": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "selectedParameters": {
+          "type": "object",
+          "required": [
+            "holdingCount",
+            "rebalanceFrequency"
+          ],
+          "properties": {
+            "holdingCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "rebalanceFrequency": {
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly"
+              ]
+            }
+          }
+        },
+        "candidateCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "failedCandidateCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "portfolioWalkForward": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "outOfSampleOnly",
+        "windowCount",
+        "windows"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "outOfSampleOnly": {
+          "type": "boolean"
+        },
+        "windowCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/portfolioWalkForwardWindow"
+          }
+        }
+      }
+    },
+    "portfolioAcceptanceCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "status",
+        "actual",
+        "target"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "warning"
+          ]
+        },
+        "actual": {},
+        "target": {}
+      }
+    },
+    "portfolioAcceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "targetStatus",
+        "targetAnnualizedReturn",
+        "productionTrusted",
+        "productionBlockers",
+        "checks",
+        "disclaimer"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "warning"
+          ]
+        },
+        "targetStatus": {
+          "enum": [
+            "passed",
+            "failed",
+            "warning"
+          ]
+        },
+        "targetAnnualizedReturn": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "productionTrusted": {
+          "type": "boolean"
+        },
+        "productionBlockers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/portfolioAcceptanceCheck"
+          }
+        },
+        "disclaimer": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "financialFieldCatalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fields"
+      ],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "unit",
+              "periodType",
+              "sourceColumn"
+            ],
+            "properties": {
+              "name": {
+                "enum": [
+                  "fin_revenue_ytd",
+                  "fin_net_profit_ytd",
+                  "fin_parent_net_profit_ytd",
+                  "fin_operating_cash_flow_ytd",
+                  "fin_basic_eps",
+                  "fin_bvps",
+                  "fin_roe_ytd",
+                  "fin_gross_margin_ytd",
+                  "fin_net_margin_ytd",
+                  "fin_debt_ratio"
+                ]
+              },
+              "unit": {
+                "enum": [
+                  "cny",
+                  "cny_per_share",
+                  "ratio"
+                ]
+              },
+              "periodType": {
+                "enum": [
+                  "ytd",
+                  "point_in_time"
+                ]
+              },
+              "sourceColumn": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+              },
+              "caveat": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

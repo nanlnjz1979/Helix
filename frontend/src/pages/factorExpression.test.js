@@ -20,3 +20,14 @@ test.each(['__import__("os")', 'net_profit', 'close.__class__', 'rolling_mean(cl
     expect(() => parseFactorExpression(source)).toThrow();
   }
 );
+
+test('parses contract financial fields into a normalized AST', () => {
+  expect(parseFactorExpression('fin_roe_ytd')).toEqual({
+    op: 'field',
+    name: 'fin_roe_ytd',
+  });
+});
+
+test('rejects financial fields outside the contract', () => {
+  expect(() => parseFactorExpression('fin_not_in_contract')).toThrow();
+});

@@ -169,6 +169,7 @@ public class FactorResearchService {
         datasetSpec.put("sourceType", "clickhouse");
         datasetSpec.put("frequency", "daily");
         datasetSpec.put("adjustmentMode", request.adjustmentMode());
+        datasetSpec.put("financialVisibility", financialVisibility());
         datasetSpec.put("manifest", ExecutionManifestProjection.forExecution(
                 castManifest(dataset.get("manifest")), String.valueOf(dataset.get("manifestHash")), mapper));
         Map<String, Object> spec = new LinkedHashMap<>();
@@ -263,6 +264,7 @@ public class FactorResearchService {
         datasetSpec.put("sourceType", "clickhouse");
         datasetSpec.put("frequency", "daily");
         datasetSpec.put("adjustmentMode", request.adjustmentMode());
+        datasetSpec.put("financialVisibility", financialVisibility());
         datasetSpec.put("manifest", ExecutionManifestProjection.forExecution(
                 castManifest(dataset.get("manifest")), String.valueOf(dataset.get("manifestHash")), mapper));
         Map<String, Object> spec = new LinkedHashMap<>();
@@ -574,6 +576,21 @@ public class FactorResearchService {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * 冻结财务可见时点口径，使 Run 可复现且可审计。
+     *
+     * <p>财务报告期不等于可见时点：某一天只能看到当时已经披露的报告期。
+     * 口径随 RunSpec 一起冻结，避免后续数据集或规则变更后旧 Run 无法解释。</p>
+     */
+    private Map<String, Object> financialVisibility() {
+        Map<String, Object> visibility = new LinkedHashMap<>();
+        visibility.put("rule",
+                "visible_date = next_trading_day(min(statutory_deadline, repaired_update_date))");
+        visibility.put("statutoryWindowDays", Map.of("Q1", 30, "Q2", 60, "Q3", 30, "Q4", 120));
+        visibility.put("pitStatuses", List.of("verified", "approx", "unverifiable"));
+        return visibility;
+    }
+
     private Map<String, Object> castManifest(Object value) {
         if (!(value instanceof Map<?, ?> manifest)) {
             throw new IllegalStateException("数据集 Manifest 损坏");
