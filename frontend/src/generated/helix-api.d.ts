@@ -696,6 +696,10 @@ export interface components {
       preprocessing?: {
         [key: string]: unknown;
       };
+      /** @description 财务辅助数据集 ID。因子表达式含 fin_ 字段时必填；财务字段按报告可见日 as-of 合并，不进行情面板。 */
+      financialDatasetId?: string;
+      /** @description 财务辅助数据集版本。与 financialDatasetId 同时提供。 */
+      financialDatasetVersion?: string;
     };
     FactorPortfolioRunRequest: {
       factorVersionId: string;
@@ -744,6 +748,10 @@ export interface components {
       execution?: components["schemas"]["FactorPortfolioExecution"];
       walkForward?: components["schemas"]["FactorPortfolioWalkForward"];
       acceptance?: components["schemas"]["FactorPortfolioAcceptance"];
+      /** @description 财务辅助数据集 ID。因子表达式含 fin_ 字段时必填；财务字段按报告可见日 as-of 合并，不进行情面板。 */
+      financialDatasetId?: string;
+      /** @description 财务辅助数据集版本。与 financialDatasetId 同时提供。 */
+      financialDatasetVersion?: string;
     };
     /** @description A 股组合模拟的资金、费用、整手和成交量约束；未传字段使用服务端默认值。 */
     FactorPortfolioExecution: {

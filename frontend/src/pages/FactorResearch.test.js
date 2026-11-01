@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import FactorResearch, { buildFactorSelectionTree, matchesPortfolioSnapshot } from './FactorResearch';
+import FactorResearch, { buildFactorSelectionTree, expressionUsesFinancialFields, matchesPortfolioSnapshot } from './FactorResearch';
 import { typedDatasetClient, typedFactorResearchClient, typedStrategyClient } from '../services/typedHelixApi';
 
 // 整页集成测试渲染较重（表格 + 图表 + 轮询），默认 5000ms 容易被同步渲染饿死。
@@ -572,3 +572,30 @@ test('ignores a slow run detail that resolves after a newer selection', async ()
   await act(async () => { slow.resolve(slowRun); });
   expect(document.querySelector('.factor-run-detail')).toHaveTextContent('fr_fast');
 }, 20000);
+
+
+describe('财务字段依赖检测', () => {
+  test('识别 fin_ 前缀字段', () => {
+    expect(expressionUsesFinancialFields({ op: 'field', name: 'fin_roe_ytd' })).toBe(true);
+  });
+
+  test('嵌套表达式里的财务字段也能识别', () => {
+    expect(expressionUsesFinancialFields({
+      op: 'sub',
+      left: { op: 'field', name: 'close' },
+      right: { op: 'field', name: 'fin_revenue_ytd' }
+    })).toBe(true);
+  });
+
+  test('纯行情因子不算用到财务字段', () => {
+    expect(expressionUsesFinancialFields({ op: 'field', name: 'close' })).toBe(false);
+    expect(expressionUsesFinancialFields({
+      op: 'rolling_mean', value: { op: 'field', name: 'close' }, window: 20
+    })).toBe(false);
+  });
+
+  test('空表达式不报错', () => {
+    expect(expressionUsesFinancialFields(null)).toBe(false);
+    expect(expressionUsesFinancialFields(undefined)).toBe(false);
+  });
+});

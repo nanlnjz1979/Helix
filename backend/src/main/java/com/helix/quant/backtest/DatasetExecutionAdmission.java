@@ -275,9 +275,11 @@ final class DatasetExecutionAdmission {
     }
 
     private AuxiliaryDatasetSummary toAuxiliarySummary(String role, DatasetVersionRecord dataset) {
-        boolean pointInTime = "indexConstituents".equals(role)
-                && dataset.pointInTime() != null
-                && Boolean.TRUE.equals(dataset.pointInTime().get("indexConstituents"));
+        // 时点安全由数据集自己声明：指数成分看 indexConstituents，
+        // 财务指标看 financials（带 visible_date，按可见日 as-of 合并即为时点安全）。
+        String pointInTimeKey = "financialMetrics".equals(role) ? "financials" : "indexConstituents";
+        boolean pointInTime = dataset.pointInTime() != null
+                && Boolean.TRUE.equals(dataset.pointInTime().get(pointInTimeKey));
         Map<String, String> coverage = Map.of(
                 "start", dataset.coverageStart().toString(),
                 "end", dataset.coverageEnd().toString());

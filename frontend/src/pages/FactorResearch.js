@@ -202,6 +202,42 @@ function acceptanceValueText(check, value) {
 function factorKey(factor) { return factor?.factorId || factor?.factor_id || factor?.versionId; }
 function normalizeFactorCategory(factor) { return factor?.category === 'custom' || !factor?.category ? 'other' : factor.category; }
 
+/**
+ * 判断因子表达式是否用到财务字段（fin_ 前缀）。
+ *
+ * 财务字段不进行情面板，而是按报告可见日做 as-of 合并，所以用它们时必须
+ * 额外选择财务数据集 —— 没选就直接报错，而不是算出一片 NaN。
+ */
+/**
+ * 财务数据集选择器。
+ *
+ * 只有因子用到 fin_ 字段时才显示必填；纯行情因子不该被额外要求。
+ */
+function FinancialDatasetSelect({ datasets, value, onChange, required, ariaLabel }) {
+  if (!datasets.length) return null;
+  return <label>财务数据集<Select
+    aria-label={ariaLabel}
+    value={value || undefined}
+    onChange={onChange}
+    placeholder={required ? '请选择财务数据集' : '不使用财务字段'}
+    options={datasets.map((dataset) => ({
+      value: `${dataset.id}:${dataset.version}`,
+      label: `${dataset.displayName || dataset.id} · ${dataset.version}`
+    }))}
+  /></label>;
+}
+
+export function expressionUsesFinancialFields(expression) {
+  if (!expression || typeof expression !== 'object') return false;
+  if (Array.isArray(expression)) return expression.some(expressionUsesFinancialFields);
+  if (expression.op === 'field' && typeof expression.name === 'string') {
+    return expression.name.startsWith('fin_');
+  }
+  return Object.values(expression).some(
+    (value) => value && typeof value === 'object' && expressionUsesFinancialFields(value)
+  );
+}
+
 export function buildFactorSelectionTree(factors) {
   return Object.entries(CATEGORY_LABELS).map(([category, label]) => ({
     title: label,
@@ -273,6 +309,8 @@ export default function FactorResearch() {
   const [librarySource, setLibrarySource] = useState('all');
   const [selectedFactorId, setSelectedFactorId] = useState(null);
   const [selectedDatasetKey, setSelectedDatasetKey] = useState(null);
+  // 财务数据集：只有因子用到 fin_ 字段时才需要选择。
+  const [financialDatasetKey, setFinancialDatasetKey] = useState('');
   const [evaluation, setEvaluation] = useState({ startDate: '', endDate: '', forwardPeriod: 5, adjustmentMode: 'none', quantiles: 5, indexCode: '000300' });
   const [portfolio, setPortfolio] = useState(defaultPortfolioConfig);
   const [strategyModalOpen, setStrategyModalOpen] = useState(false);
@@ -314,6 +352,20 @@ export default function FactorResearch() {
   const selectedFactor = useMemo(() => factors.find((factor) => factorKey(factor) === selectedFactorId), [factors, selectedFactorId]);
   const factorTree = useMemo(() => buildFactorSelectionTree(factors), [factors]);
   const selectedDataset = useMemo(() => datasets.find((dataset) => `${dataset.id}:${dataset.version}` === selectedDatasetKey), [datasets, selectedDatasetKey]);
+  // 财务数据集是「辅助数据集」形态：catalogOnly 且不能做日线执行，
+  // 这里按 id 前缀识别，避免混入行情数据集。
+  const financialDatasets = useMemo(
+    () => datasets.filter((dataset) => String(dataset.id || '').includes('financial')),
+    [datasets]
+  );
+  const selectedFinancialDataset = useMemo(
+    () => financialDatasets.find((dataset) => `${dataset.id}:${dataset.version}` === financialDatasetKey),
+    [financialDatasets, financialDatasetKey]
+  );
+  const factorNeedsFinancial = useMemo(
+    () => expressionUsesFinancialFields(selectedFactor?.expression),
+    [selectedFactor]
+  );
   const filteredFactors = useMemo(() => {
     const query = librarySearch.trim().toLowerCase();
     return factors.filter((factor) => {
@@ -407,6 +459,10 @@ export default function FactorResearch() {
       setActionError(new Error('回测日期必须位于数据集覆盖范围内'));
       return;
     }
+    if (factorNeedsFinancial && !selectedFinancialDataset) {
+      setActionError(new Error('该因子使用了财务字段（fin_ 前缀），必须选择财务数据集'));
+      return;
+    }
     const estimatedWindows = estimateWalkForwardWindows(
       portfolio.startDate,
       portfolio.endDate,
@@ -435,7 +491,13 @@ export default function FactorResearch() {
         costModel: portfolio.costModel,
         execution: portfolio.execution,
         walkForward: portfolio.walkForward,
-        acceptance: portfolio.acceptance
+        acceptance: portfolio.acceptance,
+        ...(selectedFinancialDataset
+          ? {
+              financialDatasetId: selectedFinancialDataset.id,
+              financialDatasetVersion: selectedFinancialDataset.version
+            }
+          : {})
       }, globalThis.crypto?.randomUUID?.() || `portfolio-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       await load();
       setSelectedRun(run);
@@ -463,6 +525,10 @@ export default function FactorResearch() {
       setActionError(new Error('评价日期必须位于数据集覆盖范围内'));
       return;
     }
+    if (factorNeedsFinancial && !selectedFinancialDataset) {
+      setActionError(new Error('该因子使用了财务字段（fin_ 前缀），必须选择财务数据集'));
+      return;
+    }
     setSubmitting(true);
     try {
       const run = await typedFactorResearchClient.createRun({
@@ -474,7 +540,13 @@ export default function FactorResearch() {
         endDate: evaluation.endDate,
         forwardPeriod: Number(evaluation.forwardPeriod),
         adjustmentMode: selectedDataset.adjustmentMode,
-        preprocessing: { quantiles: Number(evaluation.quantiles) }
+        preprocessing: { quantiles: Number(evaluation.quantiles) },
+        ...(selectedFinancialDataset
+          ? {
+              financialDatasetId: selectedFinancialDataset.id,
+              financialDatasetVersion: selectedFinancialDataset.version
+            }
+          : {})
       }, globalThis.crypto?.randomUUID?.() || `factor-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       await load();
       setSelectedRun(run);
@@ -622,6 +694,13 @@ export default function FactorResearch() {
         <label>前瞻周期<Select aria-label="前瞻周期" value={evaluation.forwardPeriod} onChange={(value) => setEvaluation((current) => ({ ...current, forwardPeriod: value }))} options={[1, 5, 20, 60].map((value) => ({ value, label: `${value} 个交易日` }))} /></label>
         <label>因子分组<Select aria-label="因子分组" value={evaluation.quantiles} onChange={(value) => setEvaluation((current) => ({ ...current, quantiles: value }))} options={[3, 5, 10].map((value) => ({ value, label: `${value} 组` }))} /></label>
       </div>
+      <FinancialDatasetSelect
+        datasets={financialDatasets}
+        value={financialDatasetKey}
+        onChange={setFinancialDatasetKey}
+        required={factorNeedsFinancial}
+        ariaLabel="财务数据集"
+      />
       <label>指数成分池<Select aria-label="指数成分池" value={evaluation.indexCode} onChange={(indexCode) => setEvaluation((current) => ({ ...current, indexCode }))} options={INDEX_UNIVERSES} /></label>
       <Text type="secondary">每次评价开始时读取当前指数成分，并固定用于整个评价区间；历史结果存在幸存者偏差。信号取当日收盘，收益从下一交易日开盘起算。</Text>
       <Button type="primary" htmlType="submit" icon={<PlayCircleOutlined />} loading={submitting} disabled={!factors.length || !datasets.length}>提交评价</Button>
@@ -679,6 +758,13 @@ export default function FactorResearch() {
           setPortfolio((current) => ({ ...current, ...defaultPortfolioRange(dataset) }));
         }
       }} options={datasets.map((dataset) => ({ value: `${dataset.id}:${dataset.version}`, label: `${dataset.displayName || dataset.id} · ${dataset.version} · ${dataset.adjustmentMode}` }))} /></label>
+      <FinancialDatasetSelect
+        datasets={financialDatasets}
+        value={financialDatasetKey}
+        onChange={setFinancialDatasetKey}
+        required={factorNeedsFinancial}
+        ariaLabel="组合财务数据集"
+      />
       <div className="factor-date-grid">
         <label>开始日期<input aria-label="组合开始日期" type="date" min={selectedDataset?.coverageStart} max={selectedDataset?.coverageEnd} value={portfolio.startDate} onChange={(event) => setPortfolio((current) => ({ ...current, startDate: event.target.value }))} /></label>
         <label>结束日期<input aria-label="组合结束日期" type="date" min={selectedDataset?.coverageStart} max={selectedDataset?.coverageEnd} value={portfolio.endDate} onChange={(event) => setPortfolio((current) => ({ ...current, endDate: event.target.value }))} /></label>

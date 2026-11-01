@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import com.helix.quant.dataset.ExecutionManifestProjection;
 import com.helix.quant.entitlement.DatasetAuthorizationChecker;
 import org.springframework.beans.factory.ObjectProvider;
@@ -45,6 +46,10 @@ public class FactorResearchService {
     private static final Set<String> FACTOR_CATEGORIES = Set.of("trend", "reversal", "volatility", "liquidity", "size", "other");
     // 股票代码白名单：字母或数字开头，其后仅允许字母数字与 . _ -，总长 1~32。
     private static final Pattern SAFE_SYMBOL = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$");
+    /** ClickHouse 表名白名单：只允许字母/数字/下划线，与 QWeSDK 侧一致。 */
+    private static final java.util.regex.Pattern SAFE_CLICKHOUSE_IDENTIFIER =
+            java.util.regex.Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+
     private final JdbcOperations jdbc;
     private final ObjectMapper mapper;
     private final FactorExpressionValidator expressions;
@@ -169,11 +174,19 @@ public class FactorResearchService {
         datasetSpec.put("sourceType", "clickhouse");
         datasetSpec.put("frequency", "daily");
         datasetSpec.put("adjustmentMode", request.adjustmentMode());
+        // 财务字段走独立的辅助数据集：Worker 按 visible_date 做 as-of 合并，
+        // 不进行情面板。不传的话含 fin_ 字段的因子在 Worker 侧直接报错。
+        List<Map<String, Object>> auxiliary = financialAuxiliaryComponents(ownerId, request);
+        if (!auxiliary.isEmpty()) {
+            datasetSpec.put("auxiliaryComponents", auxiliary);
+        }
         datasetSpec.put("financialVisibility", financialVisibility());
         datasetSpec.put("manifest", ExecutionManifestProjection.forExecution(
                 castManifest(dataset.get("manifest")), String.valueOf(dataset.get("manifestHash")), mapper));
         Map<String, Object> spec = new LinkedHashMap<>();
-        spec.put("contractVersion", "1.0.0");
+        // 1.1.0 是 1.0.0 的兼容扩展：只有用到财务字段时才升级，
+        // 否则保持 1.0.0 让旧 Run 的快照语义不变。
+        spec.put("contractVersion", auxiliary.isEmpty() ? "1.0.0" : "1.1.0");
         spec.put("runId", runId);
         spec.put("requestId", requestId);
         spec.put("analysisType", "factor_evaluation");
@@ -264,11 +277,19 @@ public class FactorResearchService {
         datasetSpec.put("sourceType", "clickhouse");
         datasetSpec.put("frequency", "daily");
         datasetSpec.put("adjustmentMode", request.adjustmentMode());
+        // 财务字段走独立的辅助数据集：Worker 按 visible_date 做 as-of 合并，
+        // 不进行情面板。不传的话含 fin_ 字段的因子在 Worker 侧直接报错。
+        List<Map<String, Object>> auxiliary = financialAuxiliaryComponents(ownerId, request);
+        if (!auxiliary.isEmpty()) {
+            datasetSpec.put("auxiliaryComponents", auxiliary);
+        }
         datasetSpec.put("financialVisibility", financialVisibility());
         datasetSpec.put("manifest", ExecutionManifestProjection.forExecution(
                 castManifest(dataset.get("manifest")), String.valueOf(dataset.get("manifestHash")), mapper));
         Map<String, Object> spec = new LinkedHashMap<>();
-        spec.put("contractVersion", "1.0.0");
+        // 1.1.0 是 1.0.0 的兼容扩展：只有用到财务字段时才升级，
+        // 否则保持 1.0.0 让旧 Run 的快照语义不变。
+        spec.put("contractVersion", auxiliary.isEmpty() ? "1.0.0" : "1.1.0");
         spec.put("analysisType", "portfolio_backtest");
         spec.put("runId", runId);
         spec.put("requestId", requestId);
@@ -576,6 +597,87 @@ public class FactorResearchService {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * 解析并冻结财务辅助数据集组件。
+     *
+     * <p>规则与回测链路的辅助数据集准入一致：读 Manifest → 校验 hash 与
+     * 固定执行表映射 → 生成 projectionHash。未指定财务数据集时返回空列表
+     * （纯行情因子不受影响）。</p>
+     */
+    private List<Map<String, Object>> financialAuxiliaryComponents(
+            String ownerId, FactorResearchRunRequest request) {
+        return financialAuxiliaryComponents(
+                ownerId, request.financialDatasetId(), request.financialDatasetVersion());
+    }
+
+    private List<Map<String, Object>> financialAuxiliaryComponents(
+            String ownerId, FactorPortfolioRunRequest request) {
+        return financialAuxiliaryComponents(
+                ownerId, request.financialDatasetId(), request.financialDatasetVersion());
+    }
+
+    private List<Map<String, Object>> financialAuxiliaryComponents(
+            String ownerId, String financialDatasetId, String financialDatasetVersion) {
+        if (financialDatasetId == null || financialDatasetId.isBlank()) {
+            return List.of();
+        }
+        if (financialDatasetVersion == null || financialDatasetVersion.isBlank()) {
+            throw new IllegalArgumentException("指定财务数据集时必须同时指定版本");
+        }
+        if (datasetAuthorization != null) {
+            datasetAuthorization.requireAccess(ownerId, financialDatasetId, financialDatasetVersion);
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, version, manifest_hash AS \"manifestHash\", coverage_start, coverage_end, "
+                        + "manifest_json::text AS manifest_json FROM dataset_versions "
+                        + "WHERE id=? AND version=? AND lifecycle_status='ready' AND quality_status='ready'",
+                financialDatasetId, financialDatasetVersion);
+        if (rows.isEmpty()) {
+            throw new FactorResearchNotFoundException(financialDatasetId + ":" + financialDatasetVersion);
+        }
+        Map<String, Object> dataset = rows.get(0);
+        Map<String, Object> manifest = castManifest(readJson(dataset.remove("manifest_json")));
+
+        Object mappingsValue = manifest.get("executionMappings");
+        Object auxiliaryValue = mappingsValue instanceof Map<?, ?> mappings
+                ? mappings.get("auxiliary") : null;
+        Object table = auxiliaryValue instanceof Map<?, ?> auxiliary
+                ? auxiliary.get("financialMetrics") : null;
+        if (!(table instanceof String tableName) || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(tableName).matches()) {
+            throw new IllegalArgumentException("财务数据集缺少 financialMetrics 的固定执行表映射");
+        }
+
+        Map<String, String> coverage = Map.of(
+                "start", String.valueOf(dataset.get("coverage_start")),
+                "end", String.valueOf(dataset.get("coverage_end")));
+        Map<String, String> executionMappings = Map.of("financialMetrics", tableName);
+        // 财务数据带 visible_date，按可见日 as-of 合并即为时点安全。
+        boolean pointInTime = true;
+
+        Map<String, Object> projection = new LinkedHashMap<>();
+        projection.put("role", "financialMetrics");
+        projection.put("id", dataset.get("id"));
+        projection.put("version", dataset.get("version"));
+        projection.put("manifestHash", dataset.get("manifestHash"));
+        projection.put("coverage", coverage);
+        projection.put("qualityStatus", "ready");
+        projection.put("pointInTime", pointInTime);
+        projection.put("executionMappings", executionMappings);
+        String projectionHash = ManifestHashing.sha256Excluding(projection, "projectionHash", mapper);
+
+        Map<String, Object> component = new LinkedHashMap<>();
+        component.put("role", "financialMetrics");
+        component.put("id", dataset.get("id"));
+        component.put("version", dataset.get("version"));
+        component.put("manifestHash", dataset.get("manifestHash"));
+        component.put("projectionHash", projectionHash);
+        component.put("coverage", coverage);
+        component.put("qualityStatus", "ready");
+        component.put("pointInTime", pointInTime);
+        component.put("executionMappings", executionMappings);
+        return List.of(component);
+    }
+
     /**
      * 冻结财务可见时点口径，使 Run 可复现且可审计。
      *

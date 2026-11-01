@@ -16,6 +16,8 @@ import java.util.Map;
  * @param execution          A 股成交、费用、资金、整手和成交量约束
  * @param walkForward        Walk-forward 样本外验证参数
  * @param acceptance         年化收益目标、窗口数与成本模型验收条件
+ * @param financialDatasetId      财务辅助数据集 ID（可空）。因子表达式含 fin_ 字段时必填。
+ * @param financialDatasetVersion 财务辅助数据集版本（可空）
  */
 public record FactorPortfolioRunRequest(
         String factorVersionId,
@@ -32,7 +34,9 @@ public record FactorPortfolioRunRequest(
         String costModel,
         Execution execution,
         WalkForward walkForward,
-        Acceptance acceptance) {
+        Acceptance acceptance,
+        String financialDatasetId,
+        String financialDatasetVersion) {
 
     /** 兼容旧调用方的十参数构造器；新增字段缺省时保持历史毛收益单段回测。 */
     public FactorPortfolioRunRequest(String factorVersionId, String datasetId, String datasetVersion,
@@ -40,7 +44,8 @@ public record FactorPortfolioRunRequest(
                                      String rebalanceFrequency, Integer holdingCount, String weighting,
                                      String benchmark) {
         this(factorVersionId, datasetId, datasetVersion, null, startDate, endDate, adjustmentMode,
-                rebalanceFrequency, holdingCount, weighting, benchmark, null, null, null, null);
+                rebalanceFrequency, holdingCount, weighting, benchmark, null, null, null, null,
+                null, null);
     }
 
     /** 兼容已冻结旧请求的十四参数构造器；未显式股票池时保留历史全市场语义。 */
@@ -50,7 +55,19 @@ public record FactorPortfolioRunRequest(
                                      String benchmark, String costModel, Execution execution,
                                      WalkForward walkForward, Acceptance acceptance) {
         this(factorVersionId, datasetId, datasetVersion, null, startDate, endDate, adjustmentMode,
-                rebalanceFrequency, holdingCount, weighting, benchmark, costModel, execution, walkForward, acceptance);
+                rebalanceFrequency, holdingCount, weighting, benchmark, costModel, execution, walkForward,
+                acceptance, null, null);
+    }
+
+    /** 兼容已带股票池的十五参数构造器；财务数据集缺省为不启用。 */
+    public FactorPortfolioRunRequest(String factorVersionId, String datasetId, String datasetVersion,
+                                     Map<String, Object> universe, LocalDate startDate, LocalDate endDate,
+                                     String adjustmentMode, String rebalanceFrequency, Integer holdingCount,
+                                     String weighting, String benchmark, String costModel,
+                                     Execution execution, WalkForward walkForward, Acceptance acceptance) {
+        this(factorVersionId, datasetId, datasetVersion, universe, startDate, endDate, adjustmentMode,
+                rebalanceFrequency, holdingCount, weighting, benchmark, costModel, execution, walkForward,
+                acceptance, null, null);
     }
 
     /** A 股成交与成本假设；所有金额单位均为人民币。 */
