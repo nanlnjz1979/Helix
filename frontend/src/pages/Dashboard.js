@@ -139,29 +139,30 @@ function PanelHead({ title, hint, href, linkLabel }) {
  * 净值线固定用深蓝，不再随涨跌在绿/红之间切换 ——
  * 依据设计文档「深蓝为策略净值，灰色为基准，红色填充/线条为回撤」。
  * 净值是一条曲线，涨跌是数字方向，两者本就不该共用颜色。
+ *
+ * echarts 画在 canvas 上，读不到 CSS 变量，所以这里从
+ * theme/tokens.css 的 --hx-chart-* 令牌取计算值，保证令牌是唯一来源。
  */
 function chartPalette(dark) {
-  if (dark) {
-    return {
-      line: '#69b1ff',
-      axis: '#9AACAE',
-      axisLine: '#26353A',
-      split: '#1F2C31',
-      baseline: '#5C6B7A',
-      tooltipBg: '#EDF5F3',
-      tooltipText: '#111A1E',
-      area: ['rgba(105,177,255,0.22)', 'rgba(105,177,255,0.02)']
-    };
-  }
+  const read = (name, fallback) => {
+    if (typeof window === 'undefined') return fallback;
+    const value = window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value || fallback;
+  };
+  const equity = read('--hx-chart-equity', dark ? '#69b1ff' : '#1677ff');
+  const baseline = read('--hx-chart-baseline', dark ? '#5C6B7A' : '#98A6B3');
   return {
-    line: '#1677ff',
-    axis: '#5C6B7A',
-    axisLine: '#D5DCE6',
-    split: '#E7ECF1',
-    baseline: '#98A6B3',
-    tooltipBg: '#1A2332',
-    tooltipText: '#ffffff',
-    area: ['rgba(22,119,255,0.14)', 'rgba(22,119,255,0.01)']
+    line: equity,
+    axis: read('--hx-muted', dark ? '#9AACAE' : '#5C6B7A'),
+    axisLine: read('--hx-line', dark ? '#26353A' : '#D5DCE6'),
+    split: dark ? '#1F2C31' : '#E7ECF1',
+    baseline,
+    tooltipBg: dark ? '#EDF5F3' : '#1A2332',
+    tooltipText: dark ? '#111A1E' : '#ffffff',
+    // 面积填充用净值色的低透明度版本，canvas 里不能用 CSS 变量拼 rgba。
+    area: dark
+      ? ['rgba(105,177,255,0.22)', 'rgba(105,177,255,0.02)']
+      : ['rgba(22,119,255,0.14)', 'rgba(22,119,255,0.01)']
   };
 }
 
