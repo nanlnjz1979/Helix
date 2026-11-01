@@ -53,11 +53,14 @@ public class JdbcBacktestTradeRepository implements BacktestTradeRepository {
             args.add(date.plusDays(1).atStartOfDay().atOffset(shanghai));
         }
         if (decoded != null) {
-            sql.append(" AND (t.executed_at, t.trade_id) < (?, ?)");
+            // cursor 谓词必须与 ORDER BY 完全一致，否则翻页会丢行或重复行：
+            // 先比时间，同时间再比序号；trade_id 是 Worker 自增的纯数字串，
+            // 按数值比而不是字典序（字典序 '9' > '10'，会把更早的成交排到前面）。
+            sql.append(" AND (t.executed_at, to_number(t.trade_id, '999999999999')) < (?, ?)");
             args.add(decoded.executedAt());
             args.add(decoded.tradeId());
         }
-        sql.append(" ORDER BY t.executed_at DESC, t.trade_id DESC LIMIT ?");
+        sql.append(" ORDER BY t.executed_at DESC, to_number(t.trade_id, '999999999999') DESC LIMIT ?");
         args.add(pageSize + 1);
 
         List<BacktestTrade> rows = jdbc.query(sql.toString(), this::mapOne, args.toArray());

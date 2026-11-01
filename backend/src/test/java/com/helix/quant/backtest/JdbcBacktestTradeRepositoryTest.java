@@ -35,4 +35,19 @@ class JdbcBacktestTradeRepositoryTest {
         verify(jdbc).query(sql.capture(), any(RowMapper.class), eq("bt_1"), eq("user-1"), eq(start), eq(end), eq(11));
         assertThat(sql.getValue()).contains("t.executed_at >= ?").contains("t.executed_at < ?");
     }
+
+    @Test
+    void ordersSameSecondTradesByNumericSequenceNotLexicographic() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<BacktestTrade>>any(), any(Object[].class)))
+                .thenReturn(List.of());
+
+        new JdbcBacktestTradeRepository(jdbc).findPage("bt_1", "user-1", null, 10, null, null, null);
+
+        // trade_id 是 Worker 自增的纯数字串：按字典序 '9' > '10'，同一时间内的
+        // 第 10 笔会被排到第 9 笔前面，用户看到的时间顺序就乱了。必须按数值排。
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), eq("bt_1"), eq("user-1"), eq(11));
+        assertThat(sql.getValue()).contains("to_number(t.trade_id");
+    }
 }
