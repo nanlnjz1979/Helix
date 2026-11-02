@@ -132,6 +132,32 @@ public class JdbcSimulatorCatchUpJobRepository implements SimulatorCatchUpJobRep
                 """, stopReason, advanceId);
     }
 
+    /**
+     * 跳过当前推进日：推进游标 +1，任务继续。
+     *
+     * <p>用于「该日无行情」（法定节假日）——计划日期按工作日排，不认节假日，遇到休市日
+     * 应当跳过而不是让整个任务失败。跳过也计入 completed_days，因为计划里的这一天已经
+     * 处理完（只是没有行情可跑）。</p>
+     */
+    @Override
+    public int skipAdvance(String advanceId) {
+        return jdbc.update("""
+                UPDATE simulator_catch_up_jobs
+                SET completed_days = completed_days + 1,
+                    status = CASE
+                        WHEN completed_days + 1 >= requested_days THEN 'SUCCEEDED'
+                        ELSE 'RUNNING'
+                    END,
+                    stop_reason = CASE
+                        WHEN completed_days + 1 >= requested_days THEN 'COMPLETED'
+                        ELSE NULL
+                    END,
+                    current_trade_date = NULL, current_advance_id = NULL,
+                    claim_token = NULL, claim_until = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE status = 'RUNNING' AND current_advance_id = ?
+                """, advanceId);
+    }
+
     @Override
     public int finish(String jobId, String claimToken, String status, String stopReason) {
         return jdbc.update("""

@@ -32,6 +32,13 @@ public interface SimulatorCatchUpJobRepository {
     /** 标记推进失败并终止任务；返回影响行数。 */
     int failAdvance(String advanceId, String stopReason);
 
+    /**
+     * 跳过当前推进日（该日无行情，如法定节假日），继续推进计划里的下一天。
+     *
+     * <p>与 {@link #failAdvance} 的区别：失败会终止整个任务，跳过只推进游标。</p>
+     */
+    int skipAdvance(String advanceId);
+
     /** 结束任务（仅持有者可写）；返回影响行数。 */
     int finish(String jobId, String claimToken, String status, String stopReason);
 

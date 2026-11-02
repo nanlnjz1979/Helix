@@ -159,7 +159,13 @@ public class SimulatorAdvanceService {
         }
         LocalDate latestAllowed = latestAllowedTradeDate(session);
         if (tradeDate.isAfter(latestAllowed)) {
-            throw new SimulatorValidationException("tradeDate 超过可推进上限 " + latestAllowed);
+            // 上限来自该数据集 id 下最新就绪版本。仍超限说明连最新版本也还没覆盖该交易日，
+            // 例如会话建在「回测结束下一交易日」，而该日的完整行情尚未发布。
+            // 这时给可执行的指引，而不是只甩一个日期。
+            throw new SimulatorValidationException(
+                    "tradeDate " + tradeDate + " 超出数据集当前最新完整交易日 " + latestAllowed
+                            + "。请等待数据发布新版本后重试；若该交易日始终无法推进，"
+                            + "请改用覆盖该日期的回测重建会话。");
         }
         Optional<SimulatorDayAdvanceRecord> existingDay = advances.findBySessionAndTradeDate(session.id(), tradeDate);
         if (existingDay.isPresent()) {
@@ -237,7 +243,13 @@ public class SimulatorAdvanceService {
                                                                       LocalDate tradeDate) {
         LocalDate latestAllowed = latestAllowedTradeDate(session);
         if (tradeDate.isAfter(latestAllowed)) {
-            throw new SimulatorValidationException("tradeDate 超过可推进上限 " + latestAllowed);
+            // 上限来自该数据集 id 下最新就绪版本。仍超限说明连最新版本也还没覆盖该交易日，
+            // 例如会话建在「回测结束下一交易日」，而该日的完整行情尚未发布。
+            // 这时给可执行的指引，而不是只甩一个日期。
+            throw new SimulatorValidationException(
+                    "tradeDate " + tradeDate + " 超出数据集当前最新完整交易日 " + latestAllowed
+                            + "。请等待数据发布新版本后重试；若该交易日始终无法推进，"
+                            + "请改用覆盖该日期的回测重建会话。");
         }
         Optional<SimulatorDayAdvanceRecord> existing = advances.findBySessionAndTradeDate(session.id(), tradeDate);
         if (existing.isPresent()) {
@@ -404,6 +416,57 @@ public class SimulatorAdvanceService {
         return latest;
     }
 
+    /**
+     * 本次推进实际使用的数据集版本。
+     *
+     * <p>会话创建时冻结的是「数据集 id + 版本」，但数据集版本不可变（版本号即
+     * {@code latestCompleteTradingDate}），数据更新只会发布<b>新版本</b>。若一直用
+     * 冻结版本，上限永远停在建会话那一天，会话建成即注定推不动。</p>
+     *
+     * <p>因此推进时取「同一 dataset id 下最新的就绪版本」：同一数据集族的后续版本
+     * 覆盖范围只增不减、复权口径一致，取新版本不会让历史行情口径漂移。这与回测
+     * 冻结版本不同——回测要可复现，必须钉死；虚拟实盘是持续向前演进的活会话，
+     * 它的意义就是用最新行情继续跑。</p>
+     *
+     * <p>找不到更新版本时回退到会话冻结的版本，保证行为退化而不是失败。</p>
+     */
+    private Map<String, Object> effectiveDataset(SimulatorSessionRecord session) {
+        Map<String, Object> pinned = session.dataset();
+        if (catalog == null || pinned == null) {
+            return pinned;
+        }
+        Object id = pinned.get("id");
+        if (id == null) {
+            return pinned;
+        }
+        return catalog.findLatestReadyDataset(String.valueOf(id))
+                .map(record -> datasetPayload(pinned, record))
+                .orElse(pinned);
+    }
+
+    /**
+     * 用新版本的行情边界与 manifest 覆盖会话冻结的 dataset 载荷。
+     *
+     * <p>只替换「版本相关」的部分：id 保持不变，version / manifest / manifestHash /
+     * coverage / latestCompleteTradingDate 全部取自新版本。Worker 侧按 manifest 里的
+     * {@code executionMappings} 解析 ClickHouse 视图，因此 manifest 必须整体换，
+     * 只改版本号会让 Worker 读到旧版本的行情。</p>
+     */
+    private Map<String, Object> datasetPayload(Map<String, Object> pinned, DatasetVersionRecord record) {
+        Map<String, Object> payload = new LinkedHashMap<>(pinned);
+        payload.put("version", record.version());
+        payload.put("manifest", record.manifestJson());
+        payload.put("manifestHash", record.manifestHash());
+        payload.put("coverageStart", record.coverageStart() == null ? null : record.coverageStart().toString());
+        payload.put("coverageEnd", record.coverageEnd() == null ? null : record.coverageEnd().toString());
+        LocalDate latest = record.latestCompleteTradingDate() != null
+                ? record.latestCompleteTradingDate()
+                : record.coverageEnd();
+        payload.put("latestCompleteTradingDate", latest == null ? null : latest.toString());
+        payload.put("sourceRef", "dataset://" + record.id() + "/" + record.version());
+        return payload;
+    }
+
     // 从数据集目录查询该数据集版本的最新完整交易日；catalog 缺失或数据未就绪时返回 null 触发回退
     private LocalDate resolveLiveLatestComplete(SimulatorSessionRecord session) {
         if (catalog == null || session.dataset() == null) {
@@ -414,14 +477,23 @@ public class SimulatorAdvanceService {
         if (id == null || version == null) {
             return null;
         }
-        return catalog.findDatasetVersion(String.valueOf(id), String.valueOf(version))
+        // 上限取「同一数据集 id 下最新就绪版本」的最新完整交易日，与 effectiveDataset 一致；
+        // 否则会出现「用新版本跑、却按旧版本判上限」的错配。
+        return catalog.findLatestReadyDataset(String.valueOf(id))
                 .map(record -> {
                     if (record.latestCompleteTradingDate() != null) {
                         return record.latestCompleteTradingDate();
                     }
                     return record.coverageEnd();
                 })
-                .orElse(null);
+                .orElseGet(() -> catalog.findDatasetVersion(String.valueOf(id), String.valueOf(version))
+                        .map(record -> {
+                            if (record.latestCompleteTradingDate() != null) {
+                                return record.latestCompleteTradingDate();
+                            }
+                            return record.coverageEnd();
+                        })
+                        .orElse(null));
     }
 
     private static LocalDate datasetDate(Map<String, Object> dataset, String key) {
@@ -468,7 +540,7 @@ public class SimulatorAdvanceService {
         spec.put("tradeDate", tradeDate.toString());
         spec.put("strategyCode", session.strategyCode());
         spec.put("strategyEntryPoint", session.entryPoint());
-        spec.put("dataset", session.dataset());
+        spec.put("dataset", effectiveDataset(session));
         spec.put("symbols", session.symbols());
         spec.put("parameters", Map.of());
         spec.put("dataExtraction", Map.of());
@@ -506,7 +578,13 @@ public class SimulatorAdvanceService {
             String failureCode = result.errorCode() == null ? "SIM_DAY_ADVANCE_FAILED" : result.errorCode();
             advances.markFailed(advanceId, failureCode, summary);
             if (catchUpJobs != null) {
-                catchUpJobs.failAdvance(advanceId, failureCode);
+                // 该日无行情（法定节假日）不算失败：跳过该日继续推进下一天，
+                // 否则一次节假日就会让整个 catch-up 任务挂掉。
+                if ("DATASET_NOT_READY".equals(failureCode)) {
+                    catchUpJobs.skipAdvance(advanceId);
+                } else {
+                    catchUpJobs.failAdvance(advanceId, failureCode);
+                }
             }
             notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", Map.of(
                     "sessionId", session.id(),

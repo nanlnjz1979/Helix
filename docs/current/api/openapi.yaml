@@ -3563,6 +3563,13 @@ components:
         portfolioStateVersion: {type: integer, format: int64}
         symbols: {type: array, items: {type: string}}
         dataset: {type: object, additionalProperties: true}
+        latestCompleteTradingDate:
+          type: [string, 'null']
+          format: date
+          description: >
+            The latest complete trading day of the newest ready version of this dataset.
+            Sessions advance against the newest ready version rather than the version frozen
+            at creation, so this may be newer than dataset.latestCompleteTradingDate.
         qwesdkVersion: {type: string}
         agreementVersion: {type: string}
         createdAt: {type: string, format: date-time}

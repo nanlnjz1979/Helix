@@ -85,9 +85,19 @@ function resolveNextTradeDate(session) {
   return nextWeekday(session.asofDate);
 }
 
+/**
+ * 可推进到的最晚交易日。
+ *
+ * 优先用会话响应里的 latestCompleteTradingDate —— 它是该数据集**最新就绪版本**的完整
+ * 交易日，与后端推进时的实际口径一致。dataset.latestCompleteTradingDate 是会话创建
+ * 时冻结版本的快照值，数据发布后就会落后，用它估算会少算可推进的天数。
+ */
 function resolveLatestComplete(session) {
   const dataset = session?.dataset || {};
-  return dataset.latestCompleteTradingDate || dataset.coverageEnd || null;
+  return session?.latestCompleteTradingDate
+    || dataset.latestCompleteTradingDate
+    || dataset.coverageEnd
+    || null;
 }
 
 /** Inclusive weekday count from next trade date through latest complete, capped by maxDays. */

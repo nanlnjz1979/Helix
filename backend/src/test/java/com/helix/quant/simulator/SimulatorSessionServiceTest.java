@@ -69,21 +69,26 @@ class SimulatorSessionServiceTest {
     }
 
     @Test
-    void allowsDefaultStartBeyondLatestCompleteWhileWaitingForData() {
-        // backtest end = latestComplete = 2026-10-01 (Thu) → default start 2026-10-02
+    void rejectsDefaultStartBeyondLatestComplete() {
+        // backtest end = latestComplete = 2026-10-01 (Thu) → 默认开始日 2026-10-02，超出最新完整日。
+        //
+        // 以前这里会放行（注释写「等数据就绪再推进」），但数据集版本不可变，会话建成后
+        // 永远锁在旧版本上，等数据发布新版本也用不上 —— 只会造出推不动的会话。
+        // 现在改为创建时直接拦下，并说明后续该怎么做。
         when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun(
                 Map.of("start", "2026-09-01", "end", "2026-10-01"))));
         when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
                 LocalDate.of(2024, 1, 1),
                 LocalDate.of(2026, 10, 2),
                 LocalDate.of(2026, 10, 1))));
-        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        SimulatorSessionResponse response = service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
-
-        assertThat(response.startDate()).isEqualTo(LocalDate.of(2026, 10, 2));
-        assertThat(response.status()).isEqualTo("CREATED");
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("2026-10-02")
+                .hasMessageContaining("最新完整交易日 2026-10-01")
+                .hasMessageContaining("重建会话");
+        verify(sessions, never()).insert(any());
     }
 
     @Test

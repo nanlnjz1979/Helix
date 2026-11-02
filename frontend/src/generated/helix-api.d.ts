@@ -696,7 +696,7 @@ export interface components {
       preprocessing?: {
         [key: string]: unknown;
       };
-      /** @description 财务辅助数据集 ID。因子表达式含 fin_ 字段时必填；财务字段按报告可见日 as-of 合并，不进行情面板。 */
+      /** @description 财务辅助数据集 ID。因子表达式含 fin_ 字段时必填；财务字段按报告可见日 as-of 合���，不进行情面板。 */
       financialDatasetId?: string;
       /** @description 财务辅助数据集版本。与 financialDatasetId 同时提供。 */
       financialDatasetVersion?: string;
@@ -1867,6 +1867,11 @@ export interface components {
       dataset?: {
         [key: string]: unknown;
       };
+      /**
+       * Format: date
+       * @description The latest complete trading day of the newest ready version of this dataset. Sessions advance against the newest ready version rather than the version frozen at creation, so this may be newer than dataset.latestCompleteTradingDate.
+       */
+      latestCompleteTradingDate?: string | null;
       qwesdkVersion?: string;
       agreementVersion?: string;
       /** Format: date-time */

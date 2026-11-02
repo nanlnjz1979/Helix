@@ -1,5 +1,7 @@
 package com.helix.quant.simulator;
 
+import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.backtest.DatasetVersionRecord;
 import com.helix.quant.backtest.ExecutionGatewaySubmission;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,7 @@ class SimulatorAdvanceRequestTest {
     @Mock SimulatorSessionRepository sessions;
     @Mock SimulatorLedgerRepository ledger;
     @Mock SimulatorGatewayClient gateway;
+    @Mock BacktestCatalogRepository catalog;
 
     private SimulatorAdvanceService service;
     private final AtomicReference<SimulatorDayAdvanceRecord> stored = new AtomicReference<>();
@@ -43,7 +46,7 @@ class SimulatorAdvanceRequestTest {
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-10-10T00:00:00Z"), ZoneOffset.UTC);
         service = new SimulatorAdvanceService(advances, sessions, ledger, gateway, null,
-                new SimulatorRiskEvaluator(), null, clock);
+                new SimulatorRiskEvaluator(), null, clock, catalog);
         lenient().when(advances.insert(any())).thenAnswer(invocation -> {
             SimulatorDayAdvanceRecord record = invocation.getArgument(0);
             stored.set(record);
@@ -164,14 +167,84 @@ class SimulatorAdvanceRequestTest {
                 .containsExactly(LocalDate.of(2026, 10, 8), LocalDate.of(2026, 10, 9));
     }
 
+    @Test
+    void requestAdvanceFollowsNewestReadyDatasetVersion() {
+        // 会话冻结在旧版本 V@1（最新完整日 2026-10-08）；
+        // 数据已发布新版本 V@2（最新完整日 2026-10-09）。
+        // 推进应使用新版本：上限放宽到 10-09，且提交给 Worker 的 dataset 载荷换成新版本。
+        when(sessions.findByIdForOwner("sims_1", "owner-1"))
+                .thenReturn(Optional.of(session("RUNNING", LocalDate.of(2026, 10, 8), "1")));
+        when(catalog.findLatestReadyDataset("V")).thenReturn(Optional.of(datasetVersion("V", "2",
+                LocalDate.of(2026, 10, 9))));
+        when(advances.findBySessionAndTradeDate("sims_1", LocalDate.of(2026, 10, 9)))
+                .thenReturn(Optional.empty());
+        when(advances.findInFlight("sims_1")).thenReturn(Optional.empty());
+        when(gateway.submitSimDay(anyString(), any(), anyString()))
+                .thenReturn(new ExecutionGatewaySubmission("gw_1", "celery_1", "sim"));
+
+        SimulatorAdvanceResponse response = service.requestAdvance("owner-1", "sims_1",
+                new CreateSimulatorAdvanceRequest(null));
+
+        // 会话已推进到 10-08，下一交易日是 10-09；旧版本上限只到 10-08，本来会被拦下。
+        assertThat(response.tradeDate()).isEqualTo(LocalDate.of(2026, 10, 9));
+        ArgumentCaptor<Map<String, Object>> spec = ArgumentCaptor.forClass(Map.class);
+        verify(gateway).submitSimDay(anyString(), spec.capture(), eq("sims_1:2026-10-09"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>) spec.getValue().get("dataset");
+        assertThat(dataset).containsEntry("version", "2");
+        assertThat(dataset).containsEntry("latestCompleteTradingDate", "2026-10-09");
+        // Worker 按 manifest 里的 executionMappings 解析行情视图，manifest 必须整体换新
+        assertThat(dataset.get("manifest")).isEqualTo(Map.of("releaseVersion", "2"));
+    }
+
+    @Test
+    void requestAdvanceFallsBackToPinnedVersionWhenNoNewerReadyVersion() {
+        // 没有更新版本时退���会话冻结的版本，不应失败。
+        when(sessions.findByIdForOwner("sims_1", "owner-1"))
+                .thenReturn(Optional.of(session("RUNNING", null, "1")));
+        when(catalog.findLatestReadyDataset("V")).thenReturn(Optional.empty());
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(datasetVersion("V", "1",
+                LocalDate.of(2026, 10, 8))));
+        when(advances.findBySessionAndTradeDate("sims_1", LocalDate.of(2026, 10, 8)))
+                .thenReturn(Optional.empty());
+        when(advances.findInFlight("sims_1")).thenReturn(Optional.empty());
+        when(gateway.submitSimDay(anyString(), any(), anyString()))
+                .thenReturn(new ExecutionGatewaySubmission("gw_1", "celery_1", "sim"));
+
+        SimulatorAdvanceResponse response = service.requestAdvance("owner-1", "sims_1",
+                new CreateSimulatorAdvanceRequest(null));
+
+        assertThat(response.tradeDate()).isEqualTo(LocalDate.of(2026, 10, 8));
+        ArgumentCaptor<Map<String, Object>> spec = ArgumentCaptor.forClass(Map.class);
+        verify(gateway).submitSimDay(anyString(), spec.capture(), eq("sims_1:2026-10-08"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>) spec.getValue().get("dataset");
+        assertThat(dataset).containsEntry("version", "1");
+    }
+
+    private DatasetVersionRecord datasetVersion(String id, String version, LocalDate latestComplete) {
+        return new DatasetVersionRecord(id, version, "sha256:" + version, "hfq",
+                LocalDate.of(2024, 1, 1), latestComplete, "ready", "ready", "v2",
+                Map.of("releaseVersion", version), Map.of(), latestComplete, latestComplete,
+                Map.of(), "versioned_view", "A股");
+    }
+
     private SimulatorSessionRecord runningSession() {
         return session("RUNNING", null);
     }
 
     private SimulatorSessionRecord session(String status, LocalDate asof) {
+        return session(status, asof, null);
+    }
+
+    private SimulatorSessionRecord session(String status, LocalDate asof, String datasetVersion) {
+        Map<String, Object> dataset = datasetVersion == null
+                ? Map.of("id", "V")
+                : Map.of("id", "V", "version", datasetVersion,
+                        "latestCompleteTradingDate", "2026-10-08");
         return new SimulatorSessionRecord(
                 "sims_1", "owner-1", "sv-1", "bt_1", status, "qwesdk_callback_v1",
-                Map.of("id", "V"), List.of("000651"), Map.of(), Map.of(), "code", "sha256:x",
+                dataset, List.of("000651"), Map.of(), Map.of(), "code", "sha256:x",
                 new BigDecimal("100000"), LocalDate.of(2026, 10, 8), asof,
                 Map.of("schemaVersion", "1.0", "cash", "100000", "positions", Map.of(),
                         "nextOrderId", 1, "strategyContext", Map.of(),

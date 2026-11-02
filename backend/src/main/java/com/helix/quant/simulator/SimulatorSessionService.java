@@ -97,18 +97,26 @@ public class SimulatorSessionService {
         }
 
         DatasetBounds bounds = resolveDatasetBounds(dataset);
-        boolean explicitStart = request.startDate() != null;
-        LocalDate startDate = explicitStart
+        LocalDate startDate = request.startDate() != null
                 ? request.startDate()
                 : defaultStartAfterBacktest(snapshot, bounds);
         if (startDate.isBefore(bounds.coverageStart())) {
             throw new SimulatorValidationException(
                     "startDate 不能早于数据集 coverageStart（" + bounds.coverageStart() + "）");
         }
-        // 显式指定的开始日不得超过最新完整日；默认「回测结束下一交易日」允许略超前，等数据就绪再推进
-        if (explicitStart && startDate.isAfter(bounds.latestComplete())) {
+        // 开始日必须落在数据集「最新完整交易日」之内。
+        //
+        // 以前默认值（「回测结束下一交易日」）会刻意放行，等数据就绪后再推进；但数据集版本是
+        // 不可变的（版本号即 latestCompleteTradingDate），会话一旦建成就锁死在该版本上，
+        // 数据更新只能发布**新版本**，不会让旧版本的上限前移。于是这类会话建得出来、
+        // 却永远推不动：推进时一律拿 startDate 去比该版本的 latestComplete，必然超限。
+        //
+        // 这里改为创建时直接拦下，并说明该怎么做，避免用户拿到一个注定失败的会话。
+        if (startDate.isAfter(bounds.latestComplete())) {
             throw new SimulatorValidationException(
-                    "startDate 不能晚于最新完整交易日（" + bounds.latestComplete() + "）");
+                    "模拟开始日 " + startDate + " 超出数据集版本 " + datasetLabel(dataset)
+                            + " 的最新完整交易日 " + bounds.latestComplete()
+                            + "。请等待数据发布新版本后重跑回测并重建会话，或改用覆盖该日期的回测。");
         }
         if (!isWeekday(startDate)) {
             throw new SimulatorValidationException("startDate 必须是交易日");
@@ -213,6 +221,45 @@ public class SimulatorSessionService {
         return startDate;
     }
 
+    /**
+     * 构造会话响应，并带上该数据集**当前最新就绪版本**的最新完整交易日。
+     *
+     * <p>会话冻结的数据集版本会落后于数据发布（版本不可变，新数据走新版本），而推进时
+     * 已经改用最新就绪版本。前端估算「推进到最新」的范围必须用同一个口径，否则预览的
+     * 天数会比实际能推的天数少。</p>
+     */
+    private SimulatorSessionResponse responseWithLatest(SimulatorSessionRecord session) {
+        return SimulatorSessionResponse.from(session, latestCompleteOf(session));
+    }
+
+    /** 该数据集 id 下最新就绪版本的最新完整交易日；取不到时回退为会话冻结版本的值。 */
+    private LocalDate latestCompleteOf(SimulatorSessionRecord session) {
+        if (catalog != null && session.dataset() != null) {
+            Object id = session.dataset().get("id");
+            if (id != null) {
+                LocalDate latest = catalog.findLatestReadyDataset(String.valueOf(id))
+                        .map(record -> record.latestCompleteTradingDate() != null
+                                ? record.latestCompleteTradingDate()
+                                : record.coverageEnd())
+                        .orElse(null);
+                if (latest != null) {
+                    return latest;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 数据集版本的可读标签，形如 cn-stock-daily@2026-10-29-v3。 */
+    private static String datasetLabel(Map<String, Object> dataset) {
+        String id = text(dataset.get("id"));
+        String version = text(dataset.get("version"));
+        if (id == null && version == null) {
+            return "未知版本";
+        }
+        return (id == null ? "?" : id) + "@" + (version == null ? "?" : version);
+    }
+
     private static LocalDate dateRangeEnd(Map<String, Object> snapshot) {
         Object raw = snapshot.get("dateRange");
         if (!(raw instanceof Map<?, ?> range)) {
@@ -248,12 +295,12 @@ public class SimulatorSessionService {
     /** 列出当前用户的会话（最多 100 条）。 */
     public SimulatorSessionList list(String ownerId) {
         return new SimulatorSessionList(sessions.listByOwner(ownerId, 100).stream()
-                .map(SimulatorSessionResponse::from).toList());
+                .map(this::responseWithLatest).toList());
     }
 
     /** 查询会话详情（校验归属当前用户）。 */
     public SimulatorSessionResponse get(String ownerId, String sessionId) {
-        return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
+        return responseWithLatest(requireOwned(ownerId, sessionId));
     }
 
     /** 启动会话（CREATED/PAUSED → RUNNING），已是 RUNNING 时幂等返回。 */
@@ -261,7 +308,7 @@ public class SimulatorSessionService {
     public SimulatorSessionResponse start(String ownerId, String sessionId) {
         SimulatorSessionRecord session = requireOwned(ownerId, sessionId);
         if ("RUNNING".equals(session.status())) {
-            return SimulatorSessionResponse.from(session);
+            return responseWithLatest(session);
         }
         if (!"CREATED".equals(session.status()) && !"PAUSED".equals(session.status())) {
             throw new SimulatorValidationException("当前状态不可启动: " + session.status());
@@ -269,7 +316,7 @@ public class SimulatorSessionService {
         if (!sessions.updateStatus(sessionId, ownerId, session.status(), "RUNNING")) {
             throw new SimulatorStateConflictException(sessionId);
         }
-        return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
+        return responseWithLatest(requireOwned(ownerId, sessionId));
     }
 
     /** 暂停会话（RUNNING → PAUSED），已是 PAUSED 时幂等返回。 */
@@ -277,7 +324,7 @@ public class SimulatorSessionService {
     public SimulatorSessionResponse pause(String ownerId, String sessionId) {
         SimulatorSessionRecord session = requireOwned(ownerId, sessionId);
         if ("PAUSED".equals(session.status())) {
-            return SimulatorSessionResponse.from(session);
+            return responseWithLatest(session);
         }
         if (!"RUNNING".equals(session.status())) {
             throw new SimulatorValidationException("仅 RUNNING 会话可暂停");
@@ -285,7 +332,7 @@ public class SimulatorSessionService {
         if (!sessions.updateStatus(sessionId, ownerId, "RUNNING", "PAUSED")) {
             throw new SimulatorStateConflictException(sessionId);
         }
-        return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
+        return responseWithLatest(requireOwned(ownerId, sessionId));
     }
 
     /** 停止会话（→ STOPPED），幂等；{@code liquidate=true} 暂不支持。 */
@@ -296,7 +343,7 @@ public class SimulatorSessionService {
         }
         SimulatorSessionRecord session = requireOwned(ownerId, sessionId);
         if ("STOPPED".equals(session.status())) {
-            return SimulatorSessionResponse.from(session);
+            return responseWithLatest(session);
         }
         // 必须带 fromStatus 做条件更新：无状态谓词的 UPDATE 在并发下两个请求都会成功，
         // 于是各自结算一次，资金账户被加回两次（现金 0、净值 1200 万的会话会变成 2400 万）。
@@ -307,7 +354,7 @@ public class SimulatorSessionService {
         if (capital != null) {
             capital.settleFromLatest(ownerId, sessionId, session.initialCapital());
         }
-        return SimulatorSessionResponse.from(requireOwned(ownerId, sessionId));
+        return responseWithLatest(requireOwned(ownerId, sessionId));
     }
 
     /**

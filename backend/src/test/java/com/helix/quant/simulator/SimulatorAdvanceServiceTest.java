@@ -159,7 +159,9 @@ class SimulatorAdvanceServiceTest {
     }
 
     @Test
-    void failedAdvanceMarksJobFailedWithoutCompletingAnotherDay() {
+    void failedAdvanceWithoutDatasetSkipsDayInsteadOfFailingJob() {
+        // DATASET_NOT_READY = 该日无行情（法定节假日）。计划日期按工作日排，不认节假日，
+        // 遇到休市日应跳过继续，而不是让整个 catch-up 任务失败。
         when(advances.findById("simadv_1")).thenReturn(Optional.of(advance("QUEUED")));
         when(advances.alreadySucceeded("simadv_1")).thenReturn(false);
         when(sessions.findById("sims_1")).thenReturn(Optional.of(session(0)));
@@ -172,7 +174,26 @@ class SimulatorAdvanceServiceTest {
 
         jobAware.accept("simadv_1", failure);
 
-        verify(catchUpJobs).failAdvance("simadv_1", "DATASET_NOT_READY");
+        verify(catchUpJobs).skipAdvance("simadv_1");
+        verify(catchUpJobs, never()).failAdvance(any(), any());
+        verify(catchUpJobs, never()).completeAdvance(any(), any());
+    }
+
+    @Test
+    void failedAdvanceMarksJobFailedWithoutCompletingAnotherDay() {
+        when(advances.findById("simadv_1")).thenReturn(Optional.of(advance("QUEUED")));
+        when(advances.alreadySucceeded("simadv_1")).thenReturn(false);
+        when(sessions.findById("sims_1")).thenReturn(Optional.of(session(0)));
+        SimulatorAdvanceService jobAware = new SimulatorAdvanceService(advances, sessions, ledger,
+                (advanceId, spec, key) -> { throw new AssertionError("callback must not submit Gateway work"); },
+                null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null, catchUpJobs);
+        SimulatorAdvanceResult failure = new SimulatorAdvanceResult("1.0", "simadv_1", "sims_1",
+                LocalDate.of(2026, 10, 9), "failed", "SIM_DAY_ADVANCE_FAILED", 0, List.of(), Map.of(),
+                List.of(), null, "celery-1", List.of());
+
+        jobAware.accept("simadv_1", failure);
+
+        verify(catchUpJobs).failAdvance("simadv_1", "SIM_DAY_ADVANCE_FAILED");
         verify(catchUpJobs, never()).completeAdvance(any(), any());
     }
 

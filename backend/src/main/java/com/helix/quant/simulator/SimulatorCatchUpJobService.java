@@ -150,6 +150,9 @@ public class SimulatorCatchUpJobService {
             String sessionStatus = sessions.findById(session.id()).map(SimulatorSessionRecord::status).orElse("STOPPED");
             jobs.completeAdvance(advance.id(), sessionStatus);
         } else if ("FAILED".equalsIgnoreCase(advance.status()) || "CANCELLED".equalsIgnoreCase(advance.status())) {
+            // 失败日的处置已由 SimulatorAdvanceService.accept 决定（DATASET_NOT_READY 走
+            // skipAdvance 跳过该日，其余走 failAdvance 终止任务）。这里只兜底：若回调尚未
+            // 处置过（例如推进记录是历史遗留的），按失败终止任务。
             jobs.failAdvance(advance.id(), advance.errorCode() == null ? "ADVANCE_FAILED" : advance.errorCode());
         } else if ("QUEUED".equalsIgnoreCase(advance.status())) {
             // The persisted ID makes a restart here resume this exact day with Gateway idempotency.

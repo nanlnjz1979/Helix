@@ -25,7 +25,11 @@ public record SimulatorSessionResponse(
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
         String sourceStrategyName,
-        SourceDateRange sourceDateRange) {
+        SourceDateRange sourceDateRange,
+        // 该数据集当前最新就绪版本的「最新完整交易日」。
+        // 与 dataset.latestCompleteTradingDate（会话冻结版本的快照值）不同：会话会跟随更新的
+        // 数据集版本推进，前端估算「推进到最新」范围时必须按这个值，否则预览比实际能推的天数少。
+        LocalDate latestCompleteTradingDate) {
 
     /** 来源回测的日期区间。 */
     public record SourceDateRange(LocalDate start, LocalDate end) {
@@ -33,6 +37,16 @@ public record SimulatorSessionResponse(
 
     /** 由持久化记录构造响应；cash 取组合状态中的现金，缺失时回退为 initialCapital。 */
     public static SimulatorSessionResponse from(SimulatorSessionRecord session) {
+        return from(session, null);
+    }
+
+    /**
+     * 构造响应，并带上该数据集当前最新就绪版本的最新完整交易日。
+     *
+     * @param latestCompleteTradingDate 最新就绪版本的完整交易日；拿不到时回退为会话冻结版本的值
+     */
+    public static SimulatorSessionResponse from(SimulatorSessionRecord session,
+                                                 LocalDate latestCompleteTradingDate) {
         BigDecimal cash = null;
         if (session.portfolioState() != null && session.portfolioState().get("cash") != null) {
             cash = new BigDecimal(String.valueOf(session.portfolioState().get("cash")));
@@ -40,12 +54,24 @@ public record SimulatorSessionResponse(
         if (cash == null) {
             cash = session.initialCapital();
         }
+        LocalDate latest = latestCompleteTradingDate;
+        if (latest == null && session.dataset() != null) {
+            Object pinned = session.dataset().get("latestCompleteTradingDate");
+            if (pinned != null) {
+                try {
+                    latest = LocalDate.parse(String.valueOf(pinned));
+                } catch (RuntimeException ignored) {
+                    // 冻结版本里没有合法日期时保持 null，前端按未知处理。
+                }
+            }
+        }
         return new SimulatorSessionResponse(
                 session.id(), session.status(), session.sourceBacktestRunId(), session.strategyVersionId(),
                 session.entryPoint(), session.startDate(), session.asofDate(), session.initialCapital(), cash,
                 session.portfolioStateVersion(), session.symbols(), session.dataset(), session.qwesdkVersion(),
                 session.agreementVersion(), session.createdAt(), session.updatedAt(), session.sourceStrategyName(),
                 session.sourceDateRangeStart() == null && session.sourceDateRangeEnd() == null ? null
-                        : new SourceDateRange(session.sourceDateRangeStart(), session.sourceDateRangeEnd()));
+                        : new SourceDateRange(session.sourceDateRangeStart(), session.sourceDateRangeEnd()),
+                latest);
     }
 }
