@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -194,7 +195,12 @@ class SimulatorAdvanceRequestTest {
         assertThat(dataset).containsEntry("version", "2");
         assertThat(dataset).containsEntry("latestCompleteTradingDate", "2026-10-09");
         // Worker 按 manifest 里的 executionMappings 解析行情视图，manifest 必须整体换新
-        assertThat(dataset.get("manifest")).isEqualTo(Map.of("releaseVersion", "2"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> manifest = (Map<String, Object>) dataset.get("manifest");
+        assertThat(manifest).containsEntry("releaseVersion", "2");
+        // Worker 只接受 v2 安全执行投影：完整 Manifest 会被 QWeSDK 拒收
+        assertThat(manifest).containsKey("projectionVersion");
+        assertThat(manifest).containsEntry("sourceManifestHash", "sha256:2");
     }
 
     @Test
@@ -223,9 +229,18 @@ class SimulatorAdvanceRequestTest {
     }
 
     private DatasetVersionRecord datasetVersion(String id, String version, LocalDate latestComplete) {
+        // v2 完整 Manifest：投影时会被裁成执行投影，Worker 不接受完整形状。
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("datasetId", id);
+        manifest.put("releaseVersion", version);
+        manifest.put("sourceType", "clickhouse");
+        manifest.put("schemaVersion", "v2");
+        manifest.put("storageMode", "versioned_view");
+        manifest.put("manifestHash", "sha256:" + version);
+        manifest.put("rowCounts", Map.of("stock_daily", 1));
         return new DatasetVersionRecord(id, version, "sha256:" + version, "hfq",
                 LocalDate.of(2024, 1, 1), latestComplete, "ready", "ready", "v2",
-                Map.of("releaseVersion", version), Map.of(), latestComplete, latestComplete,
+                manifest, Map.of(), latestComplete, latestComplete,
                 Map.of(), "versioned_view", "A股");
     }
 

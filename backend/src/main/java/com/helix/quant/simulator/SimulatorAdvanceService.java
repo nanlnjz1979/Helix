@@ -1,6 +1,8 @@
 package com.helix.quant.simulator;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.dataset.ExecutionManifestProjection;
 import com.helix.quant.backtest.DatasetVersionRecord;
 import com.helix.quant.notification.NotificationService;
 import com.helix.quant.system.Ids;
@@ -43,6 +45,9 @@ public class SimulatorAdvanceService {
     private final SimulatorRiskEvaluator riskEvaluator;
     private final NotificationService notifications;
     private final Clock clock;
+    /** 执行投影只需要字段筛选与哈希计算，用静态实例即可，无需注入容器 bean。 */
+    private static final ObjectMapper MANIFEST_MAPPER = new ObjectMapper();
+
     private final BacktestCatalogRepository catalog;
     private final SimulatorCatchUpJobRepository catchUpJobs;
 
@@ -455,7 +460,12 @@ public class SimulatorAdvanceService {
     private Map<String, Object> datasetPayload(Map<String, Object> pinned, DatasetVersionRecord record) {
         Map<String, Object> payload = new LinkedHashMap<>(pinned);
         payload.put("version", record.version());
-        payload.put("manifest", record.manifestJson());
+        // Worker 只接受 v2「安全执行投影」：完整 Manifest 里的 DDL / 行数 / 结构目录
+        // 属于内部信息，QWeSDK 会直接拒收（DATASET_MANIFEST_INVALID）。目录里存的是
+        // 完整 Manifest，这里必须先投影，与回测/因子研究走同一条路。
+        payload.put("manifest", ExecutionManifestProjection.forExecution(
+                record.manifestJson(), record.manifestHash(), MANIFEST_MAPPER));
+        payload.put("sourceType", "clickhouse");
         payload.put("manifestHash", record.manifestHash());
         payload.put("coverageStart", record.coverageStart() == null ? null : record.coverageStart().toString());
         payload.put("coverageEnd", record.coverageEnd() == null ? null : record.coverageEnd().toString());
