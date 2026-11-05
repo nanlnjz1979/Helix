@@ -27,34 +27,37 @@ import java.util.TreeSet;
  */
 @Component
 public class FactorExpressionValidator {
-    // 允许引用的字段白名单。字段集合以跨仓库契约（factor-research/1.1.0）为
-    // 唯一来源 —— Helix 与 QWeSDK 各自维护一份白名单必然漂移，届时同一份因子
-    // 在一边能保存、另一边算不出来。契约读不到时退回行情字段，保证旧行为可用。
+    private static final List<String> CONTRACT_RESOURCES = List.of(
+            "contracts/factor_research_v1_2.json",
+            "contracts/factor_research_v1_1.json");
+
+    // 允许引用的字段白名单。字段集合以跨仓库契约为唯一来源 —— Helix 与
+    // QWeSDK 各自维护一份白名单必然漂移，届时同一份因子在一边能保存、
+    // 另一边算不出来。优先读取当前 1.2.0，并兼容尚未升级的部署包。
     private static final Set<String> FIELDS = loadFieldWhitelist();
 
-    private static final String CONTRACT_RESOURCE = "contracts/factor_research_v1_1.json";
-
-    /** 从随包发布的契约里取 expression 的字段枚举。 */
+    /** 从随包发布的契约里取 expression 的字段枚举，缺失时逐级回退。 */
     private static Set<String> loadFieldWhitelist() {
         Set<String> fallback = Set.of(
                 "open", "high", "low", "close", "volume", "amount", "turnover", "returns");
-        ClassPathResource resource = new ClassPathResource(CONTRACT_RESOURCE);
-        if (!resource.exists()) {
-            return fallback;
-        }
-        try (InputStream stream = resource.getInputStream()) {
-            JsonNode schema = new ObjectMapper().readTree(stream);
-            Set<String> fields = new LinkedHashSet<>(fallback);
-            for (JsonNode node : schema.path("$defs").path("expression").path("oneOf")) {
-                JsonNode names = node.path("properties").path("name").path("enum");
-                if (names.isArray()) {
-                    names.forEach(item -> fields.add(item.asText()));
+        for (String contractResource : CONTRACT_RESOURCES) {
+            ClassPathResource resource = new ClassPathResource(contractResource);
+            if (!resource.exists()) continue;
+            try (InputStream stream = resource.getInputStream()) {
+                JsonNode schema = new ObjectMapper().readTree(stream);
+                Set<String> fields = new LinkedHashSet<>(fallback);
+                for (JsonNode node : schema.path("$defs").path("expression").path("oneOf")) {
+                    JsonNode names = node.path("properties").path("name").path("enum");
+                    if (names.isArray()) {
+                        names.forEach(item -> fields.add(item.asText()));
+                    }
                 }
+                return Set.copyOf(fields);
+            } catch (IOException | RuntimeException ignored) {
+                // 当前版本损坏时继续尝试上一版；最终回退到基础行情字段。
             }
-            return Set.copyOf(fields);
-        } catch (IOException | RuntimeException exc) {
-            return fallback;
         }
+        return fallback;
     }
     // 单目运算符：positive/negative 取符号，rank/zscore 为横截面标准化。
     private static final Set<String> UNARY = Set.of("positive", "negative", "rank", "zscore");

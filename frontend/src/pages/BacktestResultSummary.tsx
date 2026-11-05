@@ -288,12 +288,19 @@ function signedTone(value: number | null | undefined): string {
 }
 
 /**
- * 回撤专用色调。回撤恒为负数，若直接用方向色，在 A2（红涨绿跌）下会显示成绿色，
- * 与设计文档「负收益和回撤用红色」冲突。回撤一律走 danger 色，与方向色分开。
+ * 回撤类指标专用色调：中性色，不参与红涨绿跌。
+ *
+ * 最大回撤、历史 VaR、历史 CVaR 都是「损失幅度」而不是「方向」：
+ * - 走方向色（down）：红涨绿跌下它们恒为负，会显示成绿色，读起来像在涨；
+ * - 走 danger 色：深色主题下 --hx-danger 与 --hx-rise 同为 #ff7875，
+ *   关键指标区里会与收益红混成一片，读者分不出哪个是收益、哪个是风险。
+ *
+ * 中性色下负号本身已说明方向，颜色只表达「这是一个风险幅度数字」。
+ * 与「我的策略」卡片、回测列表保持同一口径。
  */
 function drawdownTone(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '';
-  return 'danger';
+  return 'neutral';
 }
 
 /** 色块上的文字色：取对比度更高的一侧。0.179 是「白字 / 纯黑字」对比度相等的分界点；

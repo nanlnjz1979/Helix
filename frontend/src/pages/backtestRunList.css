@@ -38,6 +38,8 @@
 
 .run-list-metrics b.up { color: #C7362F; }
 .run-list-metrics b.down { color: #1F7A4D; }
+/* 回撤：幅度指标，走中性墨色。不参与红涨绿跌——方向色下负回撤会显示成绿色。 */
+.run-list-metrics b.neutral { color: #1A2332; }
 
 .run-list-id {
   color: #5C6B7A;

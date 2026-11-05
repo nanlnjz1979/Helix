@@ -1,5 +1,6 @@
 package com.helix.quant.auth;
 
+import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,17 +21,19 @@ public class PasswordChangeService {
     private final PasswordService passwords;
     private final AuthTokenPort tokens;
     private final MfaService mfa;
+    private final JdbcOperations jdbc;
     private final Clock clock;
 
     public PasswordChangeService(PasswordChangeChallengeRepository challenges, UserRepository users,
                                  SessionRepository sessions, PasswordService passwords,
-                                 AuthTokenPort tokens, MfaService mfa, Clock clock) {
+                                 AuthTokenPort tokens, MfaService mfa, JdbcOperations jdbc, Clock clock) {
         this.challenges = challenges;
         this.users = users;
         this.sessions = sessions;
         this.passwords = passwords;
         this.tokens = tokens;
         this.mfa = mfa;
+        this.jdbc = jdbc;
         this.clock = clock;
     }
 
@@ -56,6 +59,7 @@ public class PasswordChangeService {
         // 强制改密（通常是管理员重置口令）后，旧会话必须立刻作废：
         // 否则重置之前流出去的 refresh token 还能继续换新令牌，等于没重置。
         sessions.revokeAllForUser(user.id(), "password_changed");
+        recordPasswordChanged(user, "forced password change after administrator reset");
         if (mfa != null && mfa.isEnabled(user.id())) return mfa.createChallenge(user.id());
         AuthSessionResponse response = issueSession(new UserRecord(user.id(), user.email(), "updated", user.status(), false, now(), user.createdAt()));
         // 强制改密完成后直接签发会话，等同一次登录完成，累加登录次数（走 MFA 分支时由 MfaService 累加）。
@@ -82,6 +86,7 @@ public class PasswordChangeService {
         }
         validateSelfServicePassword(newPassword, currentPassword);
         users.updateCredentials(user.id(), user.email(), passwords.hash(newPassword), false, now());
+        recordPasswordChanged(user, "self-service password change");
         // 改密后让其他设备下线，当前设备保留——否则被盗的 refresh token 在受害者改密后
         // 仍能换出新令牌，改密就白改了。
         if (currentSessionId == null || currentSessionId.isBlank()) {
@@ -89,6 +94,25 @@ public class PasswordChangeService {
         } else {
             sessions.revokeAllExcept(user.id(), currentSessionId, "password_changed");
         }
+    }
+
+    /**
+     * 记录一次口令变更到审计日志。
+     *
+     * <p>此前三条改密路径都不写审计，只有管理员发起的重置（PasswordResetService）
+     * 才留痕。结果是「用户自己改了密码」这件事在审计日志里完全不可见——
+     * 排查口令问题时无法回答「谁在什么时候改的」。这里补齐记录：
+     * 动作名区分自助改密与管理员强制改密，便于事后区分责任来源。
+     *
+     * <p>不记录新旧口令明文或哈希，只记邮箱，便于定位账号。
+     */
+    private void recordPasswordChanged(UserRecord user, String reason) {
+        jdbc.update("INSERT INTO audit_logs "
+                        + "(id, actor_id, action, resource_type, resource_id, reason, outcome, "
+                        + "before_json, after_json, occurred_at, created_at) "
+                        + "VALUES (?, ?, 'PASSWORD_CHANGED', 'user', ?, ?, 'SUCCESS', '{}'::jsonb, "
+                        + "jsonb_build_object('email', ?), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                AuthTokenService.newId("aud_"), user.id(), user.id(), reason, user.email());
     }
 
     /** 自助改密的口令强度：与注册一致，另禁止新旧相同。 */

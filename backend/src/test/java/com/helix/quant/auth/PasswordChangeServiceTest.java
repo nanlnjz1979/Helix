@@ -2,6 +2,8 @@ package com.helix.quant.auth;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcOperations;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -21,6 +23,7 @@ class PasswordChangeServiceTest {
     private SessionRepository sessions;
     private PasswordService passwords;
     private AuthTokenPort tokens;
+    private JdbcOperations jdbc;
     private PasswordChangeService service;
 
     @BeforeEach
@@ -30,8 +33,9 @@ class PasswordChangeServiceTest {
         sessions = mock(SessionRepository.class);
         passwords = mock(PasswordService.class);
         tokens = mock(AuthTokenPort.class);
+        jdbc = mock(JdbcOperations.class);
         service = new PasswordChangeService(challenges, users, sessions, passwords, tokens, null,
-                Clock.fixed(Instant.parse("2026-08-15T12:00:00Z"), ZoneOffset.UTC));
+                jdbc, Clock.fixed(Instant.parse("2026-08-15T12:00:00Z"), ZoneOffset.UTC));
     }
 
     @Test
@@ -141,5 +145,66 @@ class PasswordChangeServiceTest {
     private static UserRecord selfServiceUser() {
         return new UserRecord("usr_1", "alice@example.com", "old-hash", "active",
                 false, null, OffsetDateTime.parse("2026-08-15T11:00:00Z"));
+    }
+
+    /**
+     * 改密必须留痕。
+     *
+     * <p>此前自助改密与管理员强制改密都不写审计日志，「谁在什么时候改了口令」
+     * 在审计里查不到。现要求两条路径都写 PASSWORD_CHANGED，且不落口令明文。
+     */
+    @Test
+    void selfServiceChangeWritesAnAuditRecord() {
+        when(users.findById("usr_1")).thenReturn(Optional.of(selfServiceUser()));
+        when(passwords.matches("old-secret-2026", "old-hash")).thenReturn(true);
+        when(passwords.hash("new-secret-2026")).thenReturn("new-hash");
+
+        service.changeWithCurrentPassword("usr_1", "ses_1", "old-secret-2026", "new-secret-2026");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), any(), eq("usr_1"), eq("usr_1"), anyString(),
+                eq("alice@example.com"));
+        assertThat(sql.getValue()).contains("INSERT INTO audit_logs").contains("PASSWORD_CHANGED");
+    }
+
+    @Test
+    void forcedChangeWritesAnAuditRecord() {
+        PasswordChangeChallengeRecord challenge = new PasswordChangeChallengeRecord(
+                "pch_1", "usr_admin", OffsetDateTime.parse("2026-08-15T12:10:00Z"), null,
+                OffsetDateTime.parse("2026-08-15T12:00:00Z"));
+        UserRecord user = new UserRecord("usr_admin", "admin@example.com", "old-hash", "active",
+                true, null, OffsetDateTime.parse("2026-08-15T11:00:00Z"));
+        when(challenges.findById("pch_1")).thenReturn(Optional.of(challenge));
+        when(challenges.consume("pch_1")).thenReturn(true);
+        when(users.findById("usr_admin")).thenReturn(Optional.of(user));
+        when(passwords.hash("new-strong-secret")).thenReturn("new-hash");
+        when(tokens.issueRefreshToken(any())).thenReturn("refresh-token");
+        when(tokens.hashRefreshToken("refresh-token")).thenReturn("hash");
+        when(tokens.accessTtlSeconds()).thenReturn(900L);
+
+        service.change("pch_1", "new-strong-secret");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), any(), eq("usr_admin"), eq("usr_admin"), anyString(),
+                eq("admin@example.com"));
+        assertThat(sql.getValue()).contains("INSERT INTO audit_logs").contains("PASSWORD_CHANGED");
+    }
+
+    /** 审计里不能出现口令明文或哈希。 */
+    @Test
+    void auditRecordNeverContainsThePassword() {
+        when(users.findById("usr_1")).thenReturn(Optional.of(selfServiceUser()));
+        when(passwords.matches("old-secret-2026", "old-hash")).thenReturn(true);
+        when(passwords.hash("new-secret-2026")).thenReturn("new-hash");
+
+        service.changeWithCurrentPassword("usr_1", "ses_1", "old-secret-2026", "new-secret-2026");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), any(), eq("usr_1"), eq("usr_1"), anyString(),
+                eq("alice@example.com"));
+        assertThat(sql.getValue())
+                .doesNotContain("new-secret-2026")
+                .doesNotContain("old-secret-2026")
+                .doesNotContain("new-hash");
     }
 }

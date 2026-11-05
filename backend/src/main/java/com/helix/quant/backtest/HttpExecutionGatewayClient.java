@@ -47,9 +47,12 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
             "id", "version", "manifestHash", "adjustmentMode", "frequency", "sourceMode",
             "storageMode", "schemaVersion", "sourceType", "manifest", "componentCoverage",
             "auxiliaryComponents", "displayName");
-    private static final Set<String> AUXILIARY_FIELDS = Set.of(
+    private static final Set<String> AUXILIARY_VIEW_FIELDS = Set.of(
             "role", "id", "version", "manifestHash", "projectionHash", "coverage",
             "qualityStatus", "pointInTime", "executionMappings");
+    private static final Set<String> AUXILIARY_BASE_FIELDS = Set.of(
+            "role", "id", "version", "manifestHash", "projectionHash", "coverage",
+            "qualityStatus", "pointInTime", "executionMappings", "storageMode", "sourceCutoffs");
     private static final Set<String> AUXILIARY_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
             "marketIndexDaily", "indexConstituents",
@@ -57,6 +60,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
             "financialMetrics");
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER =
             Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    private static final Pattern UNSIGNED_DECIMAL = Pattern.compile("^[0-9]+$");
     private static final Pattern SHA256_HASH = Pattern.compile("^sha256:[0-9a-f]{64}$");
     private final URI baseUri;
     private final HttpClient client;
@@ -264,11 +268,26 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
             }
             Map<String, Object> normalized = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : component.entrySet()) {
-                if (entry.getKey() instanceof String field && AUXILIARY_FIELDS.contains(field)) {
+                if (entry.getKey() instanceof String field
+                        && (AUXILIARY_VIEW_FIELDS.contains(field) || AUXILIARY_BASE_FIELDS.contains(field))) {
                     normalized.put(field, entry.getValue());
                 }
             }
-            if (normalized.size() != AUXILIARY_FIELDS.size()
+            // current_view 投影没有冻结 cutoff；Jackson 序列化 record 时会把这两个
+            // 可选字段写成 null。null 与字段缺失语义相同，不能据此误判为
+            // versioned_base，否则所有滚动视图辅助角色都会被 Outbox 拒绝。
+            boolean hasStorageMode = normalized.get("storageMode") != null;
+            boolean hasSourceCutoffs = normalized.get("sourceCutoffs") != null;
+            if (hasStorageMode != hasSourceCutoffs) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            boolean versionedBase = hasStorageMode;
+            if (!versionedBase) {
+                normalized.remove("storageMode");
+                normalized.remove("sourceCutoffs");
+            }
+            Set<String> requiredFields = versionedBase ? AUXILIARY_BASE_FIELDS : AUXILIARY_VIEW_FIELDS;
+            if (normalized.size() != requiredFields.size()
                     || !(normalized.get("coverage") instanceof Map<?, ?> coverage)
                     || !(normalized.get("pointInTime") instanceof Boolean)) {
                 throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
@@ -302,12 +321,37 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
                 throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
             }
             normalized.put("executionMappings", Map.of(String.valueOf(normalized.get("role")), tableName));
+            if (versionedBase) {
+                normalizeAuxiliaryBaseProjection(normalized, tableName);
+            }
             if (!ManifestHashing.sha256Excluding(normalized, "projectionHash", objectMapper)
                     .equals(normalized.get("projectionHash"))) {
                 throw new IllegalStateException("RunSpec dataset.auxiliaryComponents projectionHash 不匹配");
             }
             return Map.copyOf(normalized);
         }).toList();
+    }
+
+    private void normalizeAuxiliaryBaseProjection(Map<String, Object> normalized, String mappingTable) {
+        if (!"versioned_base".equals(normalized.get("storageMode"))
+                || !(normalized.get("sourceCutoffs") instanceof Map<?, ?> sourceCutoffs)
+                || sourceCutoffs.isEmpty()) {
+            throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+        }
+        Map<String, Object> safeCutoffs = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : sourceCutoffs.entrySet()) {
+            if (!(entry.getKey() instanceof String tableName)
+                    || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(tableName).matches()
+                    || !(entry.getValue() instanceof String cutoff)
+                    || !UNSIGNED_DECIMAL.matcher(cutoff).matches()) {
+                throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+            }
+            safeCutoffs.put(tableName, cutoff);
+        }
+        if (!safeCutoffs.containsKey(mappingTable) || mappingTable.startsWith("qv_")) {
+            throw new IllegalStateException("RunSpec dataset.auxiliaryComponents 格式不合法");
+        }
+        normalized.put("sourceCutoffs", Map.copyOf(safeCutoffs));
     }
 
     /**

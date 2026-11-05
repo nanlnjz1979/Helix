@@ -55,11 +55,18 @@ export const signedTone = (value) => {
 };
 
 /**
- * 回撤专用色调。回撤恒为负数，若走方向色，在 A2（红涨绿跌）下会显示成绿色，
- * 与设计文档「负收益和回撤用红色」冲突。回撤一律走 danger 色。
+ * 回撤专用色调：中性色，不参与红涨绿跌。
+ *
+ * 回撤是「幅度」而不是「方向」——它衡量的是净值从高点跌下来有多深，不回答
+ * 「涨了还是跌了」。两种方向色都不适合它：
+ * - 走方向色（down）：红涨绿跌下回撤恒为负，会显示成绿色，读起来像「在涨」；
+ * - 走 danger 色：深色主题下 --hx-danger 与 --hx-rise 同为 #ff7875，
+ *   卡片里「回测收益 / 最大回撤 / 年化收益」三个数字会是一片红，失去区分。
+ *
+ * 中性色下负号本身已说明方向，颜色只表达「这是一个风险幅度数字」。
  */
 export const drawdownTone = (value) => (
-  value === null || value === undefined || Number.isNaN(Number(value)) ? 'empty' : 'danger'
+  value === null || value === undefined || Number.isNaN(Number(value)) ? 'empty' : 'neutral'
 );
 
 const timestamp = (value) => {

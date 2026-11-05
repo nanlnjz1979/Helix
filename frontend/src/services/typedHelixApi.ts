@@ -1012,7 +1012,7 @@ export const typedAdminClient = {
       datasetId?: string;
       lifecycleStatus?: 'registered' | 'ready' | 'blocked' | 'withdrawn';
       qualityStatus?: 'ready' | 'warning' | 'blocked';
-      storageMode?: 'immutable_table' | 'current_view' | 'versioned_view';
+      storageMode?: 'immutable_table' | 'current_view' | 'versioned_view' | 'versioned_base';
       adjustmentMode?: 'none' | 'qfq' | 'hfq';
       groupBy?: 'dataset';
       executionCapability?: 'backtest_executable' | 'catalog_only' | 'legacy';

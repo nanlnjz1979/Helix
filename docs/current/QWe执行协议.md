@@ -52,7 +52,13 @@ Worker 必须拒绝：未知 `schemaVersion`、空或非法 `runId`、超过 2 M
 
 `runId` 只允许 ASCII 字母、数字、下划线和连字符，长度 1-128，且不能包含路径分隔符。R8 的 `strategyCode` 必须为 UTF-8，大小不超过 2 MiB；Worker 必须计算并比对 `strategyCodeHash`。受控入口有两个：`qwesdk_callback_v1` 要求代码提供 `initialize(context)` 和 `handle_data(context, data)`；`qwesdk_script` 要求代码提供 `main(runtime)` 并返回 `TraderV2` 引擎。历史值 `qwesdk_script_v1` 与 `qwesdk_script_v2` 只作读入别名，解析时归一到 `qwesdk_script`——回测快照是不可变快照，历史 RunSpec 冻结的就是这两个值，重试时仍必须能解析。策略代码写入每任务独立目录，再由独立非 root 子进程执行；父 Celery 进程不得 `exec` 用户代码。
 
-`dataset` 必须包含已冻结的执行 Manifest；不能由请求传入宿主机路径、挂载、镜像、网络或外部 URL。ClickHouse 可回测数据集接受 `immutable_table`、`current_view` 和 `versioned_view` 三种历史兼容存储模式。新发布数据集默认使用 `versioned_view`：Manifest 的 `sourceCutoffs` 冻结每个物理 ClickHouse 源的 `_version`，`executionMappings.daily` 和 `executionMappings.auxiliary` 分别给出日线及辅助数据的固定视图。日线字段投影固定为 `code/date/open/high/low/close/volume`，不接受客户端字段列表。Worker 必须再次校验 Manifest 版本、hash、能力、复权方式、频率、日期覆盖范围、cutoff 和映射。
+策略需要辅助数据时，只能在模块顶层声明一次 `AUXILIARY_ROLES`。声明必须是 list 或 tuple 的字符串字面量，元素不得为空、重复或超出 `industryClassification`、`industryConstituents`、`industryIndex`、`marketIndexDaily`、`indexConstituents`、`financialMetrics`；动态表达式、函数内声明和重复赋值均拒绝。Helix 准入与 QWeSDK Worker 必须对同一份冻结策略源码执行等价的静态解析，不执行策略源码；未声明该变量的历史策略继续兼容。角色到数据集固定映射为：行业三角色 -> `cn-sw-industry`，指数两角色 -> `cn-index-daily`，`financialMetrics` -> `cn-stock-financials`。
+
+辅助数据只能从 RunSpec 冻结的 `dataset.auxiliaryComponents` 按角色读取，不得在策略中拼表名，也不得直接查询 `qv_*`、`sw_index_v`、`etf_daily_v` 或滚动复权视图。`versioned_base` 辅助组件携带物理基表 `executionMappings` 与 `sourceCutoffs`，Worker 必须按 cutoff 和去重语义还原发布时可见数据；`versioned_view` 仅为历史快照兼容。`components.tables` 只表示结构目录可见性，不声明执行源；没有实际执行映射的 catalog-only 组件可以携带空 `sourceCutoffs`，但空 cutoff 不代表该组件可执行。
+
+`dataset` 必须包含已冻结的执行 Manifest；不能由请求传入宿主机路径、挂载、镜像、网络或外部 URL。ClickHouse 可回测数据集接受 `immutable_table`、`current_view`、`versioned_view` 和 `versioned_base`。新发布数据集默认使用 `versioned_base`：Manifest 的 `sourceCutoffs` 冻结每个物理 ClickHouse 源的 `_version`，`executionMappings.daily` 和 `executionMappings.auxiliary` 直接指向物理基表，`adjustmentSources` 声明各复权口径的价格源与因子源；Worker 按 cutoff 和去重语义读取。`versioned_view` 仅保留给旧发布兼容，其执行映射指向发布时创建的固定视图。日线字段投影固定为 `code/date/open/high/low/close/volume`，不接受客户端字段列表。Worker 必须再次校验 Manifest 版本、hash、能力、复权方式、频率、日期覆盖范围、cutoff 和映射。
+
+cutoff 只冻结查询上界，不保证被替换的旧行仍物理存在。`ReplacingMergeTree` 合并后，旧 release 的重放能力只能标为“未知”；只有经过验证、能够保留历史行的 append-only `*_history` 表支持跨合并重放。当前 stockdata 实例没有 history 表，因此新 `versioned_base` release 不得宣称 merge 后可重放。
 
 ### 数据集 Manifest v2 与安全执行投影
 
@@ -63,7 +69,9 @@ v2 Manifest 用互斥的 `capabilities` 声明用途：
 - `backtestDailyExecution=true, catalogOnly=false`：必须声明 `components.daily.tables.{none,qfq,hfq}`，可进入策略回测和因子研究。
 - `backtestDailyExecution=false, catalogOnly=true`：可声明 `dimensions`、`industry`、`timeseries` 或 `financial` 辅助组件，可登记、授权和审计，但不能进入策略回测或因子研究。
 
-Helix 向 QWeSDK 发送的是 `projectionVersion="1"` 的安全执行投影，不是完整 Manifest。投影只保留执行所需字段，并携带 `sourceManifestHash` 与对投影规范 JSON 计算的 `projectionHash`；`structureCatalog`、`componentsDdlHash`、`rowCounts` 等完整结构与数据规模信息留在 Helix。QWeSDK 对 v2 只接受该安全投影，拒绝缺少 hash、hash 不匹配、包含私有字段或声明为 catalog-only 的请求。v1 Manifest 继续兼容既有历史 RunSpec；v2 完整 Manifest 不得直接跨进程交给 Worker。
+Helix 向 QWeSDK 发送的是安全执行投影，不是完整 Manifest。`versioned_view` 使用 `projectionVersion="1"`；`versioned_base` 使用 `projectionVersion="2"`，并携带 `adjustmentSources`。投影只保留执行所需字段，并携带 `sourceManifestHash` 与对投影规范 JSON 计算的 `projectionHash`；`structureCatalog`、`componentsDdlHash`、`rowCounts` 等完整结构与数据规模信息留在 Helix。QWeSDK 对 v2 只接受该安全投影，拒绝缺少 hash、hash 不匹配、包含私有字段或声明为 catalog-only 的请求。v1 Manifest 继续兼容既有历史 RunSpec；v2 完整 Manifest 不得直接跨进程交给 Worker。
+
+因子研究请求在主数据或任一辅助组件使用 `versioned_base` 时冻结为 `contractVersion="1.2.0"`；旧辅助组件使用 `1.1.0`，无辅助数据的旧请求使用 `1.0.0`。
 
 RunSpec 是回测不可变快照的执行投影，必须包含策略代码/哈希、参数、数据集版本/manifest、日期、初始资金、基准、成本模型、风控规则和资源限制。Gateway、Worker 和 Java 回调均不得修改这些字段。
 
@@ -73,7 +81,7 @@ RunSpec 的完整形状见 `docs/current/api/schemas/qwe-run-spec-v1.schema.json
 
 `qwesdk_callback_v1` 在 R8 第一版固定为双口径：`dataset.adjustmentMode=hfq`，即回调收到的 `data` 是后复权信号行情；`executionAdjustmentMode=none`，即成交、滑点、持仓市值、组合估值和结束时强制平仓全部使用不复权（raw）价格。策略不选择这两个口径，Gateway/Helix 在创建 Run 时固定并写入不可变快照，Worker 再次校验。回调上下文的 `context["execution_data"]` 提供同一交易日、同一股票的 raw 行情；策略提交的显式订单价格和数量必须是 raw 执行单位。为支持需要预热历史的最终策略，初始化时另外提供 `context["signal_history"]`（HFQ、按股票分组的完整预热面板）和 `context["execution_history"]`（raw、同键对齐的完整预热面板）；两者仅用于计算历史信号/ATR，当前日成交仍必须读取 `execution_data`。策略不得把信号历史价格当作订单价格。
 
-回调加载器以 raw 表的 `(code,date)` 行集为基准，从 `stock_daily_hfq_v` 和 `hfq` 因子同行还原价格：`raw_price = hfq_price / hfq_factor`。信号与 raw 的股票、日期键必须完全一致；缺少复权因子、因子非正/非有限、OHLC 非法、重复键冲突或两面板不对齐时，整次回测失败，不静默丢行。当前版本不建模分红、送转和拆股，公司行为事件表缺失时结果附 `CORPORATE_ACTIONS_NOT_MODELED` 能力告警。
+回调加载器以 raw 表的 `(code,date)` 行集为基准，按 Manifest 的 `adjustmentSources` 找到 HFQ 价格源与复权因子源；`versioned_base` 直接读取物理基表并按各自 `_version` cutoff 去重，`versioned_view` 读取旧固定视图。两种路径都用 `raw_price = hfq_price / hfq_factor` 还原价格。信号与 raw 的股票、日期键必须完全一致；缺少复权因子、因子非正/非有限、OHLC 非法、重复键冲突或两面板不对齐时，整次回测失败，不静默丢行。当前版本不建模分红、送转和拆股，公司行为事件表缺失时结果附 `CORPORATE_ACTIONS_NOT_MODELED` 能力告警。
 
 `qwesdk_script`（以及历史脚本入口别名）保留原有运行时语义：脚本通过 `runtime` 按需读取数据；若明确要求执行口径与信号口径不同，源码必须调用 `load_signal_and_raw_execution_panels`，否则 Worker 拒绝该 RunSpec。脚本入口可以使用 `none/qfq/hfq` 中由 RunSpec 冻结的执行口径，但前端 callback 的固定规则不适用于脚本入口。
 

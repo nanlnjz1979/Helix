@@ -2,6 +2,7 @@ package com.helix.quant.backtest;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -65,7 +66,7 @@ class HttpExecutionGatewayClientTest {
         assertThat(request).containsEntry("runId", "bt_1");
         assertThat(request).containsEntry("requestId", "obx_1");
         assertThat(request).containsEntry("schemaVersion", "1.0");
-        assertThat(((Map<?, ?>) request.get("runtime")).get("qwesdkVersion")).isEqualTo("1.0.87");
+        assertThat(((Map<?, ?>) request.get("runtime")).get("qwesdkVersion")).isEqualTo(QweSdkRuntimeVersion.CURRENT);
         assertThat(request).containsEntry("symbols", List.of("000001.SZ"));
         assertThat(((Map<?, ?>) request.get("limits")).get("maxOutputBytes"))
                 .isEqualTo(16 * 1024 * 1024);
@@ -182,6 +183,46 @@ class HttpExecutionGatewayClientTest {
         assertThat(bodyRef.get()).isNull();
     }
 
+    @Test
+    void forwardsVersionedBaseAuxiliaryProjectionWithCutoffs() throws Exception {
+        Map<String, Object> component = auxiliaryComponent("versioned_base");
+        client().publish(eventWithAuxiliary(component));
+
+        Map<String, Object> request = objectMapper.readValue(bodyRef.get(), new TypeReference<>() { });
+        Map<String, Object> dataset = (Map<String, Object>) request.get("dataset");
+        Map<String, Object> forwarded = (Map<String, Object>)
+                ((List<?>) dataset.get("auxiliaryComponents")).getFirst();
+        assertThat(forwarded).containsEntry("storageMode", "versioned_base");
+        assertThat(forwarded.get("sourceCutoffs"))
+                .isEqualTo(Map.of("index_daily", "404", "stock_index_v", "405"));
+    }
+
+    @Test
+    void forwardsCurrentViewAuxiliaryProjectionWithExplicitNullOptionalFields() throws Exception {
+        Map<String, Object> component = currentViewAuxiliaryComponent();
+        client().publish(eventWithAuxiliary(component));
+
+        Map<String, Object> request = objectMapper.readValue(bodyRef.get(), new TypeReference<>() { });
+        Map<String, Object> dataset = (Map<String, Object>) request.get("dataset");
+        Map<String, Object> forwarded = (Map<String, Object>)
+                ((List<?>) dataset.get("auxiliaryComponents")).getFirst();
+        assertThat(forwarded).containsExactlyInAnyOrderEntriesOf(component.entrySet().stream()
+                .filter(entry -> entry.getValue() != null)
+                .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
+        assertThat(forwarded).doesNotContainKeys("storageMode", "sourceCutoffs");
+    }
+
+    @Test
+    void rejectsVersionedBaseAuxiliaryProjectionWhenCutoffsAreTamperedWith() {
+        Map<String, Object> component = auxiliaryComponent("versioned_base");
+        component.put("sourceCutoffs", Map.of("index_daily", "999", "stock_index_v", "405"));
+
+        assertThatThrownBy(() -> client().publish(eventWithAuxiliary(component)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("projectionHash 不匹配");
+        assertThat(bodyRef.get()).isNull();
+    }
+
     private static OutboxEvent dualModeEvent(String executionAdjustmentMode) {
         String code = "def main(runtime):\n    return runtime\n";
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -193,6 +234,60 @@ class HttpExecutionGatewayClientTest {
         payload.put("executionAdjustmentMode", executionAdjustmentMode);
         return new OutboxEvent("obx_dual", "backtest_run", "bt_dual", "BACKTEST_SUBMIT_REQUESTED", payload,
                 OffsetDateTime.of(2026, 8, 15, 5, 0, 0, 0, ZoneOffset.UTC));
+    }
+
+    private static OutboxEvent eventWithAuxiliary(Map<String, Object> component) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        String code = "def main(runtime):\n    return runtime\n";
+        payload.put("strategyCode", code);
+        payload.put("strategyCodeHash", "sha256:" + sha256(code));
+        payload.put("strategyEntryPoint", "qwesdk_script");
+        payload.put("dataset", Map.of(
+                "id", "cn-stock-daily",
+                "version", "2026-11-03",
+                "manifestHash", "sha256:" + "a".repeat(64),
+                "adjustmentMode", "hfq",
+                "auxiliaryComponents", List.of(component)));
+        return new OutboxEvent("obx_aux", "backtest_run", "bt_aux", "BACKTEST_SUBMIT_REQUESTED", payload,
+                OffsetDateTime.of(2026, 11, 3, 3, 0, 0, 0, ZoneOffset.UTC));
+    }
+
+    private static Map<String, Object> auxiliaryComponent(String storageMode) {
+        Map<String, Object> component = new LinkedHashMap<>();
+        component.put("role", "marketIndexDaily");
+        component.put("id", "cn-index-daily");
+        component.put("version", "2026-11-03");
+        component.put("manifestHash", "sha256:" + "b".repeat(64));
+        component.put("coverage", Map.of("start", "2024-01-01", "end", "2026-10-30"));
+        component.put("qualityStatus", "ready");
+        component.put("pointInTime", false);
+        component.put("executionMappings", Map.of("marketIndexDaily", "index_daily"));
+        component.put("storageMode", storageMode);
+        component.put("sourceCutoffs", Map.of("index_daily", "404", "stock_index_v", "405"));
+        component.put("projectionHash", ManifestHashing.sha256Excluding(
+                component, "projectionHash", new ObjectMapper()));
+        return component;
+    }
+
+    private static Map<String, Object> currentViewAuxiliaryComponent() {
+        Map<String, Object> component = new LinkedHashMap<>();
+        component.put("role", "marketIndexDaily");
+        component.put("id", "cn-index-daily");
+        component.put("version", "2026-11-04-v2");
+        component.put("manifestHash", "sha256:" + "c".repeat(64));
+        component.put("coverage", Map.of("start", "2010-01-01", "end", "2026-11-04"));
+        component.put("qualityStatus", "ready");
+        component.put("pointInTime", false);
+        component.put("executionMappings", Map.of("marketIndexDaily", "index_daily"));
+        component.put("storageMode", null);
+        component.put("sourceCutoffs", null);
+        Map<String, Object> projection = new LinkedHashMap<>();
+        component.forEach((key, value) -> {
+            if (value != null) projection.put(key, value);
+        });
+        component.put("projectionHash", ManifestHashing.sha256Excluding(
+                projection, "projectionHash", new ObjectMapper()));
+        return component;
     }
 
     private HttpExecutionGatewayClient client() {

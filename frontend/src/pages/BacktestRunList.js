@@ -53,6 +53,17 @@ function signedTone(value) {
   return '';
 }
 
+/**
+ * 回撤专用色调：中性色，不参与红涨绿跌。
+ *
+ * 回撤是「幅度」不是「方向」。走方向色时它恒为负，会显示成绿色，读起来像在涨；
+ * 与「我的策略」卡片保持同一口径。
+ */
+function drawdownTone(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '';
+  return 'neutral';
+}
+
 function strategyTitle(run) {
   const snapshot = run?.requestSnapshot || {};
   const version = snapshot.strategyVersionNo ? `v${snapshot.strategyVersionNo}` : '';
@@ -184,7 +195,7 @@ export default function BacktestRunList() {
                 <Text type="secondary">{dateRangeLabel(run)} · {formatCreatedAt(run.createdAt)}</Text>
                 <div className="run-list-metrics" aria-label="回测指标">
                   <span>回测收益 <b className={signedTone(run.totalReturn)}>{formatPercent(run.totalReturn)}</b></span>
-                  <span>最大回撤 <b className={signedTone(run.maxDrawdown)}>{formatPercent(run.maxDrawdown)}</b></span>
+                  <span>最大回撤 <b className={drawdownTone(run.maxDrawdown)}>{formatPercent(run.maxDrawdown)}</b></span>
                 </div>
                 <code className="run-list-id">{run.runId}</code>
                 {ACTIVE_STATUSES.has(runStatus) && (

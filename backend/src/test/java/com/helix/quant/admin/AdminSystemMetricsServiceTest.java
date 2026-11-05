@@ -37,9 +37,13 @@ class AdminSystemMetricsServiceTest {
     void readsConnectionPoolAndHttpMetricsFromRegistry() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         Tags pool = Tags.of("pool", "HikariPool-1");
-        registry.gauge("hikaricp.connections.max", pool, new AtomicInteger(10));
-        registry.gauge("hikaricp.connections.active", pool, new AtomicInteger(3));
-        registry.gauge("hikaricp.connections.idle", pool, new AtomicInteger(7));
+        // Micrometer gauge 只持有弱引用；测试必须保活被观测对象，否则 GC 后读数会变成 NaN。
+        AtomicInteger maxConnections = new AtomicInteger(10);
+        AtomicInteger activeConnections = new AtomicInteger(3);
+        AtomicInteger idleConnections = new AtomicInteger(7);
+        registry.gauge("hikaricp.connections.max", pool, maxConnections);
+        registry.gauge("hikaricp.connections.active", pool, activeConnections);
+        registry.gauge("hikaricp.connections.idle", pool, idleConnections);
         registry.counter("hikaricp.connections.timeout", pool).increment(2);
 
         Timer timer = registry.timer("http.server.requests", Tags.of("outcome", "SERVER_ERROR"));

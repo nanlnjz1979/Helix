@@ -371,8 +371,10 @@
 
 .ms-metric b.up { color: var(--hx-rise); }
 .ms-metric b.down { color: var(--hx-fall); }
-/* 回撤：恒为负数，走 danger 色而非方向色，否则红涨绿跌下会变绿。 */
+/* 回撤：幅度指标，走中性色。不参与红涨绿跌——方向色下会变绿，
+   danger 色在深色主题下又与涨红同色（都是 #ff7875），三个指标会一片红。 */
 .ms-metric b.danger { color: var(--hx-danger); }
+.ms-metric b.neutral { color: var(--hx-ink); }
 .ms-metric b.empty {
   color: #A0ADB8;
   font-weight: 500;

@@ -83,6 +83,11 @@ test('shows strategy identity, range, metrics, and result or comparison links', 
   expect(screen.getByText(/2025-10-02 至 2026-09-30/)).toBeInTheDocument();
   expect(screen.getByText('12.80%')).toBeInTheDocument();
   expect(screen.getByText('-4.10%')).toBeInTheDocument();
+  // 回撤走中性色，不走方向色：红涨绿跌下负回撤会显示成绿色，读起来像在涨。
+  // 与「我的策略」卡片保持同一口径。
+  expect(screen.getByText('12.80%')).toHaveClass('up');
+  expect(screen.getByText('-4.10%')).toHaveClass('neutral');
+  expect(screen.getByText('-4.10%')).not.toHaveClass('down');
   expect(screen.getByText('bt_done')).toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: '加入比较' })).toHaveAttribute('href', '/backtest-comparison?left=bt_done');

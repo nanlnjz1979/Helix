@@ -208,6 +208,12 @@ test('shows summary metrics, warnings, runtime and curve data for a succeeded re
   expect(screen.getByText('9.20%')).toBeInTheDocument();
   expect(screen.getByText('年化 Alpha')).toBeInTheDocument();
   expect(screen.getByText('3.00%')).toBeInTheDocument();
+  // 回撤是「幅度」不是「方向」：走方向色在红涨绿跌下会显示成绿色，
+  // 走 danger 色在深色主题下又与涨红同色（都是 #ff7875）。改用中性色，
+  // 与「我的策略」卡片、回测列表保持同一口径。
+  expect(screen.getByText('最大回撤').closest('.result-figure')).toHaveClass('neutral');
+  expect(screen.getByText('最大回撤').closest('.result-figure')).not.toHaveClass('danger');
+  expect(screen.getByText('年化收益').closest('.result-figure')).toHaveClass('up');
   expect(screen.getByText('Beta').closest('.result-figure').textContent).toContain('0.80');
   expect(screen.getByText('夏普比率').closest('.result-figure').textContent).toContain('1.23');
   await userEvent.hover(screen.getByText('夏普比率'));

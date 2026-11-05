@@ -2,7 +2,7 @@ import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import MyStrategies, { sortStrategies } from './MyStrategies';
+import MyStrategies, { sortStrategies, drawdownTone, signedTone } from './MyStrategies';
 import { typedStrategyClient } from '../services/typedHelixApi';
 
 jest.mock('../services/typedHelixApi', () => ({
@@ -247,5 +247,61 @@ describe('MyStrategies workspace', () => {
     expect(await screen.findByText('均线策略')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /发布为模板$/ }));
     expect(screen.getByTestId('location')).toHaveTextContent('/my-templates/new?strategyId=st_1');
+  });
+});
+
+describe('回测指标配色：回撤走中性色，不参与红涨绿跌', () => {
+  test('回撤用中性色，不与涨跌方向色混用', () => {
+    // 回撤是「幅度」不是「方向」：它恒为负数，若走方向色在红涨绿跌下会变绿，
+    // 若走 danger 色在深色主题下又与涨红同色（两者都是 #ff7875），
+    // 三个指标全红、失去区分。改用中性色，负号本身已说明方向。
+    expect(drawdownTone(-0.2309)).toBe('neutral');
+    expect(drawdownTone(-0.045337)).toBe('neutral');
+    // 回撤恒为负，正数（异常数据）也走中性色，不擅自判成上涨
+    expect(drawdownTone(0.12)).toBe('neutral');
+    expect(drawdownTone(0)).toBe('neutral');
+  });
+
+  test('回撤缺失时走空值样式', () => {
+    expect(drawdownTone(null)).toBe('empty');
+    expect(drawdownTone(undefined)).toBe('empty');
+    expect(drawdownTone(Number.NaN)).toBe('empty');
+  });
+
+  test('涨跌指标仍走方向色，红涨绿跌不变', () => {
+    expect(signedTone(0.5312)).toBe('up');
+    expect(signedTone(-0.12)).toBe('down');
+    expect(signedTone(0)).toBe('');
+  });
+
+  test('卡片上三个指标使用不同的色调类，红色不再一片', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: [{
+        id: 'st_1',
+        name: '布林带',
+        status: 'draft',
+        strategyType: 'bollinger',
+        lastTotalReturn: 0.5312,
+        lastMaxDrawdown: -0.2309,
+        lastAnnualizedReturn: 0.1705
+      }]
+    });
+
+    render(<MemoryRouter><MyStrategies /></MemoryRouter>);
+
+    expect(await screen.findByText('53.12%')).toBeInTheDocument();
+    expect(screen.getByText('-23.09%')).toBeInTheDocument();
+    expect(screen.getByText('17.05%')).toBeInTheDocument();
+
+    const totalReturn = screen.getByText('53.12%');
+    const drawdown = screen.getByText('-23.09%');
+    const annualized = screen.getByText('17.05%');
+
+    // 收益与年化走方向色，回撤走中性色 —— 三者类名互不相同
+    expect(totalReturn).toHaveClass('up');
+    expect(annualized).toHaveClass('up');
+    expect(drawdown).toHaveClass('neutral');
+    expect(drawdown).not.toHaveClass('up');
+    expect(drawdown).not.toHaveClass('danger');
   });
 });

@@ -49,6 +49,10 @@
 /* 回撤：设计文档要求「负收益和回撤用红色」。回撤恒为负数，
    若走方向色，在红涨绿跌下会变绿，所以单独用 danger 色。 */
 .result-figure.danger .result-figure-value{color:var(--hx-danger)}
+/* 回撤类指标（最大回撤 / VaR / CVaR）：幅度数字，走中性墨色。
+   不参与红涨绿跌——方向色下负回撤会显示成绿色；danger 色在深色主题下
+   又与涨红同色（都是 #ff7875），关键指标会失去区分。 */
+.result-figure.neutral .result-figure-value{color:var(--hx-ink)}
 .result-figure-label{display:block;margin-top:4px;color:var(--hx-muted);font-size:12px}
 .result-tip-label{cursor:help;border-bottom:1px dotted var(--hx-muted)}
 .result-tip-label:focus-visible{outline:2px solid var(--hx-ink);outline-offset:2px}

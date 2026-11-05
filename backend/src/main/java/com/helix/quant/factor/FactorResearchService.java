@@ -49,6 +49,11 @@ public class FactorResearchService {
     /** ClickHouse 表名白名单：只允许字母/数字/下划线，与 QWeSDK 侧一致。 */
     private static final java.util.regex.Pattern SAFE_CLICKHOUSE_IDENTIFIER =
             java.util.regex.Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
+    private static final Pattern SOURCE_CUTOFF = Pattern.compile("^[0-9]+$");
+    private static final Map<String, String> AUXILIARY_DATASET_BY_ROLE = Map.of(
+            "marketIndexDaily", "cn-index-daily",
+            "indexConstituents", "cn-index-daily",
+            "financialMetrics", "cn-stock-financials");
 
     private final JdbcOperations jdbc;
     private final ObjectMapper mapper;
@@ -174,19 +179,20 @@ public class FactorResearchService {
         datasetSpec.put("sourceType", "clickhouse");
         datasetSpec.put("frequency", "daily");
         datasetSpec.put("adjustmentMode", request.adjustmentMode());
-        // 财务字段走独立的辅助数据集：Worker 按 visible_date 做 as-of 合并，
-        // 不进行情面板。不传的话含 fin_ 字段的因子在 Worker 侧直接报错。
-        List<Map<String, Object>> auxiliary = financialAuxiliaryComponents(ownerId, request);
-        if (!auxiliary.isEmpty()) {
+        // 财务字段走独立辅助数据集；versioned_base 的指数股票池还必须冻结成分快照。
+        LinkedHashSet<String> auxiliaryRoles = auxiliaryRoles(
+                universe, isVersionedBase(dataset), request.financialDatasetId());
+        List<Map<String, Object>> auxiliary = auxiliaryComponents(
+                ownerId, auxiliaryRoles, request.financialDatasetId(), request.financialDatasetVersion());
+        if (isVersionedBase(dataset) || !auxiliary.isEmpty()) {
             datasetSpec.put("auxiliaryComponents", auxiliary);
         }
         datasetSpec.put("financialVisibility", financialVisibility());
         datasetSpec.put("manifest", ExecutionManifestProjection.forExecution(
                 castManifest(dataset.get("manifest")), String.valueOf(dataset.get("manifestHash")), mapper));
         Map<String, Object> spec = new LinkedHashMap<>();
-        // 1.1.0 是 1.0.0 的兼容扩展：只有用到财务字段时才升级，
-        // 否则保持 1.0.0 让旧 Run 的快照语义不变。
-        spec.put("contractVersion", auxiliary.isEmpty() ? "1.0.0" : "1.1.0");
+        // 基表路径必须使用 1.2.0；旧视图辅助数据继续冻结为 1.1.0。
+        spec.put("contractVersion", contractVersion(dataset, auxiliary));
         spec.put("runId", runId);
         spec.put("requestId", requestId);
         spec.put("analysisType", "factor_evaluation");
@@ -277,19 +283,24 @@ public class FactorResearchService {
         datasetSpec.put("sourceType", "clickhouse");
         datasetSpec.put("frequency", "daily");
         datasetSpec.put("adjustmentMode", request.adjustmentMode());
-        // 财务字段走独立的辅助数据集：Worker 按 visible_date 做 as-of 合并，
-        // 不进行情面板。不传的话含 fin_ 字段的因子在 Worker 侧直接报错。
-        List<Map<String, Object>> auxiliary = financialAuxiliaryComponents(ownerId, request);
-        if (!auxiliary.isEmpty()) {
+        // versioned_base 的指数股票池/固定基准必须使用冻结快照，财务字段继续按可见日 as-of。
+        LinkedHashSet<String> auxiliaryRoles = auxiliaryRoles(
+                universe, isVersionedBase(dataset), request.financialDatasetId());
+        if (isVersionedBase(dataset) && portfolio.get("benchmark") instanceof String benchmark
+                && !benchmark.isBlank()) {
+            auxiliaryRoles.add("marketIndexDaily");
+        }
+        List<Map<String, Object>> auxiliary = auxiliaryComponents(
+                ownerId, auxiliaryRoles, request.financialDatasetId(), request.financialDatasetVersion());
+        if (isVersionedBase(dataset) || !auxiliary.isEmpty()) {
             datasetSpec.put("auxiliaryComponents", auxiliary);
         }
         datasetSpec.put("financialVisibility", financialVisibility());
         datasetSpec.put("manifest", ExecutionManifestProjection.forExecution(
                 castManifest(dataset.get("manifest")), String.valueOf(dataset.get("manifestHash")), mapper));
         Map<String, Object> spec = new LinkedHashMap<>();
-        // 1.1.0 是 1.0.0 的兼容扩展：只有用到财务字段时才升级，
-        // 否则保持 1.0.0 让旧 Run 的快照语义不变。
-        spec.put("contractVersion", auxiliary.isEmpty() ? "1.0.0" : "1.1.0");
+        // 基表路径必须使用 1.2.0；旧视图辅助数据继续冻结为 1.1.0。
+        spec.put("contractVersion", contractVersion(dataset, auxiliary));
         spec.put("analysisType", "portfolio_backtest");
         spec.put("runId", runId);
         spec.put("requestId", requestId);
@@ -585,6 +596,16 @@ public class FactorResearchService {
         return dataset;
     }
 
+    private String contractVersion(Map<String, Object> dataset,
+                                   List<Map<String, Object>> auxiliary) {
+        Map<String, Object> manifest = castManifest(dataset.get("manifest"));
+        boolean versionedBase = "versioned_base".equals(String.valueOf(manifest.get("storageMode")))
+                || auxiliary.stream().anyMatch(component ->
+                        "versioned_base".equals(String.valueOf(component.get("storageMode"))));
+        if (versionedBase) return "1.2.0";
+        return auxiliary.isEmpty() ? "1.0.0" : "1.1.0";
+    }
+
     private void requireBacktestDailyExecution(Map<String, Object> manifest) {
         if (!"v2".equals(String.valueOf(manifest.getOrDefault("schemaVersion", "v1")))) return;
         Object capabilitiesValue = manifest.get("capabilities");
@@ -596,66 +617,141 @@ public class FactorResearchService {
         }
     }
 
-    @SuppressWarnings("unchecked")
+    /** 按请求语义收集需要冻结的辅助角色；旧 current_view 只保留显式财务数据集。 */
+    private LinkedHashSet<String> auxiliaryRoles(Map<String, Object> universe,
+                                                  boolean mainVersionedBase,
+                                                  String financialDatasetId) {
+        LinkedHashSet<String> roles = new LinkedHashSet<>();
+        if (financialDatasetId != null && !financialDatasetId.isBlank()) {
+            roles.add("financialMetrics");
+        }
+        if (mainVersionedBase && universe != null && "index".equals(universe.get("type"))) {
+            roles.add("indexConstituents");
+        }
+        return roles;
+    }
+
+    private boolean isVersionedBase(Map<String, Object> dataset) {
+        Map<String, Object> manifest = castManifest(dataset.get("manifest"));
+        return "versioned_base".equals(String.valueOf(manifest.get("storageMode")));
+    }
+
     /**
-     * 解析并冻结财务辅助数据集组件。
+     * 冻结本次运行使用的辅助数据集角色。
      *
-     * <p>规则与回测链路的辅助数据集准入一致：读 Manifest → 校验 hash 与
-     * 固定执行表映射 → 生成 projectionHash。未指定财务数据集时返回空列表
-     * （纯行情因子不受影响）。</p>
+     * <p>同一数据集承担多个角色时只查询、鉴权一次；每个角色仍独立校验 Manifest
+     * 中固定的 executionMappings 并生成自己的 projectionHash。versioned_base
+     * 角色只允许物理基表，不允许 qv_* 视图。</p>
      */
-    private List<Map<String, Object>> financialAuxiliaryComponents(
-            String ownerId, FactorResearchRunRequest request) {
-        return financialAuxiliaryComponents(
-                ownerId, request.financialDatasetId(), request.financialDatasetVersion());
+    private List<Map<String, Object>> auxiliaryComponents(String ownerId,
+                                                          LinkedHashSet<String> roles,
+                                                          String financialDatasetId,
+                                                          String financialDatasetVersion) {
+        if (roles.isEmpty()) return List.of();
+        Map<String, Map<String, Object>> loadedByDatasetId = new LinkedHashMap<>();
+        Set<String> authorized = new LinkedHashSet<>();
+        List<Map<String, Object>> components = new ArrayList<>();
+        for (String role : roles) {
+            String datasetId = "financialMetrics".equals(role)
+                    ? financialDatasetId : AUXILIARY_DATASET_BY_ROLE.get(role);
+            if (datasetId == null || datasetId.isBlank()) {
+                throw new IllegalArgumentException("辅助数据集角色缺少目标数据集: " + role);
+            }
+            Map<String, Object> dataset = loadedByDatasetId.get(datasetId);
+            if (dataset == null) {
+                if ("financialMetrics".equals(role)) {
+                    if (financialDatasetVersion == null || financialDatasetVersion.isBlank()) {
+                        throw new IllegalArgumentException("指定财务数据集时必须同时指定版本");
+                    }
+                    dataset = loadAuxiliaryDataset(datasetId, financialDatasetVersion);
+                } else {
+                    dataset = loadLatestAuxiliaryDataset(datasetId);
+                }
+                loadedByDatasetId.put(datasetId, dataset);
+            }
+            String authorizationKey = datasetId + "\u0000" + dataset.get("version");
+            if (authorized.add(authorizationKey) && datasetAuthorization != null) {
+                datasetAuthorization.requireAccess(ownerId, datasetId, String.valueOf(dataset.get("version")));
+            }
+            components.add(freezeAuxiliaryComponent(role, dataset));
+        }
+        return List.copyOf(components);
     }
 
-    private List<Map<String, Object>> financialAuxiliaryComponents(
-            String ownerId, FactorPortfolioRunRequest request) {
-        return financialAuxiliaryComponents(
-                ownerId, request.financialDatasetId(), request.financialDatasetVersion());
-    }
-
-    private List<Map<String, Object>> financialAuxiliaryComponents(
-            String ownerId, String financialDatasetId, String financialDatasetVersion) {
-        if (financialDatasetId == null || financialDatasetId.isBlank()) {
-            return List.of();
-        }
-        if (financialDatasetVersion == null || financialDatasetVersion.isBlank()) {
-            throw new IllegalArgumentException("指定财务数据集时必须同时指定版本");
-        }
-        if (datasetAuthorization != null) {
-            datasetAuthorization.requireAccess(ownerId, financialDatasetId, financialDatasetVersion);
-        }
+    private Map<String, Object> loadAuxiliaryDataset(String datasetId, String version) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, version, manifest_hash AS \"manifestHash\", coverage_start, coverage_end, "
                         + "manifest_json::text AS manifest_json FROM dataset_versions "
                         + "WHERE id=? AND version=? AND lifecycle_status='ready' AND quality_status='ready'",
-                financialDatasetId, financialDatasetVersion);
-        if (rows.isEmpty()) {
-            throw new FactorResearchNotFoundException(financialDatasetId + ":" + financialDatasetVersion);
-        }
-        Map<String, Object> dataset = rows.get(0);
-        Map<String, Object> manifest = castManifest(readJson(dataset.remove("manifest_json")));
+                datasetId, version);
+        if (rows.isEmpty()) throw new FactorResearchNotFoundException(datasetId + ":" + version);
+        return auxiliaryDatasetRow(rows.get(0));
+    }
 
+    private Map<String, Object> loadLatestAuxiliaryDataset(String datasetId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, version, manifest_hash AS \"manifestHash\", coverage_start, coverage_end, "
+                        + "manifest_json::text AS manifest_json FROM dataset_versions "
+                        + "WHERE id=? AND lifecycle_status='ready' AND quality_status='ready' "
+                        + "ORDER BY registered_at DESC NULLS LAST, updated_at DESC, version DESC LIMIT 1",
+                datasetId);
+        if (rows.isEmpty()) {
+            throw new FactorResearchNotFoundException(datasetId + ":latest-ready");
+        }
+        return auxiliaryDatasetRow(rows.get(0));
+    }
+
+    private Map<String, Object> auxiliaryDatasetRow(Map<String, Object> row) {
+        Map<String, Object> dataset = new LinkedHashMap<>(row);
+        dataset.put("manifest", castManifest(readJson(dataset.remove("manifest_json"))));
+        return dataset;
+    }
+
+    private Map<String, Object> freezeAuxiliaryComponent(String role, Map<String, Object> dataset) {
+        Map<String, Object> manifest = castManifest(dataset.get("manifest"));
         Object mappingsValue = manifest.get("executionMappings");
         Object auxiliaryValue = mappingsValue instanceof Map<?, ?> mappings
                 ? mappings.get("auxiliary") : null;
-        Object table = auxiliaryValue instanceof Map<?, ?> auxiliary
-                ? auxiliary.get("financialMetrics") : null;
+        Object table = auxiliaryValue instanceof Map<?, ?> auxiliary ? auxiliary.get(role) : null;
         if (!(table instanceof String tableName) || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(tableName).matches()) {
-            throw new IllegalArgumentException("财务数据集缺少 financialMetrics 的固定执行表映射");
+            throw new IllegalArgumentException("辅助数据集缺少角色 " + role + " 的固定执行表映射");
+        }
+
+        boolean versionedBase = "versioned_base".equals(String.valueOf(manifest.get("storageMode")));
+        Map<String, String> sourceCutoffs = null;
+        if (versionedBase) {
+            Object cutoffsValue = manifest.get("sourceCutoffs");
+            if (!(cutoffsValue instanceof Map<?, ?> cutoffs) || cutoffs.isEmpty()) {
+                throw new IllegalArgumentException("辅助基表数据集缺少 sourceCutoffs");
+            }
+            Map<String, String> validatedCutoffs = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : cutoffs.entrySet()) {
+                if (!(entry.getKey() instanceof String sourceTable)
+                        || !SAFE_CLICKHOUSE_IDENTIFIER.matcher(sourceTable).matches()
+                        || !(entry.getValue() instanceof String cutoff)
+                        || !SOURCE_CUTOFF.matcher(cutoff).matches()) {
+                    throw new IllegalArgumentException("辅助基表数据集 sourceCutoffs 格式不合法");
+                }
+                validatedCutoffs.put(sourceTable, cutoff);
+            }
+            if (tableName.startsWith("qv_")) {
+                throw new IllegalArgumentException("辅助基表数据集不得引用 qv_ 视图");
+            }
+            if (!validatedCutoffs.containsKey(tableName)) {
+                throw new IllegalArgumentException(
+                        "辅助基表数据集 executionMappings 表未包含在 sourceCutoffs: " + tableName);
+            }
+            sourceCutoffs = Map.copyOf(validatedCutoffs);
         }
 
         Map<String, String> coverage = Map.of(
                 "start", String.valueOf(dataset.get("coverage_start")),
                 "end", String.valueOf(dataset.get("coverage_end")));
-        Map<String, String> executionMappings = Map.of("financialMetrics", tableName);
-        // 财务数据带 visible_date，按可见日 as-of 合并即为时点安全。
-        boolean pointInTime = true;
+        Map<String, String> executionMappings = Map.of(role, tableName);
+        boolean pointInTime = "financialMetrics".equals(role);
 
         Map<String, Object> projection = new LinkedHashMap<>();
-        projection.put("role", "financialMetrics");
+        projection.put("role", role);
         projection.put("id", dataset.get("id"));
         projection.put("version", dataset.get("version"));
         projection.put("manifestHash", dataset.get("manifestHash"));
@@ -663,10 +759,14 @@ public class FactorResearchService {
         projection.put("qualityStatus", "ready");
         projection.put("pointInTime", pointInTime);
         projection.put("executionMappings", executionMappings);
+        if (sourceCutoffs != null) {
+            projection.put("storageMode", "versioned_base");
+            projection.put("sourceCutoffs", sourceCutoffs);
+        }
         String projectionHash = ManifestHashing.sha256Excluding(projection, "projectionHash", mapper);
 
         Map<String, Object> component = new LinkedHashMap<>();
-        component.put("role", "financialMetrics");
+        component.put("role", role);
         component.put("id", dataset.get("id"));
         component.put("version", dataset.get("version"));
         component.put("manifestHash", dataset.get("manifestHash"));
@@ -675,7 +775,11 @@ public class FactorResearchService {
         component.put("qualityStatus", "ready");
         component.put("pointInTime", pointInTime);
         component.put("executionMappings", executionMappings);
-        return List.of(component);
+        if (sourceCutoffs != null) {
+            component.put("storageMode", "versioned_base");
+            component.put("sourceCutoffs", sourceCutoffs);
+        }
+        return component;
     }
 
     /**
