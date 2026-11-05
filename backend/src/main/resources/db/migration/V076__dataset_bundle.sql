@@ -7,6 +7,52 @@
 -- that the bundle points at. The guard below only checks the bundle's own
 -- self-consistency (identity, member set, common coverage, hash).
 
+-- PostgreSQL 不允许在 CHECK 约束里直接写子查询，成员校验放进不可变函数。
+-- 函数只读 manifest_json，与约束使用同一份定义，不会出现两套口径。
+CREATE OR REPLACE FUNCTION helix_is_valid_dataset_bundle(value jsonb)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+AS $$
+    SELECT COALESCE(
+        jsonb_typeof(value) = 'object'
+        AND value->>'sourceType' = 'dataset_bundle'
+        AND value->>'schemaVersion' = 'dataset-bundle-v1'
+        AND value->>'storageMode' = 'bundle'
+        AND jsonb_typeof(value #> '{coverage}') = 'object'
+        AND COALESCE(value #>> '{coverage,start}', '') <> ''
+        AND COALESCE(value #>> '{coverage,end}', '') <> ''
+        AND jsonb_typeof(value->'members') = 'array'
+        AND jsonb_array_length(value->'members') = 6
+        AND jsonb_typeof(value->'marketSelection') = 'object'
+        AND COALESCE(value #>> '{marketSelection,CN_A_SHARE}', '') = 'cn-stock-daily'
+        AND COALESCE(value #>> '{marketSelection,CN_A_ETF}', '') = 'cn-etf-daily'
+        AND COALESCE(value->>'bundleHash', '') ~ '^sha256:[0-9a-f]{64}$'
+        AND (SELECT count(DISTINCT member->>'datasetId')
+             FROM jsonb_array_elements(value->'members') AS member) = 6
+        AND (SELECT count(*)
+             FROM jsonb_array_elements(value->'members') AS member
+             WHERE member->>'datasetId' = ANY(ARRAY[
+                 'cn-stock-daily', 'cn-etf-daily', 'cn-stock-dimensions',
+                 'cn-sw-industry', 'cn-index-daily', 'cn-stock-financials'
+             ])) = 6
+        AND NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(value->'members') AS member
+            WHERE jsonb_typeof(member) <> 'object'
+               OR COALESCE(member->>'datasetId', '') = ''
+               OR COALESCE(member->>'version', '') = ''
+               OR COALESCE(member->>'manifestHash', '') !~ '^sha256:[0-9a-f]{64}$'
+               OR COALESCE(member->>'role', '') = ''
+               OR jsonb_typeof(member->'coverage') <> 'object'
+               OR COALESCE(member #>> '{coverage,start}', '') = ''
+               OR COALESCE(member #>> '{coverage,end}', '') = ''
+        ),
+        false
+    );
+$$;
+
 ALTER TABLE dataset_versions
     DROP CONSTRAINT IF EXISTS dataset_versions_storage_mode_check;
 
@@ -28,42 +74,12 @@ ALTER TABLE dataset_versions
             manifest_json IS NOT NULL
             AND (
                 (
-                    COALESCE(manifest_json->>'sourceType', '') = 'dataset_bundle'
-                    AND manifest_json->>'schemaVersion' = 'dataset-bundle-v1'
-                    AND storage_mode = 'bundle'
+                    storage_mode = 'bundle'
                     AND COALESCE(manifest_json->>'datasetId', '') = id
                     AND COALESCE(manifest_json->>'releaseVersion', '') = version
-                    AND jsonb_typeof(manifest_json #> '{coverage}') = 'object'
-                    AND COALESCE(manifest_json #>> '{coverage,start}', '') <> ''
-                    AND COALESCE(manifest_json #>> '{coverage,end}', '') <> ''
                     AND COALESCE(manifest_json #>> '{coverage,start}', '') = coverage_start::text
                     AND COALESCE(manifest_json #>> '{coverage,end}', '') = coverage_end::text
-                    AND jsonb_typeof(manifest_json->'members') = 'array'
-                    AND jsonb_array_length(manifest_json->'members') = 6
-                    AND jsonb_typeof(manifest_json->'marketSelection') = 'object'
-                    AND COALESCE(manifest_json #>> '{marketSelection,CN_A_SHARE}', '') = 'cn-stock-daily'
-                    AND COALESCE(manifest_json #>> '{marketSelection,CN_A_ETF}', '') = 'cn-etf-daily'
-                    AND COALESCE(manifest_json->>'bundleHash', '') ~ '^sha256:[0-9a-f]{64}$'
-                    AND NOT EXISTS (
-                        SELECT 1
-                        FROM jsonb_array_elements(manifest_json->'members') AS member
-                        WHERE jsonb_typeof(member) <> 'object'
-                           OR COALESCE(member->>'datasetId', '') = ''
-                           OR COALESCE(member->>'version', '') = ''
-                           OR COALESCE(member->>'manifestHash', '') !~ '^sha256:[0-9a-f]{64}$'
-                           OR COALESCE(member->>'role', '') = ''
-                           OR jsonb_typeof(member->'coverage') <> 'object'
-                           OR COALESCE(member #>> '{coverage,start}', '') = ''
-                           OR COALESCE(member #>> '{coverage,end}', '') = ''
-                    )
-                    AND (SELECT count(DISTINCT member->>'datasetId')
-                         FROM jsonb_array_elements(manifest_json->'members') AS member) = 6
-                    AND (SELECT count(*)
-                         FROM jsonb_array_elements(manifest_json->'members') AS member
-                         WHERE member->>'datasetId' = ANY(ARRAY[
-                             'cn-stock-daily', 'cn-etf-daily', 'cn-stock-dimensions',
-                             'cn-sw-industry', 'cn-index-daily', 'cn-stock-financials'
-                         ])) = 6
+                    AND helix_is_valid_dataset_bundle(manifest_json)
                 )
                 OR (
                     COALESCE(manifest_json->>'sourceType', '') = 'clickhouse'
