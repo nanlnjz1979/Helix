@@ -277,10 +277,26 @@ public class BacktestRunService {
         // New RunSpecs always opt into strict auxiliary-role validation, including
         // when the run needs no auxiliary data.
         snapshot.put("auxiliaryComponents", auxiliaryComponents);
+        // 用户提交的是组合包时，把组合引用一并冻结进审计快照；RunSpec 仍指向
+        // 展开后的主数据集，QWeSDK 不需要认识组合包。
+        if (datasetAdmissionResult != null && datasetAdmissionResult.selectedBundle() != null) {
+            DatasetBundleSelection selectedBundle = datasetAdmissionResult.selectedBundle();
+            snapshot.put("selectedBundle", Map.of(
+                    "id", selectedBundle.id(),
+                    "version", selectedBundle.version(),
+                    "bundleHash", selectedBundle.bundleHash()));
+        }
         Map<String, Object> dataset = new LinkedHashMap<>();
-        dataset.put("id", request.dataset().id());
-        dataset.put("version", request.dataset().version());
-        dataset.put("manifestHash", request.dataset().manifestHash());
+        // 组合包会被展开成具体的主数据集，RunSpec 必须指向展开后的叶数据集，
+        // 否则 Worker 会去读一个没有行情表的组合包。
+        DatasetVersionRecord resolvedPrimary = datasetAdmissionResult == null
+                ? null : datasetAdmissionResult.primary();
+        dataset.put("id", resolvedPrimary == null
+                ? request.dataset().id() : resolvedPrimary.id());
+        dataset.put("version", resolvedPrimary == null
+                ? request.dataset().version() : resolvedPrimary.version());
+        dataset.put("manifestHash", resolvedPrimary == null
+                ? request.dataset().manifestHash() : resolvedPrimary.manifestHash());
         String adjustmentMode = normalizeAdjustmentMode(request.dataset().adjustmentMode());
         dataset.put("adjustmentMode", adjustmentMode);
         dataset.put("auxiliaryComponents", auxiliaryComponents);

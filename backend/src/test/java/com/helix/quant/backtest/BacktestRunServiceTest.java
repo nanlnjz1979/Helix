@@ -105,7 +105,7 @@ class BacktestRunServiceTest {
         assertThat(response.requestSnapshot()).containsEntry("strategyVersionId", "sv-1");
         assertThat(response.requestSnapshot()).containsKey("dataset");
         assertThat(((Map<?, ?>) response.requestSnapshot().get("runtime")).get("qwesdkVersion"))
-                .isEqualTo("1.0.87");
+                .isEqualTo(QweSdkRuntimeVersion.CURRENT);
         assertThat(response.requestSnapshot()).containsEntry("symbols", List.of("000001.SZ", "600000.SH"));
         assertThat(response.requestSnapshot()).containsKey("timeoutPolicy");
         assertThat(((Map<?, ?>) response.requestSnapshot().get("timeoutPolicy")).get("estimatedSeconds"))
@@ -253,6 +253,43 @@ class BacktestRunServiceTest {
         ArgumentCaptor<BacktestRunSnapshot> captor = ArgumentCaptor.forClass(BacktestRunSnapshot.class);
         verify(repository, times(2)).insert(captor.capture());
         assertThat(captor.getAllValues().get(1).requestSnapshot()).containsEntry("benchmark", null);
+    }
+
+    @Test
+    void freezesBundleReferenceButPointsRunSpecAtExpandedLeafDataset() {
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        DatasetVersionRecord primary = primaryDataset();
+        DatasetVersionRecord bundle = bundleDataset();
+        when(catalog.findStrategyVersion("sv-1")).thenReturn(Optional.of(new StrategyVersionRecord(
+                "sv-1", "strategy-1", "user-1", 1, "sha256:strategy", "published",
+                Map.of(), null, null, "测试策略")));
+        when(catalog.findDatasetVersion(bundle.id(), bundle.version())).thenReturn(Optional.of(bundle));
+        when(catalog.findDatasetVersion(primary.id(), primary.version())).thenReturn(Optional.of(primary));
+        service = new BacktestRunService(repository, catalog, null, null,
+                mock(com.helix.quant.entitlement.DatasetAuthorizationChecker.class), new ObjectMapper());
+        CreateBacktestRequest base = requestWithBenchmark(null);
+        CreateBacktestRequest input = new CreateBacktestRequest(
+                base.strategyVersionId(), base.parameters(), List.of("000001.SZ"),
+                new CreateBacktestRequest.Dataset(bundle.id(), bundle.version(), bundle.manifestHash(), "hfq"),
+                base.dateRange(),
+                base.initialCapital(), null, null, null, "qwesdk_callback_v1", null, null, null);
+        when(repository.findByIdempotencyKey("user-1", "idem-bundle")).thenReturn(Optional.empty());
+        when(repository.insert(any(BacktestRunSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BacktestRunResponse response = service.create("user-1", "idem-bundle", input);
+
+        // RunSpec 必须指向展开后的叶数据集，否则 Worker 会去读没有行情表的组合包
+        @SuppressWarnings("unchecked")
+        Map<String, Object> frozenDataset =
+                (Map<String, Object>) response.requestSnapshot().get("dataset");
+        assertThat(frozenDataset).containsEntry("id", primary.id())
+                .containsEntry("version", primary.version())
+                .containsEntry("manifestHash", primary.manifestHash());
+        // 组合引用只进审计快照，便于追溯这次回测用了哪一版组合包
+        assertThat(response.requestSnapshot()).containsEntry("selectedBundle", Map.of(
+                "id", bundle.id(),
+                "version", bundle.version(),
+                "bundleHash", bundle.manifestHash()));
     }
 
     @Test
@@ -541,6 +578,42 @@ class BacktestRunServiceTest {
                 LocalDate.parse("2024-01-01"), LocalDate.parse("2026-10-30"), "ready", "ready",
                 "v2", manifest, Map.of(), LocalDate.parse("2026-10-30"),
                 LocalDate.parse("2026-10-30"), Map.of(), "versioned_view");
+    }
+
+    /** 组合数据集：冻结主行情成员引用，本身没有行情表。 */
+    private static DatasetVersionRecord bundleDataset() {
+        DatasetVersionRecord primary = primaryDataset();
+        Map<String, Object> member = new LinkedHashMap<>();
+        member.put("datasetId", primary.id());
+        member.put("version", primary.version());
+        member.put("manifestHash", primary.manifestHash());
+        member.put("role", "primaryStockDaily");
+        member.put("required", true);
+        member.put("coverage", Map.of("start", "2024-01-01", "end", "2026-10-30"));
+        member.put("qualityStatus", "ready");
+        member.put("storageMode", "current_view");
+        member.put("market", "CN_A_SHARE");
+
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("sourceType", "dataset_bundle");
+        manifest.put("schemaVersion", "dataset-bundle-v1");
+        manifest.put("datasetId", "cn-all-in-one");
+        manifest.put("releaseVersion", "2026-11-05-b1");
+        manifest.put("storageMode", "bundle");
+        manifest.put("market", "CN_A_SHARE");
+        manifest.put("qualityStatus", "ready");
+        manifest.put("coverage", Map.of("start", "2024-01-01", "end", "2026-10-30"));
+        manifest.put("marketSelection", Map.of(
+                "CN_A_SHARE", "cn-stock-daily", "CN_A_ETF", "cn-etf-daily"));
+        manifest.put("members", List.of(member));
+        String hash = ManifestHashing.sha256Excluding(manifest, "bundleHash", new ObjectMapper());
+        manifest.put("bundleHash", hash);
+        return new DatasetVersionRecord(
+                "cn-all-in-one", "2026-11-05-b1", hash, "hfq",
+                LocalDate.parse("2024-01-01"), LocalDate.parse("2026-10-30"), "ready", "ready",
+                "dataset-bundle-v1", manifest, null,
+                LocalDate.parse("2026-10-30"), LocalDate.parse("2026-10-30"),
+                Map.of("financials", true, "indexConstituents", false), "bundle", "全部数据集");
     }
 
     private static DatasetVersionRecord industryDataset() {
