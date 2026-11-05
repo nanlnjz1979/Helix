@@ -208,10 +208,13 @@ export default function AdminDatasets() {
         const qualityConfirmation = request.qualityStatus === 'passed_with_warnings'
           ? '管理员已确认质量告警；'
           : '';
+        const validationSummary = request.storageMode === 'bundle'
+          ? 'Bundle Hash、成员引用与覆盖交集校验通过'
+          : 'Manifest、结构目录与 DDL Hash 校验通过';
         await typedAdminClient.publishDataset(
           request.id,
           request.version,
-          `登记包登记并发布：${qualityConfirmation}Manifest、结构目录与 DDL Hash 校验通过`
+          `登记包登记并发布：${qualityConfirmation}${validationSummary}`
         );
       }
       setActionError(null);
@@ -387,7 +390,7 @@ export default function AdminDatasets() {
 
   return <div className="admin-dataset-page">
     <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
-      <div><Typography.Title level={3} style={{ margin: 0 }}>数据集管理</Typography.Title><Typography.Text type="secondary">登记 stockdata 已生成的版本，管理平台可用状态 · 仅登记 manifest，不上传原始数据、不写入 ClickHouse</Typography.Text></div>
+      <div><Typography.Title level={3} style={{ margin: 0 }}>数据集管理</Typography.Title><Typography.Text type="secondary">登记 stockdata 已生成的版本，管理平台可用状态 · 仅登记 Manifest 或组合包，不上传原始数据、不写入 ClickHouse</Typography.Text></div>
       <Space>
         <Button ref={registerButtonRef} aria-label="登记版本" aria-expanded={registerOpen} icon={<PlusOutlined />} type="primary" onClick={() => (registerOpen ? closeRegister() : openRegister())}>登记版本</Button>
         <Button aria-label="刷新" icon={<ReloadOutlined />} onClick={() => load(query)} loading={state.loading}>刷新</Button>

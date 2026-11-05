@@ -100,6 +100,58 @@ function ComponentTables({ result }) {
   </section>;
 }
 
+const BUNDLE_ROLE_LABELS = {
+  primaryStockDaily: 'A 股主行情',
+  primaryEtfDaily: 'ETF 主行情',
+  dimensions: '基础维度',
+  industry: '行业数据',
+  indexDaily: '指数数据',
+  financials: '财务数据'
+};
+
+/** 组合数据集的成员表：组合包只冻结成员引用，没有 ClickHouse 结构目录。 */
+function BundleMembers({ result }) {
+  const members = result.members || [];
+  if (!members.length) return null;
+  return <section className="admin-dataset-import__section">
+    <div className="admin-dataset-import__section-head">
+      <div>
+        <span className="admin-dataset-import__step">03</span>
+        <Typography.Title level={5}>组合成员</Typography.Title>
+      </div>
+      <Tag color="geekblue">组合数据集</Tag>
+    </div>
+    <div className="admin-dataset-capability-card is-catalog">
+      <SafetyCertificateOutlined />
+      <div>
+        <strong>组合数据集</strong>
+        <span>不复制任何行情表，只冻结下面这些成员的版本与 hash。回测时按策略股票池展开为主行情与辅助数据集。</span>
+      </div>
+    </div>
+    <div className="admin-dataset-component-grid">
+      {members.map((member) => (
+        <div className="admin-dataset-component-card" key={member.datasetId}>
+          <div className="admin-dataset-component-card__head">
+            <Typography.Title level={5}>{member.datasetId}</Typography.Title>
+            <span>{member.storageMode || '--'}</span>
+          </div>
+          <div className="admin-dataset-component-card__tables">
+            <Tag color="blue">{BUNDLE_ROLE_LABELS[member.role] || member.role}</Tag>
+            <Tag>{member.version}</Tag>
+            {member.market && <Tag color="green">{member.market}</Tag>}
+          </div>
+          <div className="admin-dataset-component-card__tables">
+            <code title={member.manifestHash}>{shortHash(member.manifestHash)}</code>
+          </div>
+          <div className="admin-dataset-component-card__tables">
+            <span>{member.coverage?.start} → {member.coverage?.end}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>;
+}
+
 function StructureCatalog({ result, expanded, onToggle }) {
   const [group, setGroup] = useState('all');
   const grouped = useMemo(() => {
@@ -268,7 +320,7 @@ export default function DatasetRegistrationImport({
         <span className="admin-dataset-import__eyebrow">IMPORT REGISTRATION PACKAGE</span>
         <Typography.Title level={4}>导入登记包</Typography.Title>
         <Typography.Paragraph type="secondary">
-          导入 stockdata 生成的 v2 登记请求。浏览器先重算 Manifest、结构目录和 DDL Hash，通过后再提交 Helix 服务端复核。
+          导入 stockdata 生成的登记请求。浏览器先重算 Manifest、结构目录和 DDL Hash（或组合包的 Bundle Hash 与成员引用），通过后再提交 Helix 服务端复核。
         </Typography.Paragraph>
       </div>
       <Space wrap>
@@ -282,7 +334,7 @@ export default function DatasetRegistrationImport({
         <Radio.Button value="file">文件导入</Radio.Button>
         <Radio.Button value="paste">粘贴 JSON</Radio.Button>
       </Radio.Group>
-      <span>自动识别 v2 · 不信任包内摘要，全部在浏览器重算</span>
+      <span>自动识别 v2 与组合包 · 不信任包内摘要，全部在浏览器重算</span>
     </div>
 
     {!result && <div className="admin-dataset-import__presubmit">
@@ -310,7 +362,7 @@ export default function DatasetRegistrationImport({
         <FileTextOutlined />
         <div>
           <strong>{fileName || '选择 stockdata registration JSON'}</strong>
-          <span>{validating ? '正在解析并校验…' : fileName ? '可重新选择文件；选择后立即校验全部摘要' : '单个文件 · JSON · schemaVersion 必须为 v2'}</span>
+          <span>{validating ? '正在解析并校验…' : fileName ? '可重新选择文件；选择后立即校验全部摘要' : '单个文件 · JSON · 支持 v2 Manifest 与组合包'}</span>
         </div>
         <Button ref={firstFieldRef} aria-label="打开登记包" onClick={() => fileInputRef.current?.click()} loading={validating}>
           {fileName ? '重新选择文件' : '打开登记包'}
@@ -357,8 +409,10 @@ export default function DatasetRegistrationImport({
           </div>
         </section>
 
-        <ComponentTables result={result} />
-        <StructureCatalog result={result} expanded={catalogExpanded} onToggle={() => setCatalogExpanded((value) => !value)} />
+        {result.bundle ? <BundleMembers result={result} /> : <>
+          <ComponentTables result={result} />
+          <StructureCatalog result={result} expanded={catalogExpanded} onToggle={() => setCatalogExpanded((value) => !value)} />
+        </>}
       </main>
 
       <aside className="admin-dataset-validation" aria-label="登记前校验">
@@ -371,7 +425,7 @@ export default function DatasetRegistrationImport({
         </div>
         <div className="admin-dataset-validation__result">
           <span className="admin-dataset-validation__ring">{passedChecks}/{totalChecks}</span>
-          <div><strong>结构完整</strong><span>Manifest、对象 DDL、目录与组件 Hash 已逐项重算。</span></div>
+          <div><strong>结构完整</strong><span>{result.bundle ? 'Bundle Hash、成员集合与覆盖区间已逐项重算。' : 'Manifest、对象 DDL、目录与组件 Hash 已逐项重算。'}</span></div>
         </div>
         <div className="admin-dataset-validation__checks">
           {validation.checks.map((check) => <div key={check.key} className={check.ok ? 'is-ok' : 'is-error'}>
@@ -381,9 +435,13 @@ export default function DatasetRegistrationImport({
           </div>)}
         </div>
         <div className="admin-dataset-validation__hashes">
-          <div><span>MANIFEST HASH</span><code title={result.request.manifestHash}>{shortHash(result.request.manifestHash)}</code></div>
-          <div><span>CATALOG HASH</span><code title={result.catalog.catalogHash}>{shortHash(result.catalog.catalogHash)}</code></div>
-          <div><span>STRUCTURE OBJECTS</span><code>{result.objects.length} 个</code></div>
+          <div><span>{result.bundle ? 'BUNDLE HASH' : 'MANIFEST HASH'}</span><code title={result.request.manifestHash}>{shortHash(result.request.manifestHash)}</code></div>
+          {result.bundle ? <>
+            <div><span>BUNDLE MEMBERS</span><code>{result.members.length} 个</code></div>
+          </> : <>
+            <div><span>CATALOG HASH</span><code title={result.catalog.catalogHash}>{shortHash(result.catalog.catalogHash)}</code></div>
+            <div><span>STRUCTURE OBJECTS</span><code>{result.objects.length} 个</code></div>
+          </>}
           <div><span>STORAGE MODE</span><code>{result.request.storageMode}</code></div>
           <div><span>GENERATED AT</span><code>{result.request.generatedAt || '--'}</code></div>
         </div>

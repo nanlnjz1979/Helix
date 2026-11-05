@@ -125,6 +125,75 @@ function makeCatalogOnlyRegistrationRequest() {
   return request;
 }
 
+function makeBundleRegistrationRequest() {
+  const members = [
+    {
+      datasetId: 'cn-stock-daily', version: '2026-11-04',
+      manifestHash: `sha256:${'1'.repeat(64)}`, role: 'primaryStockDaily',
+      required: true, market: 'CN_A_SHARE',
+      coverage: { start: '2010-01-01', end: '2026-11-04' },
+      qualityStatus: 'passed', storageMode: 'current_view'
+    },
+    {
+      datasetId: 'cn-etf-daily', version: '2026-11-03',
+      manifestHash: `sha256:${'2'.repeat(64)}`, role: 'primaryEtfDaily',
+      required: true, market: 'CN_A_ETF',
+      coverage: { start: '2016-10-31', end: '2026-11-03' },
+      qualityStatus: 'passed', storageMode: 'current_view'
+    },
+    {
+      datasetId: 'cn-stock-dimensions', version: '2026-11-04',
+      manifestHash: `sha256:${'3'.repeat(64)}`, role: 'dimensions',
+      required: true, coverage: { start: '2010-01-01', end: '2026-11-03' },
+      qualityStatus: 'passed', storageMode: 'current_view'
+    },
+    {
+      datasetId: 'cn-sw-industry', version: '2026-11-04',
+      manifestHash: `sha256:${'4'.repeat(64)}`, role: 'industry',
+      required: true, coverage: { start: '2010-01-01', end: '2026-11-03' },
+      qualityStatus: 'passed', storageMode: 'current_view'
+    },
+    {
+      datasetId: 'cn-index-daily', version: '2026-11-04',
+      manifestHash: `sha256:${'5'.repeat(64)}`, role: 'indexDaily',
+      required: true, coverage: { start: '2010-01-01', end: '2026-11-04' },
+      qualityStatus: 'passed', storageMode: 'current_view'
+    },
+    {
+      datasetId: 'cn-stock-financials', version: '2026-11-04',
+      manifestHash: `sha256:${'6'.repeat(64)}`, role: 'financials',
+      required: true, coverage: { start: '2010-01-01', end: '2026-09-30' },
+      qualityStatus: 'passed', storageMode: 'current_view'
+    }
+  ];
+  const bundle = {
+    sourceType: 'dataset_bundle', schemaVersion: 'dataset-bundle-v1',
+    datasetId: 'cn-all-in-one', releaseVersion: '2026-11-05-b1',
+    storageMode: 'bundle', generatedAt: '2026-11-05T12:00:00+08:00',
+    coverage: { start: '2016-10-31', end: '2026-09-30' },
+    qualityStatus: 'passed',
+    marketSelection: { CN_A_SHARE: 'cn-stock-daily', CN_A_ETF: 'cn-etf-daily' },
+    members
+  };
+  bundle.bundleHash = canonicalSha256(bundle, 'bundleHash');
+  return {
+    id: bundle.datasetId, version: bundle.releaseVersion,
+    manifestHash: bundle.bundleHash, adjustmentMode: 'hfq',
+    coverageStart: bundle.coverage.start, coverageEnd: bundle.coverage.end,
+    qualityStatus: bundle.qualityStatus, sourceProvider: 'stockdata',
+    licenseType: 'internal-authorized', market: 'CN_A_SHARE+CN_A_ETF',
+    frequency: '1d', timeZone: 'Asia/Shanghai', serviceStatus: 'available',
+    pointInTimeSupport: true, schemaVersion: bundle.schemaVersion,
+    manifestJson: bundle,
+    componentCoverage: Object.fromEntries(members.map((member) => [member.datasetId, member.coverage])),
+    latestCompleteTradingDate: bundle.coverage.end,
+    commonBacktestEnd: bundle.coverage.end,
+    pointInTime: { financials: true, indexConstituents: false },
+    storageMode: 'bundle', generatedAt: bundle.generatedAt,
+    displayName: '全部数据集'
+  };
+}
+
 beforeEach(() => {
   Object.values(typedAdminClient).forEach((method) => method.mockReset());
   typedAdminClient.listDatasets.mockResolvedValue({ items: [{
@@ -192,6 +261,32 @@ test('shows a catalog-only package without pretending it can run backtests', asy
   expect(await screen.findByText('目录型数据集')).toBeInTheDocument();
   expect(screen.getByText('行业数据')).toBeInTheDocument();
   expect(screen.getByText(/当前不能进入回测或因子研究/)).toBeInTheDocument();
+});
+
+test('imports a composite dataset bundle without requiring a v2 Manifest', async () => {
+  const request = makeBundleRegistrationRequest();
+  typedAdminClient.registerDataset.mockResolvedValue({ id: request.id, version: request.version });
+  typedAdminClient.publishDataset.mockResolvedValue({ id: request.id, version: request.version, lifecycleStatus: 'ready' });
+  render(<AdminDatasets />);
+  await screen.findByText('cn-stock-daily');
+  fireEvent.click(screen.getByRole('button', { name: '登记版本' }));
+
+  const file = new File([JSON.stringify(request)], 'cn-all-in-one.registration.json', { type: 'application/json' });
+  fireEvent.change(screen.getByLabelText('选择登记包'), { target: { files: [file] } });
+
+  expect(await screen.findByRole('heading', { name: '组合成员' })).toBeInTheDocument();
+  expect(screen.getByText('2026-11-05-b1')).toBeInTheDocument();
+  expect(screen.getByText('BUNDLE MEMBERS')).toBeInTheDocument();
+  expect(screen.queryByText('登记包必须使用 v2 Manifest；v1 请走手工兼容登记')).not.toBeInTheDocument();
+  expect(screen.queryByText('完整结构目录')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '登记并发布' }));
+
+  await waitFor(() => expect(typedAdminClient.registerDataset).toHaveBeenCalledWith(request));
+  await waitFor(() => expect(typedAdminClient.publishDataset).toHaveBeenCalledWith(
+    request.id, request.version,
+    expect.stringContaining('Bundle Hash、成员引用与覆盖交集校验通过')
+  ));
 });
 
 test('can register a package without publishing it', async () => {
