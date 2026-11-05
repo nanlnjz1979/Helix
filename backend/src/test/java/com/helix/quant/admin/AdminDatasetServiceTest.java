@@ -27,6 +27,101 @@ import static org.mockito.Mockito.when;
 
 class AdminDatasetServiceTest {
     @Test
+    void registrationAcceptsCompositeDatasetBundle() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+
+        assertThatCode(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .doesNotThrowAnyException();
+        verify(repository).register(any(DatasetAdminRequest.class), org.mockito.ArgumentMatchers.eq("admin"));
+    }
+
+    @Test
+    void registrationRejectsCompositeBundleWithWrongSourceType() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+        bundle.put("sourceType", "clickhouse");
+        bundle.put("bundleHash", ManifestHashing.sha256Excluding(bundle, "bundleHash", new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("dataset_bundle");
+    }
+
+    @Test
+    void registrationRejectsCompositeBundleWithWrongStorageMode() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+        bundle.put("storageMode", "immutable_table");
+        bundle.put("bundleHash", ManifestHashing.sha256Excluding(bundle, "bundleHash", new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("storageMode");
+    }
+
+    @Test
+    void registrationRejectsCompositeBundleWithTamperedHash() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+        bundle.put("bundleHash", "sha256:" + "0".repeat(64));
+
+        assertThatThrownBy(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("bundle hash");
+    }
+
+    @Test
+    void registrationRejectsCompositeBundleWithMissingMember() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> members = (List<Map<String, Object>>) bundle.get("members");
+        members.removeIf(member -> "cn-index-daily".equals(member.get("datasetId")));
+        bundle.put("bundleHash", ManifestHashing.sha256Excluding(bundle, "bundleHash", new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("成员");
+    }
+
+    @Test
+    void registrationRejectsCompositeBundleWithMismatchedCoverage() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> coverage = (Map<String, Object>) bundle.get("coverage");
+        // Map.of 是不可变的，构造可写副本才能模拟被篡改的产物
+        Map<String, Object> tamperedCoverage = new LinkedHashMap<>(coverage);
+        tamperedCoverage.put("end", "2026-11-04");
+        bundle.put("coverage", tamperedCoverage);
+        bundle.put("bundleHash", ManifestHashing.sha256Excluding(bundle, "bundleHash", new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("coverage");
+    }
+
+    @Test
+    void registrationRejectsBlockedCompositeBundle() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> bundle = datasetBundleManifest();
+        bundle.put("qualityStatus", "blocked");
+        bundle.put("bundleHash", ManifestHashing.sha256Excluding(bundle, "bundleHash", new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(datasetBundleRequest(bundle), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("blocked");
+    }
+
+    @Test
     void registrationRejectsUnsupportedStorageMode() {
         AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
         AdminDatasetService service = new AdminDatasetService(repository);
@@ -182,6 +277,90 @@ class AdminDatasetServiceTest {
 
         assertThatCode(() -> service.register(manifestRequest(manifest), "admin"))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void registrationAcceptsVersionedBaseExecutionManifest() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseManifest(true, true, "stock_daily");
+
+        assertThatCode(() -> service.register(manifestRequest(manifest), "admin"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void registrationAcceptsVersionedBaseAuxiliaryManifest() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseManifest(false, false, "stock_daily");
+
+        assertThatCode(() -> service.register(manifestRequest(manifest), "admin"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void registrationAcceptsCatalogOnlyVersionedBaseWithEmptyCutoffs() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseCatalogOnlyManifest();
+
+        // dimensions 只用于结构目录；没有执行角色时不应被要求声明物理表 cutoff。
+        assertThatCode(() -> service.register(manifestRequest(manifest), "admin"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void registrationAllowsCatalogTableToDifferFromAuxiliaryExecutionTable() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseAuxiliaryManifestWithDistinctTables();
+
+        assertThatCode(() -> service.register(manifestRequest(manifest), "admin"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void registrationRejectsAuxiliaryExecutionTableMissingFromCutoffs() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseManifest(false, false, "stock_daily");
+        manifest.put("sourceCutoffs", Map.of());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> components = (Map<String, Object>) manifest.get("components");
+        Map<String, Object> financial = new LinkedHashMap<>((Map<String, Object>) components.get("financial"));
+        financial.put("sourceCutoffs", Map.of());
+        components.put("financial", financial);
+        manifest.put("manifestHash", ManifestHashing.sha256(manifest, new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(manifestRequest(manifest), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("executionMappings")
+                .hasMessageContaining("stock_daily");
+    }
+
+    @Test
+    void registrationRejectsVersionedBaseMappingsThatPointToVersionedViews() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseManifest(true, true, "qv_stock_daily");
+
+        assertThatThrownBy(() -> service.register(manifestRequest(manifest), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("qv_");
+    }
+
+    @Test
+    void registrationRejectsExecutableVersionedBaseWithoutAdjustmentSources() {
+        AdminDatasetRepository repository = mock(AdminDatasetRepository.class);
+        AdminDatasetService service = new AdminDatasetService(repository);
+        Map<String, Object> manifest = versionedBaseManifest(true, true, "stock_daily");
+        manifest.remove("adjustmentSources");
+        manifest.put("manifestHash", ManifestHashing.sha256(manifest, new ObjectMapper()));
+
+        assertThatThrownBy(() -> service.register(manifestRequest(manifest), "admin"))
+                .isInstanceOf(AdminDatasetValidationException.class)
+                .hasMessageContaining("adjustmentSources");
     }
 
     @Test
@@ -367,6 +546,73 @@ class AdminDatasetServiceTest {
                 "components", Map.of("daily", Map.of("tables", tables)));
     }
 
+    private static DatasetAdminRequest datasetBundleRequest(Map<String, Object> bundle) {
+        return new DatasetAdminRequest(
+                "cn-all-in-one", "2026-11-05-b1", String.valueOf(bundle.get("bundleHash")), "hfq",
+                LocalDate.parse("2016-10-31"), LocalDate.parse("2026-09-30"),
+                String.valueOf(bundle.get("qualityStatus")), "stockdata", "internal-authorized",
+                "CN_A_SHARE+CN_A_ETF", "1d", "Asia/Shanghai", "available", null, null, false,
+                "dataset-bundle-v1", bundle, bundleComponentCoverage(),
+                LocalDate.parse("2026-09-30"), LocalDate.parse("2026-09-30"),
+                Map.of("financials", true, "indexConstituents", false), "bundle");
+    }
+
+    private static Map<String, Object> datasetBundleManifest() {
+        List<Map<String, Object>> members = new ArrayList<>();
+        members.add(bundleMember("cn-stock-daily", "primaryStockDaily", "CN_A_SHARE", "immutable_table",
+                "2010-01-01", "2026-11-04"));
+        members.add(bundleMember("cn-etf-daily", "primaryEtfDaily", "CN_A_ETF", "immutable_table",
+                "2016-10-31", "2026-11-04"));
+        members.add(bundleMember("cn-stock-dimensions", "dimensions", null, "current_view",
+                "2010-01-01", "2026-11-04"));
+        members.add(bundleMember("cn-sw-industry", "industry", null, "current_view",
+                "2010-01-01", "2026-11-04"));
+        members.add(bundleMember("cn-index-daily", "indexDaily", null, "current_view",
+                "2010-01-01", "2026-11-04"));
+        members.add(bundleMember("cn-stock-financials", "financials", null, "current_view",
+                "2010-01-01", "2026-09-30"));
+        Map<String, Object> bundle = new LinkedHashMap<>();
+        bundle.put("sourceType", "dataset_bundle");
+        bundle.put("schemaVersion", "dataset-bundle-v1");
+        bundle.put("datasetId", "cn-all-in-one");
+        bundle.put("releaseVersion", "2026-11-05-b1");
+        bundle.put("generatedAt", "2026-11-05T12:00:00+08:00");
+        bundle.put("storageMode", "bundle");
+        bundle.put("coverage", Map.of("start", "2016-10-31", "end", "2026-09-30"));
+        bundle.put("qualityStatus", "ready");
+        bundle.put("marketSelection", Map.of(
+                "CN_A_SHARE", "cn-stock-daily", "CN_A_ETF", "cn-etf-daily"));
+        bundle.put("members", members);
+        bundle.put("bundleHash", ManifestHashing.sha256Excluding(bundle, "bundleHash", new ObjectMapper()));
+        return bundle;
+    }
+
+    private static Map<String, Object> bundleMember(String id, String role, String market, String storageMode,
+                                                     String start, String end) {
+        Map<String, Object> member = new LinkedHashMap<>();
+        member.put("datasetId", id);
+        member.put("version", end + "-v1");
+        member.put("manifestHash", "sha256:" + "1".repeat(64));
+        member.put("coverage", Map.of("start", start, "end", end));
+        member.put("qualityStatus", "ready");
+        member.put("role", role);
+        member.put("required", true);
+        member.put("storageMode", storageMode);
+        if (market != null) member.put("market", market);
+        return member;
+    }
+
+    private static Map<String, Object> bundleComponentCoverage() {
+        Map<String, Object> coverage = new LinkedHashMap<>();
+        coverage.put("cn-stock-daily", Map.of("start", "2010-01-01", "end", "2026-11-04"));
+        coverage.put("cn-etf-daily", Map.of("start", "2016-10-31", "end", "2026-11-04"));
+        coverage.put("cn-stock-dimensions", Map.of("start", "2010-01-01", "end", "2026-11-04"));
+        coverage.put("cn-sw-industry", Map.of("start", "2010-01-01", "end", "2026-11-04"));
+        coverage.put("cn-index-daily", Map.of("start", "2010-01-01", "end", "2026-11-04"));
+        coverage.put("cn-stock-financials", Map.of("start", "2010-01-01", "end", "2026-09-30"));
+        return coverage;
+    }
+
     private static DatasetAdminRequest manifestRequest(Map<String, Object> manifest) {
         return new DatasetAdminRequest(
                 "cn-stock-daily", "2026-08-11", String.valueOf(manifest.get("manifestHash")), "none",
@@ -375,7 +621,80 @@ class AdminDatasetServiceTest {
                 "available", "2026-08-11T22:00:00+08:00", null, false, "v2", manifest,
                 Map.of("daily", Map.of("start", "2024-01-01", "end", "2026-08-11")),
                 LocalDate.parse("2026-08-11"), LocalDate.parse("2026-08-11"),
-                Map.of("financials", false, "indexConstituents", false), "current_view");
+                Map.of("financials", false, "indexConstituents", false),
+                String.valueOf(manifest.get("storageMode")));
+    }
+
+    private static Map<String, Object> versionedBaseManifest(boolean hasDaily, boolean execution,
+                                                             String mappedTable) {
+        Map<String, Object> manifest = hashedV2Manifest(hasDaily, execution);
+        manifest.put("storageMode", "versioned_base");
+        manifest.put("sourceCutoffs", Map.of(mappedTable, "202"));
+        Map<String, Object> daily = execution
+                ? Map.of("none", mappedTable, "qfq", mappedTable, "hfq", mappedTable)
+                : Map.of();
+        Map<String, Object> auxiliary = execution
+                ? Map.of()
+                : Map.of("financialMetrics", mappedTable);
+        manifest.put("executionMappings", Map.of("daily", daily, "auxiliary", auxiliary));
+        if (!execution) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> components = (Map<String, Object>) manifest.get("components");
+            Map<String, Object> financial = new LinkedHashMap<>(
+                    (Map<String, Object>) components.get("financial"));
+            financial.put("storageMode", "versioned_base");
+            financial.put("sourceCutoffs", Map.of(mappedTable, "202"));
+            components.put("financial", financial);
+        }
+        if (execution) {
+            manifest.put("adjustmentSources", Map.of(
+                    "none", Map.of("price", mappedTable),
+                    "qfq", Map.of("price", mappedTable, "factor", mappedTable),
+                    "hfq", Map.of("price", mappedTable, "factor", mappedTable)));
+        }
+        manifest.put("manifestHash", ManifestHashing.sha256(manifest, new ObjectMapper()));
+        return manifest;
+    }
+
+    private static Map<String, Object> versionedBaseCatalogOnlyManifest() {
+        Map<String, Object> manifest = hashedV2Manifest(false, false);
+        Map<String, Object> catalog = new LinkedHashMap<>();
+        catalog.put("database", "default");
+        catalog.put("objects", new ArrayList<>(List.of(catalogObject("stock_info"))));
+        catalog.put("catalogHash", canonicalHash(catalog, "catalogHash"));
+        manifest.put("storageMode", "versioned_base");
+        manifest.put("components", Map.of("dimensions", Map.of(
+                "database", "default",
+                "tables", List.of("stock_info"),
+                "storageMode", "versioned_base",
+                "sourceCutoffs", Map.of())));
+        manifest.put("sourceCutoffs", Map.of());
+        manifest.put("executionMappings", Map.of("daily", Map.of(), "auxiliary", Map.of()));
+        manifest.put("structureCatalog", catalog);
+        manifest.put("manifestHash", ManifestHashing.sha256(manifest, new ObjectMapper()));
+        return manifest;
+    }
+
+    private static Map<String, Object> versionedBaseAuxiliaryManifestWithDistinctTables() {
+        Map<String, Object> manifest = hashedV2Manifest(false, false);
+        Map<String, Object> catalog = new LinkedHashMap<>();
+        catalog.put("database", "default");
+        catalog.put("objects", new ArrayList<>(List.of(
+                catalogObject("stock_fin"), catalogObject("stock_financial_metrics"))));
+        catalog.put("catalogHash", canonicalHash(catalog, "catalogHash"));
+        manifest.put("storageMode", "versioned_base");
+        manifest.put("components", Map.of("financial", Map.of(
+                "database", "default",
+                "tables", List.of("stock_fin"),
+                "storageMode", "versioned_base",
+                "sourceCutoffs", Map.of("stock_financial_metrics", "202"))));
+        manifest.put("sourceCutoffs", Map.of("stock_financial_metrics", "202"));
+        manifest.put("executionMappings", Map.of(
+                "daily", Map.of(),
+                "auxiliary", Map.of("financialMetrics", "stock_financial_metrics")));
+        manifest.put("structureCatalog", catalog);
+        manifest.put("manifestHash", ManifestHashing.sha256(manifest, new ObjectMapper()));
+        return manifest;
     }
 
     private static Map<String, Object> hashedV2Manifest(boolean hasDaily, boolean execution) {

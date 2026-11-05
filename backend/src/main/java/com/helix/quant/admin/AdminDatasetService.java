@@ -35,12 +35,14 @@ public class AdminDatasetService {
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,127}$");
     /** 允许的复权方式口径：none=不复权、qfq=前复权、hfq=后复权。 */
     private static final Set<String> ADJUSTMENT_MODES = Set.of("none", "qfq", "hfq");
-    /** 允许的存储模式：不可变快照、滚动当前视图或按 sourceCutoffs 冻结的固定版本视图。 */
+    /** 允许的存储模式：不可变快照、滚动视图、固定版本视图或按 cutoff 冻结的基表读取。 */
     private static final Set<String> STORAGE_MODES = Set.of(
-            "immutable_table", "current_view", "versioned_view");
+            "immutable_table", "current_view", "versioned_view", "versioned_base",
+            // 组合包：多个叶数据集版本的不可变引用集合，不含行情表
+            DatasetBundleContract.BUNDLE_STORAGE_MODE);
     /** v2 允许的辅助数据组件；这些组件可登记和授权，但不能直接执行日线回测。 */
     private static final Set<String> CATALOG_COMPONENTS = Set.of("dimensions", "industry", "timeseries", "financial");
-    /** versioned_view 可暴露给 QWeSDK 的辅助执行角色。 */
+    /** versioned_view/versioned_base 可暴露给 QWeSDK 的辅助执行角色。 */
     private static final Set<String> AUXILIARY_EXECUTION_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
             "marketIndexDaily", "indexConstituents",
@@ -121,7 +123,7 @@ public class AdminDatasetService {
         String adjustmentMode = normalizeAdjustmentMode(request.adjustmentMode());
         requireText(request.qualityStatus(), "质量状态");
         String storageMode = normalizeStorageMode(request.storageMode());
-        validateClickHouseManifest(request);
+        validateDatasetArtifact(request);
         DatasetAdminRequest normalized = new DatasetAdminRequest(
                 request.id().trim(), request.version().trim(), request.manifestHash().trim(), adjustmentMode,
                 request.coverageStart(), request.coverageEnd(), request.qualityStatus(), request.sourceProvider(),
@@ -132,7 +134,8 @@ public class AdminDatasetService {
                 trim(request.displayName()));
         if (request.storageMode() != null) {
             require(normalized.componentCoverage() != null, "数据集组件映射不能为空");
-            if ("current_view".equals(storageMode) || "versioned_view".equals(storageMode)) {
+            if ("current_view".equals(storageMode) || "versioned_view".equals(storageMode)
+                    || "versioned_base".equals(storageMode)) {
                 require(normalized.latestCompleteTradingDate() != null, "视图数据集的最新完整交易日不能为空");
                 require(normalized.commonBacktestEnd() != null, "视图数据集的公共回测结束日不能为空");
             }
@@ -263,6 +266,34 @@ public class AdminDatasetService {
      * </ul>
      * 任一项不满足即抛 {@link AdminDatasetValidationException}。
      */
+    /**
+     * 按来源类型分派产物校验。
+     *
+     * <p>ClickHouse Manifest 走原有的 v1/v2 校验；组合包走
+     * {@link DatasetBundleContract}。两者都不可变，登记后不能原地改内容。</p>
+     */
+    private void validateDatasetArtifact(DatasetAdminRequest request) {
+        Map<String, Object> artifact = request.manifestJson();
+        require(artifact != null, "ClickHouse Manifest 或组合数据包不能为空");
+        String sourceType = textValue(artifact.get("sourceType"));
+        String schemaVersion = textValue(artifact.get("schemaVersion"));
+        String storageMode = textValue(artifact.get("storageMode"));
+        // 组合包用 sourceType + schemaVersion + storageMode 三者共同标识：
+        // 只看 sourceType 的话，改坏其中一个字段会退化成 ClickHouse 校验，
+        // 报出与真实原因无关的错误。
+        boolean declaresBundle = DatasetBundleContract.BUNDLE_SOURCE_TYPE.equals(sourceType)
+                || DatasetBundleContract.BUNDLE_SCHEMA_VERSION.equals(schemaVersion)
+                || DatasetBundleContract.BUNDLE_STORAGE_MODE.equals(storageMode)
+                || DatasetBundleContract.BUNDLE_STORAGE_MODE.equals(request.storageMode());
+        if (declaresBundle) {
+            DatasetBundleContract.validate(request, objectMapper);
+            return;
+        }
+        require("clickhouse".equals(sourceType),
+                "数据集 sourceType 必须为 clickhouse 或 dataset_bundle，实际为 " + sourceType);
+        validateClickHouseManifest(request);
+    }
+
     @SuppressWarnings("unchecked")
     private void validateClickHouseManifest(DatasetAdminRequest request) {
         // 服务端固定可访问的 ClickHouse 对象，避免浏览器提交任意数据库、表名或本地路径。
@@ -316,6 +347,8 @@ public class AdminDatasetService {
         Map<String, Map<String, Object>> catalogObjects = validateStructureCatalog(manifest);
         if ("versioned_view".equals(storageMode)) {
             validateVersionedViewMappings(manifest, execution);
+        } else if ("versioned_base".equals(storageMode)) {
+            validateVersionedBaseMappings(manifest, components, execution);
         }
         if (execution) {
             validateDailyComponent(components, "v2 可执行 Manifest");
@@ -382,6 +415,112 @@ public class AdminDatasetService {
         require(AUXILIARY_EXECUTION_ROLES.containsAll(auxiliary.keySet()),
                 "versioned_view executionMappings.auxiliary 含未知角色");
         validateExecutionTableMapping(auxiliary, "executionMappings.auxiliary");
+    }
+
+    private void validateVersionedBaseMappings(Map<String, Object> manifest, Map<String, Object> components,
+                                               boolean executableDaily) {
+        Object cutoffsValue = manifest.get("sourceCutoffs");
+        require(cutoffsValue instanceof Map<?, ?>, "versioned_base Manifest 缺少 sourceCutoffs");
+        Map<String, Object> cutoffs = castMap(cutoffsValue, "sourceCutoffs");
+        for (Map.Entry<String, Object> entry : cutoffs.entrySet()) {
+            require(SAFE_CLICKHOUSE_IDENTIFIER.matcher(entry.getKey()).matches(),
+                    "versioned_base sourceCutoffs 含非法表名");
+            require(entry.getValue() instanceof String cutoff && cutoff.matches("^[0-9]+$"),
+                    "versioned_base sourceCutoffs 值必须是无符号十进制字符串");
+        }
+
+        Object mappingsValue = manifest.get("executionMappings");
+        require(mappingsValue instanceof Map<?, ?>, "versioned_base Manifest 缺少 executionMappings");
+        Map<String, Object> mappings = castMap(mappingsValue, "executionMappings");
+        require(mappings.keySet().equals(Set.of("daily", "auxiliary")),
+                "versioned_base executionMappings 必须恰好包含 daily/auxiliary");
+
+        Map<String, Object> daily = castMap(mappings.get("daily"), "executionMappings.daily");
+        Set<String> expectedDaily = executableDaily ? ADJUSTMENT_MODES : Set.of();
+        require(daily.keySet().equals(expectedDaily),
+                executableDaily
+                        ? "versioned_base executionMappings.daily 必须包含 none/qfq/hfq"
+                        : "catalogOnly versioned_base executionMappings.daily 必须为空");
+        validateExecutionTableMapping(daily, "executionMappings.daily");
+
+        Map<String, Object> auxiliary = castMap(
+                mappings.get("auxiliary"), "executionMappings.auxiliary");
+        require(AUXILIARY_EXECUTION_ROLES.containsAll(auxiliary.keySet()),
+                "versioned_base executionMappings.auxiliary 含未知角色");
+        validateExecutionTableMapping(auxiliary, "executionMappings.auxiliary");
+        rejectVersionedViewMappings(mappings);
+        requireMappingsPresentInCutoffs(mappings, cutoffs);
+        validateVersionedBaseComponentCutoffs(components, cutoffs);
+
+        if (!executableDaily) return;
+        Object adjustmentSourcesValue = manifest.get("adjustmentSources");
+        require(adjustmentSourcesValue instanceof Map<?, ?>,
+                "versioned_base Manifest 缺少 adjustmentSources");
+        Map<String, Object> adjustmentSources = castMap(adjustmentSourcesValue, "adjustmentSources");
+        require(adjustmentSources.keySet().equals(ADJUSTMENT_MODES),
+                "versioned_base adjustmentSources 必须包含 none/qfq/hfq");
+        for (String mode : ADJUSTMENT_MODES) {
+            Map<String, Object> source = castMap(adjustmentSources.get(mode), "adjustmentSources." + mode);
+            Set<String> expectedFields = "none".equals(mode) ? Set.of("price") : Set.of("price", "factor");
+            require(source.keySet().equals(expectedFields),
+                    "versioned_base adjustmentSources." + mode + " 字段不完整");
+            for (Map.Entry<String, Object> entry : source.entrySet()) {
+                require(entry.getValue() instanceof String table
+                                && SAFE_CLICKHOUSE_IDENTIFIER.matcher(table).matches()
+                                && cutoffs.containsKey(table),
+                        "versioned_base adjustmentSources 表未包含在 sourceCutoffs: " + entry.getValue());
+            }
+            require(daily.get(mode).equals(source.get("price")),
+                    "versioned_base executionMappings.daily." + mode
+                            + " 必须与 adjustmentSources.price 一致");
+        }
+    }
+
+    private void validateVersionedBaseComponentCutoffs(Map<String, Object> components,
+                                                       Map<String, Object> topLevelCutoffs) {
+        for (String componentName : CATALOG_COMPONENTS) {
+            if (!components.containsKey(componentName)) continue;
+            Map<String, Object> component = castMap(
+                    components.get(componentName), "components." + componentName);
+            boolean hasStorageMode = component.containsKey("storageMode");
+            boolean hasCutoffs = component.containsKey("sourceCutoffs");
+            if (!hasStorageMode && !hasCutoffs) continue;
+            require(hasStorageMode && hasCutoffs
+                            && "versioned_base".equals(component.get("storageMode")),
+                    "components." + componentName + " 的基表投影字段不完整");
+            Map<String, Object> cutoffs = castMap(
+                    component.get("sourceCutoffs"), "components." + componentName + ".sourceCutoffs");
+            for (Map.Entry<String, Object> entry : cutoffs.entrySet()) {
+                require(SAFE_CLICKHOUSE_IDENTIFIER.matcher(entry.getKey()).matches()
+                                && entry.getValue() instanceof String cutoff
+                                && cutoff.matches("^[0-9]+$"),
+                        "components." + componentName + ".sourceCutoffs 格式不合法");
+                require(entry.getValue().equals(topLevelCutoffs.get(entry.getKey())),
+                        "components." + componentName + ".sourceCutoffs 与顶层不一致: " + entry.getKey());
+            }
+        }
+    }
+
+    private void rejectVersionedViewMappings(Map<?, ?> mappings) {
+        for (Object value : mappings.values()) {
+            if (value instanceof Map<?, ?> nested) {
+                rejectVersionedViewMappings(nested);
+            } else if (value instanceof String table && table.startsWith("qv_")) {
+                throw new AdminDatasetValidationException(
+                        "versioned_base executionMappings 不得引用 qv_ 视图");
+            }
+        }
+    }
+
+    private void requireMappingsPresentInCutoffs(Map<?, ?> mappings, Map<String, Object> cutoffs) {
+        for (Object value : mappings.values()) {
+            if (value instanceof Map<?, ?> nested) {
+                requireMappingsPresentInCutoffs(nested, cutoffs);
+            } else if (value instanceof String table && !cutoffs.containsKey(table)) {
+                throw new AdminDatasetValidationException(
+                        "versioned_base executionMappings 表未包含在 sourceCutoffs: " + table);
+            }
+        }
     }
 
     private void validateExecutionTableMapping(Map<String, Object> mapping, String field) {

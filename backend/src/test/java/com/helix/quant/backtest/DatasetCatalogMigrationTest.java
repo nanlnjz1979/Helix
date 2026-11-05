@@ -111,6 +111,45 @@ class DatasetCatalogMigrationTest {
     }
 
     @Test
+    void addsVersionedBaseMappingsWithoutReleaseViews() throws Exception {
+        var resource = getClass().getResourceAsStream(
+                "/db/migration/V075__dataset_versioned_base.sql");
+        assertThat(resource).as("V075 versioned base migration resource").isNotNull();
+        String sql = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql).contains("'versioned_base'")
+                .contains("financialMetrics")
+                .contains("adjustmentSources")
+                .contains("helix_is_valid_adjustment_sources")
+                .contains("source.role = 'price'")
+                .containsOnlyOnce("COALESCE(execution_mappings->'daily'->source.mode")
+                .contains("helix_mappings_are_frozen")
+                .contains("versioned_base executionMappings 不得引用 qv_ 视图")
+                .contains("components")
+                .doesNotContain("jsonb_object_length")
+                .contains("DROP CONSTRAINT IF EXISTS dataset_versions_clickhouse_manifest_check");
+    }
+
+    @Test
+    void admitsDatasetBundleArtifactType() throws Exception {
+        var resource = getClass().getResourceAsStream(
+                "/db/migration/V076__dataset_bundle.sql");
+        assertThat(resource).as("V076 dataset bundle migration resource").isNotNull();
+        String sql = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(sql).contains("'bundle'")
+                .contains("'dataset_bundle'")
+                .contains("'dataset-bundle-v1'")
+                .contains("bundleHash")
+                .contains("marketSelection")
+                .contains("jsonb_array_length(manifest_json->'members') = 6")
+                .contains("'cn-stock-daily'")
+                .contains("'cn-stock-financials'")
+                .contains("DROP CONSTRAINT IF EXISTS dataset_versions_storage_mode_check")
+                .contains("DROP CONSTRAINT IF EXISTS dataset_versions_clickhouse_manifest_check");
+    }
+
+    @Test
     void addsVersionedViewMappingsAndCatalogOnlyDailyObjectSupport() throws Exception {
         var resource = getClass().getResourceAsStream(
                 "/db/migration/V074__dataset_versioned_views.sql");
