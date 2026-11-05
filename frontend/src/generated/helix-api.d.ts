@@ -1987,7 +1987,7 @@ export interface components {
       /** @description Market declared by the dataset Manifest */
       market?: string | null;
       /** @enum {unknown} */
-      storageMode: "immutable_table" | "current_view" | "versioned_view";
+      storageMode: "immutable_table" | "current_view" | "versioned_view" | "versioned_base" | "bundle";
       /** Format: date */
       coverageStart: string;
       /** Format: date */
@@ -2034,7 +2034,7 @@ export interface components {
       manifestHash: string;
       adjustmentMode: string;
       /** @enum {unknown} */
-      storageMode: "immutable_table" | "current_view" | "versioned_view";
+      storageMode: "immutable_table" | "current_view" | "versioned_view" | "versioned_base" | "bundle";
       /** Format: date */
       coverageStart: string;
       /** Format: date */
@@ -2087,7 +2087,7 @@ export interface components {
       manifestHash: string;
       adjustmentMode: string;
       /** @enum {unknown} */
-      storageMode: "immutable_table" | "current_view" | "versioned_view";
+      storageMode: "immutable_table" | "current_view" | "versioned_view" | "versioned_base" | "bundle";
       /** Format: date */
       coverageStart: string;
       /** Format: date */
@@ -5223,7 +5223,7 @@ export interface operations {
         datasetId?: string;
         lifecycleStatus?: "registered" | "ready" | "blocked" | "withdrawn";
         qualityStatus?: "ready" | "warning" | "blocked";
-        storageMode?: "immutable_table" | "current_view" | "versioned_view";
+        storageMode?: "immutable_table" | "current_view" | "versioned_view" | "versioned_base" | "bundle";
         adjustmentMode?: "none" | "qfq" | "hfq";
         groupBy?: "dataset";
         /** @description v1 旧版可执行、v2 日线可执行或 v2 仅目录 */

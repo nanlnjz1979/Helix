@@ -1343,7 +1343,7 @@ paths:
         - {name: datasetId, in: query, schema: {type: string, maxLength: 128}}
         - {name: lifecycleStatus, in: query, schema: {type: string, enum: [registered, ready, blocked, withdrawn]}}
         - {name: qualityStatus, in: query, schema: {type: string, enum: [ready, warning, blocked]}}
-        - {name: storageMode, in: query, schema: {type: string, enum: [immutable_table, current_view, versioned_view]}}
+        - {name: storageMode, in: query, schema: {type: string, enum: [immutable_table, current_view, versioned_view, versioned_base, bundle]}}
         - {name: adjustmentMode, in: query, schema: {type: string, enum: [none, qfq, hfq]}}
         - {name: groupBy, in: query, schema: {type: string, enum: [dataset]}}
         - {name: executionCapability, in: query, description: v1 旧版可执行、v2 日线可执行或 v2 仅目录, schema: {type: string, enum: [backtest_executable, catalog_only, legacy]}}
@@ -3690,7 +3690,7 @@ components:
           items: {type: string, enum: [none, qfq, hfq]}
         displayName: {type: [string, 'null'], description: Human-readable dataset name. The id remains the catalog key.}
         market: {type: [string, 'null'], description: Market declared by the dataset Manifest, for example CN_A_SHARE or CN_A_ETF.}
-        storageMode: {enum: [immutable_table, current_view, versioned_view]}
+        storageMode: {enum: [immutable_table, current_view, versioned_view, versioned_base, bundle]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}
         qualityStatus: {enum: [ready, warning, blocked]}
@@ -3726,7 +3726,7 @@ components:
         version: {type: string}
         manifestHash: {type: string}
         adjustmentMode: {type: string}
-        storageMode: {enum: [immutable_table, current_view, versioned_view]}
+        storageMode: {enum: [immutable_table, current_view, versioned_view, versioned_base, bundle]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}
         qualityStatus: {type: string}
@@ -3767,7 +3767,7 @@ components:
         displayName: {type: string, maxLength: 120}
         manifestHash: {type: string, minLength: 1}
         adjustmentMode: {type: string, minLength: 1}
-        storageMode: {enum: [immutable_table, current_view, versioned_view]}
+        storageMode: {enum: [immutable_table, current_view, versioned_view, versioned_base, bundle]}
         coverageStart: {type: string, format: date}
         coverageEnd: {type: string, format: date}
         qualityStatus: {type: string}

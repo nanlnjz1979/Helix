@@ -21,7 +21,9 @@ const qualityLabels = {
 const storageModeLabels = {
   immutable_table: ['不可变发布表', 'blue'],
   current_view: ['滚动视图', 'orange'],
-  versioned_view: ['固定版本视图', 'green']
+  versioned_view: ['固定版本视图', 'green'],
+  versioned_base: ['冻结基表', 'cyan'],
+  bundle: ['组合包', 'geekblue']
 };
 const compatibilityPresets = {
   stock: {
@@ -88,6 +90,10 @@ function qualityTag(value) {
 function executionCapabilityTag(item) {
   const schemaVersion = item.schemaVersion || item.manifestJson?.schemaVersion;
   const capabilities = item.manifestJson?.capabilities;
+  // 组合包本身没有执行能力，回测时按策略市场展开为具体的主数据集
+  if (schemaVersion === 'dataset-bundle-v1') {
+    return <Tag color="geekblue">组合数据集</Tag>;
+  }
   if (schemaVersion === 'v2') {
     if (capabilities?.backtestDailyExecution === true && capabilities?.catalogOnly === false) {
       return <Tag color="green">可执行回测</Tag>;
@@ -544,7 +550,8 @@ export default function AdminDatasets() {
             { value: 'all', label: '全部' },
             { value: 'immutable_table', label: '不可变发布表' },
             { value: 'current_view', label: '滚动视图' },
-            { value: 'versioned_view', label: '固定版本视图' }
+            { value: 'versioned_view', label: '固定版本视图' },
+            { value: 'versioned_base', label: '冻结基表' }
           ]}
         />
         <Select

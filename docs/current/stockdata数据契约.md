@@ -5,12 +5,12 @@
 
 ## 1. 数据边界
 
-stockdata 采集任务写 ClickHouse 基表并发布稳定视图、数据集版本和 manifest。新发布的数据集默认使用 `versioned_view`：发布时冻结物理源的 `_version` cutoff，并创建带数据集版本后缀的固定执行视图，使同一 Run 的重跑不随基表新增数据而漂移。`current_view` 仅保留给显式声明读取时点的历史或临时流程；任何任务禁止在未声明的情况下查询“当前最新行情”代替已冻结版本。
+stockdata 采集任务写 ClickHouse 基表，并发布不可变的数据集版本和 manifest。新发布的数据集默认使用 `versioned_base`：Manifest 冻结每个物理源的 `_version` cutoff，`executionMappings` 直接指向物理基表；QWeSDK 读取时按 cutoff 和去重语义还原发布时可见的数据版本。只要被 cutoff 选中的旧版本仍物理保留，同一 Run 的重跑就不随基表后续新增或修订而漂移；`ReplacingMergeTree` 合并会删除被替换的旧版本，合并后旧 release 不再具备可重放保证。只有经过验证、能够保留历史行的 append-only `*_history` 表支持跨合并重放；当前实例没有 history 表，因此新 `versioned_base` release 不得宣称 merge 后可重放。`versioned_view` 仅保留给旧发布兼容；`current_view` 仅保留给显式声明读取时点的历史或临时流程。任何任务禁止绕过 Manifest 查询“当前最新行情”代替已冻结版本。
 
 Helix 不上传或修改原始行情文件，也不直接写入 ClickHouse。数据集的权威生产责任属于 stockdata；Helix 只登记 stockdata 已生成的数据集版本和 manifest 引用，并由管理员完成发布、授权和撤回等平台治理操作。
 
 ```text
-stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Helix 授权 -> QWeSDK Worker
+stockdata 采集 -> ClickHouse 基表 -> 冻结 cutoff + dataset manifest -> Helix 授权 -> QWeSDK Worker
 ```
 
 ## 2. 数据集目录
@@ -24,7 +24,7 @@ stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Hel
   "manifestHash": "sha256:...",
   "schemaVersion": "v2",
   "status": "published",
-  "storageMode": "versioned_view",
+  "storageMode": "versioned_base",
   "source": {"provider": "stockdata", "license": "internal-authorized"},
   "market": "CN_A_SHARE",
   "frequency": "1d",
@@ -34,11 +34,16 @@ stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Hel
   "coverage": {"start": "2010-01-01", "end": "2026-08-11", "tradingDays": 3900},
   "latestCompleteTradingDate": "2026-08-11",
   "commonBacktestEnd": "2026-08-11",
-  "components": {"daily": {"database": "default", "tables": {"none": "...", "qfq": "...", "hfq": "..."}}},
+  "components": {"daily": {"database": "default", "tables": {"none": "stock_daily_v", "qfq": "stock_daily_qfq_v", "hfq": "stock_daily_hfq_v"}}},
   "sourceCutoffs": {"stock_daily": "20260811220000000", "fq_factor": "20260811220000000"},
   "executionMappings": {
-    "daily": {"none": "release_20260811_stock_daily_v", "qfq": "release_20260811_stock_daily_qfq_v", "hfq": "release_20260811_stock_daily_hfq_v"},
+    "daily": {"none": "stock_daily", "qfq": "stock_daily", "hfq": "stock_daily"},
     "auxiliary": {}
+  },
+  "adjustmentSources": {
+    "none": {"price": "stock_daily"},
+    "qfq": {"price": "stock_daily", "factor": "fq_factor"},
+    "hfq": {"price": "stock_daily", "factor": "fq_factor"}
   },
   "componentsDdlHash": "sha256:...",
   "structureCatalog": {
@@ -46,7 +51,7 @@ stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Hel
     "objects": [{"name": "...", "objectType": "table", "engine": "...", "columns": [], "ddl": "...", "ddlHash": "sha256:...", "semanticRole": "...", "pointInTimeSafe": false, "limitations": []}],
     "catalogHash": "sha256:..."
   },
-  "rowCounts": {"stock_daily_hfq_v": 12000000},
+  "rowCounts": {"stock_daily": 12000000},
   "generatedAt": "2026-08-11T22:00:00+08:00",
   "qualityStatus": "passed_with_warnings",
   "qualityReportRef": "artifact://dataset/...",
@@ -55,7 +60,9 @@ stockdata 采集 -> ClickHouse 基表 -> 稳定视图 -> dataset manifest -> Hel
 }
 ```
 
-`manifestHash` 必须覆盖视图名称和版本、DDL hash、覆盖范围、行数、质量报告、复权方式和生成时间。ClickHouse 的基表、视图定义变化必须生成新的 DDL hash；破坏性视图变化使用新视图版本。示例中的 `status: published` 表示 stockdata 已生成并发布不可变产物，不等于 Helix 已允许用户创建回测；Helix 仍需由管理员登记并发布平台可用状态。
+`manifestHash` 必须覆盖执行映射与 cutoff、DDL hash、覆盖范围、行数、质量报告、复权方式和生成时间。ClickHouse 基表或结构目录变化必须生成新的 DDL hash；任何影响冻结数据读取语义的变化都必须发布新版本。示例中的 `status: published` 表示 stockdata 已生成并发布不可变产物，不等于 Helix 已允许用户创建回测；Helix 仍需由管理员登记并发布平台可用状态。
+
+`components.tables` 只描述结构目录中的逻辑可见性；`executionMappings` 与 `adjustmentSources` 是唯一执行源声明，`versioned_base` 下执行对象必须是物理基表。没有实际执行源的 catalog-only 组件允许顶层与组件级 `sourceCutoffs` 为空对象；空 cutoff 不等于组件可执行，也不能据此进入回测或因子研究。一旦声明执行映射或实际辅助角色，对应物理源必须出现在 cutoff 中并通过 history 门禁。`adjustmentSources` 分别声明各复权口径的价格源和因子源，`qfq`、`hfq` 都必须同时给出两者。
 
 日线组件的字段投影由 QWe 执行协议固定为 `code`、`date`、`open`、`high`、`low`、`close`、`volume`。Manifest 只声明 ClickHouse 数据库和 `none/qfq/hfq` 表映射，不再声明 `columns`；管理员页面也不要求填写字段白名单，避免客户端控制 Worker 的查询字段。
 
@@ -83,9 +90,57 @@ v1 Manifest 只描述可回测日线组件，继续作为历史快照兼容读�
 
 每个数据集都携带同一时刻的完整库结构目录，即使该数据集只声明其中一个业务组件。`dataset_manifest_versions` 是发布控制表，会进入结构目录，但不作为业务数据组件。禁止把“结构可见”解释为“业务上可执行”：能否回测仍由 capability、组件、质量、授权、生命周期和日期覆盖共同决定。
 
-Helix 向 QWeSDK 发送 v2 安全执行投影，而不是完整 Manifest。投影使用 `projectionVersion="1"`，只保留运行所需字段，携带完整 Manifest 的 `sourceManifestHash` 和投影自身的 `projectionHash`；结构目录、DDL、行数等字段留在 Helix。QWeSDK 拒绝缺少或不匹配 hash、包含私有结构字段以及 catalog-only 的 v2 投影。v1 继续兼容，v2 完整 Manifest 不得直接交给 Worker。
+### 2.1.1 组合数据集（dataset bundle）
+
+`cn-all-in-one` 是一个组合数据集，把上面六个数据集的**版本引用**冻结成一个不可变入口。它不复制任何行情表，也不带执行能力。
+
+产物形态是 `sourceType=dataset_bundle`、`schemaVersion=dataset-bundle-v1`、`storageMode=bundle` 的独立文件 `bundle.json`，与 Manifest 分开存放：
+
+```json
+{
+  "sourceType": "dataset_bundle",
+  "schemaVersion": "dataset-bundle-v1",
+  "datasetId": "cn-all-in-one",
+  "releaseVersion": "2026-11-05-b1",
+  "storageMode": "bundle",
+  "coverage": { "start": "2016-10-31", "end": "2026-09-30" },
+  "qualityStatus": "ready",
+  "marketSelection": {
+    "CN_A_SHARE": "cn-stock-daily",
+    "CN_A_ETF": "cn-etf-daily"
+  },
+  "members": [
+    {
+      "datasetId": "cn-stock-daily",
+      "version": "2026-11-04-v8",
+      "manifestHash": "sha256:...",
+      "role": "primaryStockDaily",
+      "required": true,
+      "market": "CN_A_SHARE",
+      "coverage": { "start": "2010-01-01", "end": "2026-11-04" },
+      "qualityStatus": "passed",
+      "storageMode": "current_view"
+    }
+  ],
+  "bundleHash": "sha256:..."
+}
+```
+
+约束：
+
+- 成员集合**恰好**是上表六个 `datasetId`，不得缺失、重复或出现未知成员；每个成员固定一个角色（`primaryStockDaily`、`primaryEtfDaily`、`dimensions`、`industry`、`indexDaily`、`financials`）。
+- `coverage` 是成员**交集**：起点取成员最晚开始日，终点取成员最早结束日。财务数据按报告期更新，终点通常明显早于行情数据，因此组合包的可用终点常短于任一行情数据集。禁止取并集。
+- `bundleHash` 使用与 `manifestHash` 相同的规范化 JSON SHA-256 规则（递归按键排序、无空白分隔符、UTF-8），但排除的是顶层 `bundleHash` 字段。为兼容既有登记字段，登记请求的 `manifestHash` 携带 `bundleHash`。
+- 组合包版本号用 `YYYY-MM-DD-bN` 后缀，与叶数据集的 `-vN` 修订号区分。成员版本与 hash 全部未变时复用旧组合版本，不新建。
+- 任一成员发布失败、被阻断或本轮只发布部分数据集时，不生成新的组合版本。
+
+Helix 侧的展开发生在回测准入阶段：组合包本身不可执行，Helix 按策略股票池的市场选主行情（A 股用 `cn-stock-daily`，ETF 用 `cn-etf-daily`，混合股票池拒绝），其余成员按辅助角色使用**组合包冻结的版本**而非目录里的最新版本。主数据集与每个被用到的成员都要单独授权；成员被撤回或阻断时新回测被拒。RunSpec 仍指向展开后的叶数据集，组合引用只保留在 Helix 审计快照的 `selectedBundle` 里，QWeSDK 协议不变。
+
+Helix 向 QWeSDK 发送 v2 安全执行投影，而不是完整 Manifest。`versioned_view` 使用 `projectionVersion="1"`；`versioned_base` 使用 `projectionVersion="2"`，并额外携带 `adjustmentSources`。投影只保留运行所需字段，携带完整 Manifest 的 `sourceManifestHash` 和投影自身的 `projectionHash`；结构目录、DDL、行数等字段留在 Helix。QWeSDK 拒绝缺少或不匹配 hash、包含私有结构字段以及 catalog-only 的 v2 投影。v1 继续兼容，v2 完整 Manifest 不得直接交给 Worker。
 
 ### 2.2 自动登记与发布
+
+装载队列排空且该批至少一个任务成功后，stockdata 自动触发一次发布；失败批次不触发。自动发布比较物理结构、coverage、`sourceCutoffs` 和执行映射：同日 release 已存在且完全一致时只同步 Helix，不重建 Manifest；只有数据或结构变化时才创建新的不可变版本。
 
 stockdata 完成本地不可变发布后，使用服务端注入的 `HELIX_API_BASE_URL`、`HELIX_ADMIN_EMAIL` 和 `HELIX_ADMIN_PASSWORD` 自动登记同一份完整 Manifest 到 Helix，并发布为 `ready`。凭据缺失、MFA/改密挑战或远端暂不可用时，本地发布仍保留，结果明确记录为 `blocked`；同 id/version 不同 hash 记为 `conflict`，不得覆盖。只有 Helix 返回 `lifecycleStatus=ready` 时 stockdata 才把远端同步记为 `published`。每天重复运行只做幂等同步。
 
@@ -98,11 +153,13 @@ stockdata 完成本地不可变发布后，使用服务端注入的 `HELIX_API_B
 3. 登记不等于发布。管理员确认 manifest、质量状态和授权范围后，才能将版本发布为可用于新回测的 `ready` 状态；阻断或撤回版本不得用于新回测。
 4. 已发布版本不可编辑。stockdata 修复数据时必须生成新版本，Helix 新增登记记录，历史 RunSpec 不回写、不替换。
 5. 普通用户通过授权目录只读查看数据集摘要和质量详情；管理员通过数据集管理页面维护版本状态、授权范围和审计记录。两者都不能绕过服务端访问控制读取受限数据。
-6. QWeSDK Worker 读取 RunSpec 指定的数据版本；新数据集用 `versioned_view` 同时冻结 `sourceCutoffs` 和固定执行视图，`immutable_table` 继续兼容已有不可变发布表，`current_view` 仅用于明确声明的滚动数据流程。Helix/QWeSDK 不根据“当前最新版本”或 ClickHouse 基表直接推断回测数据。
+6. QWeSDK Worker 读取 RunSpec 指定的数据版本；新数据集用 `versioned_base` 冻结 `sourceCutoffs`，并通过 `executionMappings` 直接读取物理基表。`versioned_view` 仅用于旧发布兼容，`immutable_table` 继续兼容已有不可变发布表，`current_view` 仅用于明确声明的滚动数据流程。Helix/QWeSDK 不得绕过 Manifest 直接推断或读取“当前最新”数据。
 
 ## 3. ClickHouse 读取规则
 
-Helix/QWeSDK 的长期生产模式是读取 Manifest 指向的不可变版本。stockdata 自动发布时从物理源收集 `_version` cutoff，再创建 `release_{version}_*` 固定视图；Helix 保存完整 Manifest，QWeSDK 只接收其中安全执行投影的 `sourceCutoffs` 与 `executionMappings`。`immutable_table` 继续兼容既有发布表；`current_view` 不承诺相同 Run 重跑得到相同数据，只允许明确声明读取时点的历史或临时流程。当前实例的 `stock_daily`、`etf_daily` 等为 `ReplacingMergeTree` 基表，`stock_daily_qfq_v`、`stock_daily_hfq_v`、`etf_daily_qfq_v`、`etf_daily_hfq_v` 是滚动复权视图；它们由 `versioned_view` 在发布时重建为固定视图。
+Helix/QWeSDK 的长期生产模式是读取 Manifest 冻结的数据版本。新自动发布从物理源收集 `_version` cutoff，`executionMappings` 直接指向物理基表，不再为每个 release 创建 `qv_*` 固定视图；Helix 保存完整 Manifest，QWeSDK 只接收其中安全执行投影的 `sourceCutoffs`、`executionMappings` 和 `adjustmentSources`。cutoff 只是查询上界，不是历史存储承诺：`ReplacingMergeTree` 合并后，被替换行不可恢复，旧 release 的重放能力只能标为“未知”，除非执行源已由验证过的 append-only history 表提供。当前实例的 `stock_daily`、`etf_daily` 等为 `ReplacingMergeTree` 基表且没有对应 history 表；`stock_daily_qfq_v`、`stock_daily_hfq_v`、`etf_daily_qfq_v`、`etf_daily_hfq_v` 等滚动视图仅供旧路径兼容，新自动发布不引用它们。`versioned_view` 与 `immutable_table` 继续兼容既有发布；`current_view` 不承诺相同 Run 重跑得到相同数据，只允许明确声明读取时点的历史或临时流程。
+
+策略需要辅助数据时，在模块顶层以 list 或 tuple 字面量声明一次 `AUXILIARY_ROLES`；Helix 准入和 QWeSDK Worker 静态解析该声明，不执行策略源码，并拒绝动态表达式、未知/重复/空角色和重复声明。辅助数据通过冻结的 `dataset.auxiliaryComponents` 按角色读取；新策略不得直接引用 `qv_*` 发布视图、`sw_index_v`、`etf_daily_v` 或滚动复权视图。`versioned_base` 组件只暴露物理基表映射及 `sourceCutoffs`，执行端必须按冻结 cutoff 还原发布时可见数据。
 
 读基表时必须明确 `argMax(..., _version)` 或等价去重语义，不能依赖 `FINAL` 的未验证性能行为。金额、价格和财务字段在 Java DTO 中不得直接用 double 表达。
 
