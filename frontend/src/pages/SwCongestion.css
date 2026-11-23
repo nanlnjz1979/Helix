@@ -1,0 +1,1958 @@
+/*
+ * 申万行业热度扫描热力图。
+ *
+ * 布局：每行一个行业，横向按交易日排格子。格子宽度由 CSS 变量
+ * --sw-congestion-days（交易日数）均分，窗口变化时不需要 JS 重算坐标。
+ * 数字直接写在格子里，颜色表示分位档位；深浅底上的文字分别取深/浅色，
+ * 保证 0–100 的数字在任一档位都可读。
+ */
+
+.sw-congestion-page {
+  --sw-congestion-name-width: 150px;
+  --sw-congestion-latest-width: 46px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 4px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sw-congestion-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sw-congestion-header h3 {
+  margin: 0 0 4px !important;
+}
+
+.sw-congestion-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sw-congestion-heat-card .ant-card-body {
+  padding-top: 8px;
+}
+
+.sw-congestion-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sw-congestion-card-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.sw-congestion-click-hint {
+  font-size: 12px;
+  color: var(--hx-fall, #1f7a4d);
+}
+
+.sw-congestion-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.sw-congestion-heat-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+
+.sw-congestion-heat-viewport {
+  position: relative;
+  min-width: 0;
+}
+
+.sw-congestion-heat-grid {
+  min-width: max-content;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sw-congestion-row {
+  display: grid;
+  grid-template-columns: var(--sw-congestion-name-width) minmax(0, 1fr) var(--sw-congestion-latest-width);
+  align-items: center;
+  gap: 8px;
+  /* 整行浮起：悬停时整行抬升并投影，像一张可拿起的卡片。
+     行必须自带底色，否则行与行之间 2px 的缝隙会透出下一行内容，
+     抬起来的那一刻就会看见「穿透」的条纹。 */
+  position: relative;
+  background: var(--hx-surface, #fff);
+  border-radius: 4px;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.sw-congestion-header-row {
+  position: sticky;
+  top: 0;
+  /* 高于悬停浮起的行（z-index: 2）：滚动时表头始终压在数据行上面，
+     否则浮起的那一行会盖住表头日期。 */
+  z-index: 3;
+  background: var(--hx-surface, #fff);
+  padding-bottom: 4px;
+}
+
+/* 悬停整行浮起。表头不参与（它是吸顶的，浮起会与吸顶打架）。
+
+   键盘聚焦才浮起，且用 :focus-visible 而不是 :focus-within：
+   鼠标点一下格子也会给元素焦点，:focus-within 会让这一行在鼠标移开之后
+   一直浮着（用户反馈的「小家电没有点中状态还是浮动」）。
+   :focus-visible 只在键盘 Tab 导航时命中，鼠标点击不触发。 */
+.sw-congestion-row:not(.sw-congestion-header-row):hover,
+.sw-congestion-row:not(.sw-congestion-header-row):has(:focus-visible) {
+  /* 行高只有 18~20px，抬 2px 看不出来；抬 3px + 一圈描边才读得出「浮起」。
+     抬升不能更多，否则会盖住上一行的数字。 */
+  transform: translateY(-3px);
+  /* 行底色与卡片底色相同，只靠阴影时浮起感很弱。
+     加一圈浅描边把这一行从卡片背景里"框"出来，浮起才看得见。 */
+  box-shadow:
+    0 6px 16px rgba(15, 23, 42, 0.26),
+    0 0 0 1px var(--hx-line, #d5dce6);
+  /* 抬起的行要压在相邻行上面，否则下沿会被下一行盖住。 */
+  z-index: 2;
+}
+
+.sw-congestion-name-cell {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--hx-surface, #fff);
+  box-shadow: 8px 0 0 var(--hx-surface, #fff);
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/*
+ * 行业名是打开成分股抽屉的入口。保留原有固定列定位，只重置按钮默认样式；
+ * hover 时用虚线下划线提示「可点」，不改变行高。
+ */
+.sw-congestion-name-button {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--hx-surface, #fff);
+  color: var(--hx-ink, #1a2332);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sw-congestion-name-button:hover .sw-congestion-name-text,
+.sw-congestion-name-button:focus-visible .sw-congestion-name-text {
+  border-bottom: 1px dashed var(--hx-fall, #1f7a4d);
+}
+
+.sw-congestion-name-button:focus-visible {
+  outline: 2px solid var(--hx-chart-equity, #1677ff);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+
+.sw-congestion-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px dashed transparent;
+}
+
+.sw-congestion-name-button::after {
+  content: '›';
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--hx-faint, #8a97a6);
+  opacity: 0.4;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.sw-congestion-name-button:hover::after,
+.sw-congestion-name-button:focus-visible::after {
+  color: var(--hx-fall, #1f7a4d);
+  opacity: 1;
+}
+
+.sw-congestion-parent {
+  font-size: 10px;
+  color: var(--hx-faint, #8a97a6);
+  flex: 0 0 auto;
+}
+
+.sw-congestion-header-row .sw-congestion-name-cell {
+  z-index: 3;
+}
+
+.sw-congestion-cells {
+  display: grid;
+  grid-template-columns: repeat(var(--sw-congestion-days, 30), minmax(16px, 1fr));
+  gap: 2px;
+}
+
+.sw-congestion-date-head {
+  font-size: 10px;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-congestion-date-label {
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sw-congestion-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: default;
+}
+
+/* 可点击的格子：点某一天的格子直接进那一天的成分股抽屉。 */
+.sw-congestion-cell-clickable {
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.sw-congestion-cell-clickable:hover {
+  /* 略微放大一点并加深投影，让「这一格能点」在密集网格里也能被看见。 */
+  transform: scale(1.14);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+  /* 浮起的格子要压在同行的相邻格子上。 */
+  position: relative;
+  z-index: 1;
+}
+
+.sw-congestion-cell-clickable:focus-visible {
+  outline: 2px solid var(--hx-chart-equity, #1677ff);
+  outline-offset: 1px;
+  position: relative;
+  z-index: 1;
+}
+
+/*
+ * 周期状态格：格内放一个状态简称（升/启/预/降/退/冰）。
+ * 格子尺寸与分位格一致，行高不变，横向滚动与左右固定列继续复用同一套布局。
+ */
+.sw-congestion-cell-phase {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/*
+ * 「未知」= 缺指数行情历史，算不出方向。
+ * 用斜纹底而不是留白：留白会被读成「当天没数据」，
+ * 而斜纹明确表示「这里有一个状态，只是算不出来」。
+ */
+.sw-congestion-cell-unknown {
+  /* 斜纹用浅色：斜纹太深会把「?」压得读不出来，而这一列要能看清
+     到底是「算不出来」还是「当天没数据」。 */
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--hx-faint, #8a97a6) 0,
+    var(--hx-faint, #8a97a6) 1px,
+    transparent 1px,
+    transparent 5px
+  );
+  background-color: var(--hx-surface-raised, #f3f7fa);
+  color: var(--hx-muted, #5c6b7a);
+  /* 斜纹上叠一层同色描边，让「?」从条纹里浮出来。 */
+  text-shadow:
+    0 0 3px var(--hx-surface-raised, #f3f7fa),
+    0 0 3px var(--hx-surface-raised, #f3f7fa),
+    0 0 3px var(--hx-surface-raised, #f3f7fa);
+}
+
+.sw-congestion-phase-legend {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sw-congestion-phase-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--hx-muted, #5c6b7a);
+}
+
+.sw-congestion-latest-cell {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border-radius: 3px;
+  line-height: 20px;
+  background: var(--hx-surface, #fff);
+  box-shadow: -8px 0 0 var(--hx-surface, #fff);
+}
+
+.sw-congestion-scroll-hint {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hx-surface, #fff);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+  color: var(--hx-muted, #5c6b7a);
+  opacity: 0.58;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: opacity 160ms ease, box-shadow 160ms ease;
+}
+
+.sw-congestion-scroll-hint:hover,
+.sw-congestion-scroll-hint:focus-visible {
+  opacity: 1;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.2);
+  outline: 2px solid var(--hx-chart-equity, #1677ff);
+  outline-offset: 2px;
+}
+
+.sw-congestion-scroll-hint-left {
+  left: calc(var(--sw-congestion-name-width) + 12px);
+}
+
+.sw-congestion-scroll-hint-right {
+  right: calc(var(--sw-congestion-latest-width) + 12px);
+}
+
+.sw-congestion-note {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--hx-muted, #5c6b7a);
+}
+
+/* 板块周期状态：按状态分组的行业清单，拥挤度用条形长度表示。 */
+.sw-congestion-cycle-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--hx-muted, #5c6b7a);
+  cursor: pointer;
+}
+
+.sw-congestion-cycle-toggle:hover,
+.sw-congestion-cycle-toggle:focus-visible {
+  color: var(--hx-ink, #1a2332);
+  outline: none;
+}
+
+.sw-congestion-cycle-toggle-arrow {
+  font-size: 10px;
+  transition: transform 160ms ease;
+}
+
+.sw-congestion-cycle-toggle-arrow.is-open {
+  transform: rotate(180deg);
+}
+
+.sw-congestion-cycle-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.sw-congestion-cycle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  /* 重置浏览器默认按钮外观：胶囊状态标签不该带 outset 边框和灰底。 */
+  margin: 0;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--hx-muted, #5c6b7a);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.sw-congestion-cycle-chip:hover {
+  background: var(--hx-surface-raised, #f3f7fa);
+  color: var(--hx-ink, #1a2332);
+}
+
+.sw-congestion-cycle-chip:focus-visible {
+  outline: 2px solid var(--hx-chart-equity, #1677ff);
+  outline-offset: 1px;
+}
+
+.sw-congestion-cycle-chip.is-active {
+  background: var(--hx-surface-raised, #f3f7fa);
+  color: var(--hx-ink, #1a2332);
+  box-shadow: inset 0 0 0 1px var(--hx-line, #d5dce6);
+}
+
+.sw-congestion-cycle-chip b {
+  color: var(--hx-ink, #1a2332);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-congestion-cycle-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.sw-congestion-cycle-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.sw-congestion-cycle-group {
+  border: 1px solid var(--hx-line, #d5dce6);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--hx-surface-raised, #f3f7fa);
+}
+
+.sw-congestion-cycle-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sw-congestion-cycle-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.sw-congestion-cycle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sw-congestion-cycle-item {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) 64px 26px 56px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.sw-congestion-cycle-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-congestion-cycle-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.sw-congestion-cycle-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hx-chart-equity, #1677ff);
+}
+
+.sw-congestion-cycle-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-muted, #5c6b7a);
+}
+
+.sw-congestion-cycle-return {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-congestion-cycle-return.is-up {
+  color: var(--hx-rise, #c7362f);
+}
+
+.sw-congestion-cycle-return.is-down {
+  color: var(--hx-fall, #1f7a4d);
+}
+
+@media (max-width: 900px) {
+  .sw-congestion-page {
+    --sw-congestion-name-width: 110px;
+    --sw-congestion-latest-width: 40px;
+  }
+
+  .sw-congestion-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+ * 成分股抽屉
+ * ========================================================================== */
+
+.sw-constituents-drawer .ant-drawer-header {
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid var(--hx-line, #edf1f5);
+}
+
+.sw-constituents-drawer .ant-drawer-body {
+  padding: 0;
+  min-height: 0;
+}
+
+.sw-constituents-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sw-constituents-title-name {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  color: var(--hx-ink, #1a2332);
+}
+
+.sw-constituents-level-tag {
+  margin: 0;
+  border-color: var(--hx-fall, #1f7a4d);
+  background: color-mix(in srgb, var(--hx-fall, #1f7a4d) 10%, transparent);
+  color: var(--hx-fall, #1f7a4d);
+}
+
+.sw-constituents-phase-tag {
+  margin: 0;
+  border: 0;
+}
+
+/* 查看历史某一天时，标题上的日期标签。 */
+.sw-constituents-date-tag {
+  margin: 0;
+  border-color: var(--hx-line, #d5dce6);
+  background: var(--hx-surface-raised, #f3f7fa);
+  color: var(--hx-muted, #5c6b7a);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-constituents-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  color: var(--hx-muted, #5c6b7a);
+}
+
+.sw-constituents-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 14px 22px 0;
+  box-sizing: border-box;
+}
+
+.sw-constituents-meta {
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-constituents-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--hx-line, #edf1f5);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--hx-surface, #fff);
+}
+
+.sw-constituents-stat {
+  min-width: 0;
+  padding: 10px 12px;
+  border-right: 1px solid var(--hx-line, #edf1f5);
+}
+
+.sw-constituents-stat:last-child {
+  border-right: 0;
+}
+
+.sw-constituents-stat-label {
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-constituents-stat-value {
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-ink, #1a2332);
+}
+
+.sw-constituents-stat-value small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-constituents-body .is-up {
+  color: var(--hx-rise, #c7362f);
+}
+
+.sw-constituents-body .is-down {
+  color: var(--hx-fall, #1f7a4d);
+}
+
+.sw-constituents-distribution {
+  margin-top: 14px;
+}
+
+.sw-constituents-distribution-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hx-ink, #1a2332);
+}
+
+.sw-constituents-distribution-head small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-constituents-bar {
+  display: flex;
+  gap: 1px;
+  height: 9px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--hx-surface-raised, #f2f5f8);
+}
+
+.sw-constituents-bar-segment {
+  display: block;
+  min-width: 1px;
+  height: 100%;
+}
+
+.sw-constituents-distribution-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--hx-muted, #6b7a89);
+}
+
+.sw-constituents-distribution-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sw-constituents-distribution-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.sw-constituents-distribution-legend b {
+  color: var(--hx-ink, #1a2332);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-constituents-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.sw-constituents-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.sw-constituents-tab {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--hx-surface-raised, #f3f6f9);
+  color: var(--hx-muted, #5c6b7a);
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.sw-constituents-tab:hover,
+.sw-constituents-tab:focus-visible {
+  color: var(--hx-fall, #1f7a4d);
+  outline: none;
+}
+
+.sw-constituents-tab.is-active {
+  background: color-mix(in srgb, var(--hx-fall, #1f7a4d) 12%, transparent);
+  color: var(--hx-fall, #1f7a4d);
+  font-weight: 600;
+}
+
+.sw-constituents-search {
+  width: 190px;
+  margin-left: auto;
+}
+
+.sw-constituents-table-wrap {
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+  overflow: auto;
+}
+
+.sw-constituents-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.sw-constituents-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--hx-line, #edf1f5);
+  background: var(--hx-surface-raised, #fafbfc);
+  color: var(--hx-faint, #8a97a6);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.sw-constituents-table th.is-right {
+  text-align: right;
+}
+
+.sw-constituents-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sw-constituents-table th.is-right .sw-constituents-sort {
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.sw-constituents-sort i {
+  font-style: normal;
+  font-size: 9px;
+  opacity: 0.45;
+}
+
+.sw-constituents-sort:hover,
+.sw-constituents-sort.is-active {
+  color: var(--hx-ink, #1a2332);
+}
+
+.sw-constituents-sort.is-active i {
+  opacity: 1;
+}
+
+.sw-constituents-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--hx-surface-raised, #f4f7fa);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--hx-ink, #26384a);
+}
+
+/* 成分股行：可点击展开日线。
+   悬停必须改底色而不是只改描边——只改描边在密集表格里几乎看不出来，
+   用户会以为点击没生效。 */
+.sw-constituents-row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.sw-constituents-row:hover td {
+  background: var(--hx-brand-soft, rgba(10, 128, 79, 0.10));
+}
+
+/* 展开中的行：底色常驻，和悬停色一致但更实一点。 */
+.sw-constituents-row.is-expanded td {
+  background: var(--hx-brand-soft, rgba(10, 128, 79, 0.10));
+}
+
+.sw-constituents-detail-row td {
+  padding: 0;
+  border-bottom: 1px solid var(--hx-line, #edf1f5);
+  background: var(--hx-surface-raised, #fafbfc);
+}
+
+/* 日线三联图 */
+.sw-daily-chart {
+  padding: 10px 12px 4px;
+}
+
+.sw-daily-chart-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.sw-daily-chart-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hx-ink, #1a2332);
+}
+
+.sw-daily-chart-hint {
+  font-size: 10px;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-daily-chart-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  font-size: 12px;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-daily-chart-state-error {
+  color: var(--hx-danger, #cf1322);
+}
+
+.sw-constituents-code {
+  color: var(--hx-faint, #7b8b9a) !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-constituents-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.sw-constituents-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-constituents-amount {
+  color: var(--hx-muted, #6b7a89) !important;
+  font-size: 11px !important;
+}
+
+.sw-constituents-group-row td {
+  padding: 6px 6px;
+  border-bottom: 0;
+  background: var(--hx-surface-raised, #fafbfc);
+  color: var(--hx-faint, #8a97a6);
+  font-size: 11px;
+}
+
+.sw-constituents-group-row b {
+  font-weight: 600;
+}
+
+.sw-constituents-note {
+  flex: 0 0 auto;
+  margin: 8px -22px 0;
+  padding: 9px 22px 12px;
+  border-top: 1px solid var(--hx-line, #edf1f5);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--hx-faint, #8a97a6);
+}
+
+@media (max-width: 700px) {
+  .sw-constituents-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sw-constituents-stat:nth-child(2) {
+    border-right: 0;
+  }
+
+  .sw-constituents-stat:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--hx-line, #edf1f5);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 背离扫描（趋势 × 拥挤背离）
+ * 命名空间 sw-divergence-*，不触碰旧视图的规则。
+ * ------------------------------------------------------------------------- */
+
+.sw-divergence-filter-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/*
+ * 通用档位筛选条：四个视图（换手分位 / 占比分位 / 周期状态 / 背离扫描）共用。
+ * 一条规则一套画法：
+ *   - 段宽由 JS 按行业占比内联给出，面积即占比；
+ *   - 段内统一是「名称 数量 占比」，背离视图额外挂 5 日变化角标；
+ *   - 底色来自当前视图的状态色板，切换视图时颜色语义不变。
+ */
+.sw-congestion-filter-bar {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  /* 两行版式需要更高的一条：38px 装不下「名称」+「数量 占比」两行。 */
+  min-height: 46px;
+  /* 档位多到 6 段时，窄屏上每段会被压到只剩几像素，名称读不出来。
+     给每段一个可读的最小宽度，让整条横向滚动，
+     做法与热力图区（.sw-congestion-heat-scroll）一致：
+     内容优先可读，不为了塞进一屏去砍信息。 */
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.sw-congestion-filter-seg {
+  /* 宽度由 JS 按行业占比内联给出：面积即占比，与背离信号条一致。 */
+  /* 用 flex-shrink 而不是固定宽度：极小档位有 6% 的最小宽度保底，
+     几档同时触底时总宽会超过 100%，允许收缩才能把整条压在容器里。 */
+  flex: 0 1 auto;
+  /* 名称至少要能完整显示「拥挤 80–90」这类档位名，
+     低于这个宽度就交给 .sw-congestion-filter-bar 横向滚动。 */
+  min-width: 76px;
+  display: flex;
+  /* 两行版式：上行名称、下行数量与占比。 */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 10px;
+  /* 重置浏览器默认按钮边框：段之间靠底色分隔，不靠 outset 描边。 */
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: box-shadow 140ms ease, transform 140ms ease, filter 140ms ease;
+}
+
+.sw-congestion-filter-seg.is-active {
+  box-shadow: 0 0 0 2px var(--hx-chart-equity, #1677ff);
+  transform: translateY(-1px);
+}
+
+.sw-congestion-filter-seg:hover {
+  filter: brightness(1.04);
+}
+
+.sw-congestion-filter-seg:focus-visible {
+  outline: 2px solid var(--hx-chart-equity, #1677ff);
+  outline-offset: 2px;
+}
+
+/* 段内两行：上行名称、下行数量与占比。
+   三个读数在四个视图里始终都出现——用户要的是「每种类型的百分比，
+   显示效果一致」。空间不够时只让名称省略号截断，
+   数量与占比永远保留，因为它们是读数的关键。 */
+.sw-congestion-filter-label {
+  /* 名称是唯一可压缩的字段：空间不够时它换行（如「拥挤」/「80–90」），
+     数量与占比不动。省略号会把「拥挤 80–90」读成「拥挤…」，看不出档位边界。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: normal;
+  /* 不在「80–90」中间断开：区间是一个整体，断开会读成两个数。 */
+  word-break: keep-all;
+  /* 兜底：keep-all 让「拥挤 80–90」成为一个不可断的整体，
+     段窄到连整体都放不下时会被横向裁掉半个区间（只剩「拥挤」）。
+     overflow-wrap: anywhere 在真的放不下时才逐字断行，
+     保证任何宽度下档位名称都不会缺字。 */
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+/* 区间整体不可断：「拥挤 80–90」换行时断在「拥挤」和「80–90」之间，
+   不会断成「80–」加「90」两个看起来独立的数。 */
+.sw-congestion-filter-range {
+  white-space: nowrap;
+}
+
+.sw-congestion-filter-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 0 0 auto;
+  line-height: 14px;
+}
+
+.sw-congestion-filter-count {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.sw-congestion-filter-share {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-congestion-filter-delta {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+
+/* 今日新进徽标。 */
+.sw-divergence-new-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--hx-accent, #3b6ef5);
+  color: #fff;
+}
+
+/* 最新列：信号简称 + 持续天数。 */
+.sw-divergence-latest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  padding: 1px 4px;
+}
+
+.sw-divergence-latest-days {
+  font-size: 9px;
+  font-weight: 500;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 今日格：内描边强调（不用颜色变化承载唯一信息）。 */
+.sw-divergence-cell-today {
+  box-shadow: inset 0 0 0 1px rgba(26, 35, 50, 0.38);
+}
+
+[data-theme='dark'] .sw-divergence-cell-today,
+.sw-congestion-page[data-theme='dark'] .sw-divergence-cell-today {
+  box-shadow: inset 0 0 0 1px rgba(237, 245, 243, 0.38);
+}
+
+/* 下半区：矩阵 + 今日重点。 */
+.sw-divergence-lower {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .sw-divergence-lower {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 2×3 矩阵。 */
+.sw-divergence-matrix {
+  display: grid;
+  grid-template-columns: 76px repeat(3, 1fr);
+  gap: 6px;
+}
+
+.sw-divergence-matrix-corner {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  font-size: 11px;
+  color: var(--hx-faint, #8a97a6);
+  padding-right: 4px;
+  padding-bottom: 2px;
+}
+
+.sw-divergence-matrix-head {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hx-muted, #5c6b7a);
+  padding: 6px 0;
+  border-radius: 6px;
+  background: var(--hx-raise, #f0f3f9);
+}
+
+.sw-divergence-matrix-rowhead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hx-muted, #5c6b7a);
+  padding-right: 8px;
+}
+
+.sw-divergence-matrix-rowhead small {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-divergence-matrix-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 64px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: box-shadow 140ms ease;
+}
+
+.sw-divergence-matrix-cell:hover {
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+}
+
+.sw-divergence-matrix-count {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-divergence-matrix-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sw-divergence-matrix-avg {
+  font-size: 10px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-divergence-matrix-names {
+  font-size: 10px;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* 今日重点榜单。 */
+.sw-divergence-focus-group + .sw-divergence-focus-group {
+  margin-top: 12px;
+}
+
+.sw-divergence-focus-head {
+  margin-bottom: 6px;
+}
+
+.sw-divergence-focus-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sw-divergence-focus-empty {
+  display: block;
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+.sw-divergence-focus-row {
+  width: 100%;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-divergence-focus-row:hover .sw-divergence-focus-name,
+.sw-divergence-focus-row:focus-visible .sw-divergence-focus-name {
+  border-bottom: 1px dashed var(--hx-fall, #1f7a4d);
+}
+
+.sw-divergence-focus-row:focus-visible {
+  outline: 2px solid var(--hx-chart-equity, #1677ff);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+
+.sw-divergence-focus-rank {
+  width: 16px;
+  text-align: right;
+  color: var(--hx-faint, #8a97a6);
+}
+
+.sw-divergence-focus-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--hx-ink, #1a2233);
+  font-weight: 500;
+}
+
+.sw-divergence-focus-return {
+  width: 64px;
+  text-align: right;
+}
+
+.sw-divergence-focus-return.is-up { color: var(--hx-rise, #c0392b); }
+.sw-divergence-focus-return.is-down { color: var(--hx-fall, #1e8e5a); }
+
+.sw-divergence-focus-congestion {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hx-raise, #f0f3f9);
+  overflow: hidden;
+}
+
+.sw-divergence-focus-congestion i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hx-accent, #3b6ef5);
+}
+
+.sw-divergence-focus-value {
+  width: 28px;
+  text-align: right;
+  color: var(--hx-muted, #5c6b7a);
+}
+
+.sw-divergence-focus-days {
+  width: 34px;
+  text-align: right;
+  color: var(--hx-faint, #8a97a6);
+}
+
+/* 「今日新进」徽标槽固定占位，保证有无徽标的行右侧数值列对齐。 */
+.sw-divergence-focus-flag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+}
+
+.sw-divergence-focus-flag .sw-divergence-new-badge {
+  margin-left: 0;
+}
+
+@media (max-width: 700px) {
+  /* 窄屏下筛选条整体收紧，段内信息继续按占比退让。 */
+  .sw-congestion-filter-seg {
+    padding: 4px 5px;
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .sw-divergence-matrix {
+    grid-template-columns: 56px repeat(3, 1fr);
+  }
+
+  .sw-divergence-focus-return {
+    width: 52px;
+  }
+}
+
+/* 抽屉里的背离信号副标题。 */
+.sw-constituents-divergence-hint.ant-alert {
+  margin-bottom: 12px;
+}
+
+/* -------------------------------------------------------------------------
+ * 板块机会筛选（第四个指标）
+ *
+ * 与热力图不同，这一屏是「条件 → 候选」的两栏工作台：左侧筛选条件，
+ * 右侧按「通过了哪条规则」分组。所有底色与文字色都走 --hx-* 令牌，
+ * 暗色模式不需要另一套硬编码颜色。
+ * ---------------------------------------------------------------------- */
+
+.sw-candidates {
+  width: 100%;
+}
+
+.sw-candidates-layout {
+  display: grid;
+  grid-template-columns: 292px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.sw-candidates-filters {
+  position: sticky;
+  top: 12px;
+}
+
+.sw-candidates-filters .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sw-candidates-filter-block + .sw-candidates-filter-block {
+  border-top: 1px solid var(--hx-line);
+  padding-top: 14px;
+}
+
+.sw-candidates-filter-title {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hx-muted);
+  letter-spacing: 0.02em;
+}
+
+.sw-candidates-phase-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sw-candidates-phase-option.is-disabled {
+  cursor: default;
+  color: var(--hx-faint);
+}
+
+.sw-candidates-phase-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hx-chart-equity);
+  flex: none;
+}
+
+.sw-candidates-phase-dot[data-phase='启动'] {
+  background: var(--hx-run);
+}
+
+.sw-candidates-phase-dot[data-phase='主升'] {
+  background: var(--hx-wait);
+}
+
+.sw-candidates-phase-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-muted);
+}
+
+.sw-candidates-phase-note {
+  font-size: 11px;
+  color: var(--hx-faint);
+}
+
+.sw-candidates-filter-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--hx-faint);
+}
+
+.sw-candidates-rule {
+  padding: 8px 0 4px;
+}
+
+.sw-candidates-rule + .sw-candidates-rule {
+  border-top: 1px dashed var(--hx-line);
+}
+
+.sw-candidates-rule-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.sw-candidates-rule-title {
+  font-weight: 600;
+}
+
+.sw-candidates-rule-value {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-muted);
+}
+
+.sw-candidates-rule .ant-slider {
+  margin: 8px 4px 0;
+}
+
+.sw-candidates-rule-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--hx-faint);
+}
+
+.sw-candidates-rule.is-warning .sw-candidates-rule-title,
+.sw-candidates-rule.is-warning .sw-candidates-rule-hint {
+  color: var(--hx-wait);
+}
+
+.sw-candidates-results {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sw-candidates-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sw-candidates-stat-suffix {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hx-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-candidates-result-card .ant-card-body {
+  padding-top: 8px;
+}
+
+.sw-candidates-loading {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--hx-muted);
+}
+
+.sw-candidates-group + .sw-candidates-group {
+  margin-top: 14px;
+}
+
+.sw-candidates-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 2px 8px;
+  flex-wrap: wrap;
+}
+
+.sw-candidates-group-mark {
+  font-weight: 700;
+}
+
+.sw-candidates-group-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sw-candidates-group-count {
+  font-size: 12px;
+  color: var(--hx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-candidates-group-desc {
+  font-size: 11px;
+  color: var(--hx-faint);
+}
+
+.sw-candidates-group.is-notCrowded .sw-candidates-group-title,
+.sw-candidates-group.is-notCrowded .sw-candidates-group-mark {
+  color: var(--hx-brand-text);
+}
+
+.sw-candidates-group.is-overheated .sw-candidates-group-title,
+.sw-candidates-group.is-overheated .sw-candidates-group-mark {
+  color: var(--hx-danger);
+}
+
+.sw-candidates-group-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sw-candidates-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.1fr) minmax(320px, 1.8fr) auto;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--hx-surface);
+  color: var(--hx-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.sw-candidates-row:hover,
+.sw-candidates-row:focus-visible {
+  background: var(--hx-surface-raised);
+  border-color: var(--hx-line);
+  outline: none;
+}
+
+.sw-candidates-group.is-overheated .sw-candidates-row {
+  background: color-mix(in srgb, var(--hx-danger) 6%, var(--hx-surface));
+}
+
+.sw-candidates-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sw-candidates-row-name {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-candidates-row-code {
+  font-size: 11px;
+  color: var(--hx-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-candidates-row-industry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--hx-muted);
+  white-space: nowrap;
+}
+
+.sw-candidates-row-industry em {
+  font-style: normal;
+  color: var(--hx-faint);
+}
+
+.sw-candidates-row-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sw-candidates-row-metrics > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sw-candidates-row-metrics em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--hx-faint);
+  white-space: nowrap;
+}
+
+.sw-candidates-row-metrics b {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sw-candidates-quantile {
+  position: relative;
+}
+
+.sw-candidates-quantile > i {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--hx-line);
+  overflow: hidden;
+}
+
+.sw-candidates-quantile > i > span {
+  display: block;
+  height: 100%;
+  background: var(--hx-chart-equity);
+}
+
+.sw-candidates-row-rules {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: 260px;
+}
+
+.sw-candidates-rule-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.sw-candidates-rule-tag.is-pass {
+  color: var(--hx-brand-text);
+  background: var(--hx-brand-soft);
+  border-color: color-mix(in srgb, var(--hx-brand) 28%, transparent);
+}
+
+.sw-candidates-rule-tag.is-fail {
+  color: var(--hx-faint);
+  background: transparent;
+  border-color: var(--hx-line);
+  border-style: dashed;
+}
+
+.sw-candidates-rule-tag.is-warning {
+  color: var(--hx-wait);
+  background: color-mix(in srgb, var(--hx-wait) 12%, transparent);
+  border-color: color-mix(in srgb, var(--hx-wait) 36%, transparent);
+}
+
+.sw-candidates-note {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hx-line);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--hx-muted);
+}
+
+.sw-candidates-research-note {
+  padding: 12px 14px;
+  border: 1px solid var(--hx-line);
+  border-radius: 4px;
+  background: var(--hx-surface-raised);
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--hx-muted);
+}
+
+.sw-candidates-research-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--hx-ink);
+}
+
+.sw-candidates-research-note b {
+  color: var(--hx-ink);
+}
+
+/* 候选详情抽屉 */
+.sw-candidate-drawer-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.sw-candidate-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sw-candidate-drawer-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--hx-muted);
+}
+
+.sw-candidate-drawer-sub em {
+  font-style: normal;
+  color: var(--hx-faint);
+}
+
+.sw-candidate-drawer-group {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--hx-line);
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--hx-muted);
+}
+
+.sw-candidate-drawer-warning {
+  padding: 8px 10px;
+  border-left: 3px solid var(--hx-danger);
+  background: color-mix(in srgb, var(--hx-danger) 8%, var(--hx-surface));
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--hx-ink);
+}
+
+.sw-candidate-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--hx-line);
+  border-bottom: 1px solid var(--hx-line);
+}
+
+.sw-candidate-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sw-candidate-kpis em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--hx-faint);
+}
+
+.sw-candidate-kpis b {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-candidate-quantile-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--hx-muted);
+}
+
+.sw-candidate-quantile-track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hx-line);
+}
+
+.sw-candidate-quantile-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hx-chart-equity);
+}
+
+.sw-candidate-quantile-mark {
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 12px;
+  background: var(--hx-muted);
+}
+
+.sw-candidate-quantile-mark.is-hot {
+  background: var(--hx-danger);
+}
+
+.sw-candidate-section-title {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hx-muted);
+}
+
+.sw-candidate-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sw-candidate-rule-row {
+  display: grid;
+  grid-template-columns: 16px 88px minmax(0, 1fr);
+  gap: 6px;
+  align-items: baseline;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.sw-candidate-rule-icon {
+  font-weight: 700;
+}
+
+.sw-candidate-rule-row.is-pass .sw-candidate-rule-icon {
+  color: var(--hx-brand-text);
+}
+
+.sw-candidate-rule-row.is-fail .sw-candidate-rule-icon {
+  color: var(--hx-faint);
+}
+
+.sw-candidate-rule-row.is-warning .sw-candidate-rule-icon,
+.sw-candidate-rule-row.is-warning .sw-candidate-rule-label {
+  color: var(--hx-wait);
+}
+
+.sw-candidate-rule-label {
+  font-weight: 600;
+}
+
+.sw-candidate-rule-hint {
+  color: var(--hx-muted);
+}
+
+.sw-candidate-drawer-footnote {
+  padding-top: 10px;
+  border-top: 1px solid var(--hx-line);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--hx-faint);
+}
+
+@media (max-width: 1180px) {
+  .sw-candidates-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sw-candidates-filters {
+    position: static;
+  }
+
+  .sw-candidates-row {
+    grid-template-columns: minmax(180px, 1fr) minmax(260px, 1.4fr);
+  }
+
+  .sw-candidates-row-rules {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .sw-candidates-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .sw-candidates-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sw-candidates-row-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sw-candidate-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

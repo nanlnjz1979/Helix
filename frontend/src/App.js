@@ -53,6 +53,7 @@ import AdminDatasets from './pages/AdminDatasets';
 import AdminCategoryPolicyPublish from './pages/AdminCategoryPolicyPublish';
 import AdminPointsManagement from './pages/AdminPointsManagement';
 import DataCenter from './pages/DataCenter';
+import SwCongestion from './pages/SwCongestion';
 
 // 导入布局组件
 import MainLayout from './components/layouts/MainLayout';
@@ -435,6 +436,13 @@ function App() {
           <AuthPrivateRoute>
             <HelixWorkspaceLayout>
               <DataCenter />
+            </HelixWorkspaceLayout>
+          </AuthPrivateRoute>
+        } />
+        <Route path="/congestion" element={
+          <AuthPrivateRoute>
+            <HelixWorkspaceLayout>
+              <SwCongestion />
             </HelixWorkspaceLayout>
           </AuthPrivateRoute>
         } />

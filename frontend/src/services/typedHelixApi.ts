@@ -880,6 +880,71 @@ export const typedDatasetClient = {
   }
 };
 
+export const typedCongestionClient = {
+  getSwCongestion(options?: { level?: '1' | '2'; days?: number }): Promise<components['schemas']['SwCongestionMatrix']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/congestion', {
+        params: { query: { level: options?.level, days: options?.days } }
+      }),
+      'Sw congestion request'
+    );
+  },
+  getSwCycle(options?: { level?: '1' | '2'; days?: number }): Promise<components['schemas']['SwCycleSnapshot']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/congestion/cycle', {
+        params: { query: { level: options?.level, days: options?.days } }
+      }),
+      'Sw cycle request'
+    );
+  },
+  getSwCandidates(options?: {
+    level?: '1' | '2';
+    date?: string;
+    selfQuantileMax?: number;
+    relStrengthMin?: number;
+    singleDayShareMax?: number;
+    enableNotCrowded?: boolean;
+    enableModerateGain?: boolean;
+    enableFundamental?: boolean;
+    enableRelStrong?: boolean;
+  }): Promise<components['schemas']['SwCandidatesSnapshot']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/congestion/candidates', {
+        params: {
+          query: {
+            level: options?.level,
+            date: options?.date,
+            selfQuantileMax: options?.selfQuantileMax,
+            relStrengthMin: options?.relStrengthMin,
+            singleDayShareMax: options?.singleDayShareMax,
+            enableNotCrowded: options?.enableNotCrowded,
+            enableModerateGain: options?.enableModerateGain,
+            enableFundamental: options?.enableFundamental,
+            enableRelStrong: options?.enableRelStrong
+          }
+        }
+      }),
+      'Sw candidates request'
+    );
+  },
+  getSwConstituents(options: { level: '1' | '2'; industry: string; end?: string }): Promise<components['schemas']['SwConstituentsSnapshot']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/congestion/constituents', {
+        params: { query: { level: options.level, industry: options.industry, end: options.end } }
+      }),
+      'Sw constituents request'
+    );
+  },
+  getSwConstituentDaily(options: { code: string; days?: number; end?: string }): Promise<components['schemas']['SwConstituentDaily']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/congestion/constituents/{code}/daily', {
+        params: { path: { code: options.code }, query: { days: options.days, end: options.end } }
+      }),
+      'Sw constituent daily request'
+    );
+  }
+};
+
 export const typedFactorResearchClient = {
   listFactors(): Promise<components['schemas']['FactorVersion'][]> {
     return readTypedResponse(helixApi.GET('/api/v1/factors'), 'Factor list request');

@@ -45,7 +45,12 @@ import PointsGuide from '../pages/help/PointsGuide';
 import CostsGuide from '../pages/help/CostsGuide';
 import ExpressionBuilder from '../pages/help/ExpressionBuilder';
 import GettingStarted from '../pages/help/GettingStarted';
+import SwCongestion from '../pages/SwCongestion';
 import '../index.css';
+// 令牌文件也要引：产品入口 index.js 引了，预览入口漏了的话页面会全部退回
+// fallback 浅色值——暗色预览下抽屉（portal 出去的）读不到 --hx-* 变量，
+// 排查时很难想到是预览入口缺 import。
+import '../theme/tokens.css';
 
 const params = new URLSearchParams(window.location.search);
 const dark = params.get('theme') === 'dark';
@@ -57,6 +62,7 @@ if (dark) {
 
 const PAGES = {
   mystrategies: MyStrategies,
+  swcongestion: SwCongestion,
   mytemplates: MyTemplates,
   strategy: Strategy,
   backtestcreate: BacktestCreate,

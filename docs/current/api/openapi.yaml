@@ -1211,6 +1211,91 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200': {description: Authorized datasets, content: {application/json: {schema: {$ref: '#/components/schemas/DatasetList'}}}}
+  /api/v1/congestion:
+    get:
+      tags: [MarketData]
+      operationId: getSwCongestion
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: level, in: query, schema: {type: string, enum: ['1', '2']}, description: 行业层级；缺省返回一级与二级两级}
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 250, default: 30}, description: 最近 N 个交易日}
+      responses:
+        '200': {description: 申万行业拥挤度矩阵, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionMatrix'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '503': {description: stockdata 拥挤度接口不可用, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+  /api/v1/congestion/cycle:
+    get:
+      tags: [MarketData]
+      operationId: getSwCycle
+      summary: 申万行业周期状态
+      description: 拥挤度水平（两个拥挤度分位均值）与价格方向（20 个交易日涨跌幅）组合出的周期状态。口径由 stockdata 统一计算，Helix 只透传。
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: level, in: query, schema: {type: string, enum: ['1', '2'], default: '2'}, description: 行业层级；缺省二级行业}
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 250, default: 30}, description: 最近 N 个交易日}
+      responses:
+        '200': {description: 申万行业周期状态快照, content: {application/json: {schema: {$ref: '#/components/schemas/SwCycleSnapshot'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '503': {description: stockdata 周期状态接口不可用, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+  /api/v1/congestion/candidates:
+    get:
+      tags: [MarketData]
+      operationId: getSwCandidates
+      summary: 板块机会筛选
+      description: 在潜力（预热）/顺势（启动）板块里按个股规则筛出候选集合，并返回每只票通过/未通过哪些规则的证据。拥挤度与个股换手分位都按 as-of 扩张窗口在 stockdata 侧重算，Helix 只透传与缓存。
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: level, in: query, schema: {type: string, enum: ['1', '2'], default: '2'}, description: 行业层级；缺省二级行业}
+        - {name: date, in: query, schema: {type: string, format: date}, description: 可选截止日；缺省使用 stockdata 最新交易日，非交易日自动回退}
+        - {name: selfQuantileMax, in: query, schema: {type: number, minimum: 0, maximum: 100, default: 70}, description: 个股自身换手分位上限}
+        - {name: relStrengthMin, in: query, schema: {type: number, minimum: -100, maximum: 100, default: 15}, description: 相对板块强度下限（百分点）}
+        - {name: singleDayShareMax, in: query, schema: {type: number, minimum: 0, maximum: 1, default: 0.4}, description: 最大单日涨幅占比上限}
+        - {name: enableNotCrowded, in: query, schema: {type: boolean, default: true}, description: 是否把「不拥挤」作为分组条件}
+        - {name: enableModerateGain, in: query, schema: {type: boolean, default: true}, description: 是否把「涨幅温和」作为分组条件}
+        - {name: enableFundamental, in: query, schema: {type: boolean, default: false}, description: 是否把基本面为正作为硬筛条件}
+        - {name: enableRelStrong, in: query, schema: {type: boolean, default: false}, description: 是否把「板块内强势」作为硬筛条件（研究已证伪为负向）}
+      responses:
+        '200': {description: 板块机会筛选快照, content: {application/json: {schema: {$ref: '#/components/schemas/SwCandidatesSnapshot'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {description: 所选日期没有可用的行业/拥挤度数据, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+        '503': {description: stockdata 机会筛选接口不可用, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+  /api/v1/congestion/constituents:
+    get:
+      tags: [MarketData]
+      operationId: getSwConstituents
+      summary: 申万行业成分股行情
+      description: 点击拥挤度热力图行业名后，返回行业当前成分股的当日、5 日、20 日涨跌幅和汇总。口径由 stockdata 统一计算，Helix 只透传。
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: level, in: query, required: true, schema: {type: string, enum: ['1', '2']}, description: 行业层级}
+        - {name: industry, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 40}, description: 行业中文名}
+        - {name: end, in: query, schema: {type: string, format: date}, description: 可选截止日；缺省使用 stockdata 当天}
+      responses:
+        '200': {description: 申万行业成分股行情快照, content: {application/json: {schema: {$ref: '#/components/schemas/SwConstituentsSnapshot'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {description: 行业不存在或所选日期无行情, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+        '503': {description: stockdata 成分股接口不可用, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+  /api/v1/congestion/constituents/{code}/daily:
+    get:
+      tags: [MarketData]
+      operationId: getSwConstituentDaily
+      summary: 单只股票日线序列
+      description: 拥挤度抽屉里点开某只成分股后，返回其前复权 OHLC、成交量与换手率序列，用于画 K 线与量能。一次只展开一只，故按需单取。前复权的最新一根等于真实报价，与成分股列表的现价一致。
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string, pattern: '^\d{6}$'}, description: 6 位股票代码}
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 250}, description: 回看交易日数；缺省由 stockdata 决定}
+        - {name: end, in: query, schema: {type: string, format: date}, description: 可选截止日；缺省使用 stockdata 当天}
+      responses:
+        '200': {description: 单只股票日线序列, content: {application/json: {schema: {$ref: '#/components/schemas/SwConstituentDaily'}}}}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/AuthenticationError'}
+        '404': {description: 该股票在所选日期前没有可用行情, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
+        '503': {description: stockdata 日线序列接口不可用, content: {application/json: {schema: {$ref: '#/components/schemas/SwCongestionError'}}}}
   /api/v1/factors:
     get:
       tags: [FactorResearch]
@@ -3704,6 +3789,227 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Dataset'}}
+    SwCongestionMatrix:
+      type: object
+      required: [coverageStart, coverageEnd, dates, levels]
+      properties:
+        coverageStart: {type: string, format: date}
+        coverageEnd: {type: string, format: date}
+        dates: {type: array, items: {type: string, format: date}}
+        levels:
+          type: object
+          description: 行业层级 → 行业列表。一级 31 个、二级 131 个。
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/SwCongestionIndustry'}
+    SwCongestionIndustry:
+      type: object
+      required: [code, name, level, parent, constituentCount, latestTurnoverRate, latestAmountRatio, latestTurnoverRateFQuantile, latestAmountCongestionQuantile, series]
+      properties:
+        code: {type: string, description: 一级为 L1:<名称>，二级为 L2:<申万指数代码>}
+        name: {type: string}
+        level: {type: string, enum: ['1', '2']}
+        parent: {type: string}
+        constituentCount: {type: integer, minimum: 0}
+        latestTurnoverRate: {type: number, description: 等权换手率，小数比}
+        latestAmountRatio: {type: number, description: 成交额占全市场比重（%）}
+        latestTurnoverRateFQuantile: {type: number, minimum: 0, maximum: 100}
+        latestAmountCongestionQuantile: {type: number, minimum: 0, maximum: 100}
+        series:
+          type: object
+          required: [turnoverRateFQuantile, amountCongestionQuantile]
+          properties:
+            turnoverRateFQuantile: {type: array, items: {$ref: '#/components/schemas/SwCongestionPoint'}}
+            amountCongestionQuantile: {type: array, items: {$ref: '#/components/schemas/SwCongestionPoint'}}
+    SwCongestionPoint:
+      type: array
+      description: [日期轴下标, 分位值]
+      minItems: 2
+      maxItems: 2
+      items: {type: number}
+    SwCycleSnapshot:
+      type: object
+      required: [coverageEnd, dates, levels]
+      properties:
+        coverageEnd: {type: string, format: date}
+        dates: {type: array, items: {type: string, format: date}}
+        levels:
+          type: object
+          description: 行业层级 → 行业周期状态列表。
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/SwCycleIndustry'}
+    SwCycleIndustry:
+      type: object
+      required: [name, indexCode, date, phase, congestion, momentum20, return5, return20, phaseSeries, congestionSeries]
+      properties:
+        name: {type: string}
+        indexCode: {type: [string, 'null'], description: 申万指数代码；行业无对应指数时为 null}
+        date: {type: string, format: date}
+        phase:
+          type: string
+          enum: [主升, 启动, 预热, 降温, 退潮, 冰点, 未知]
+          description: 拥挤度水平 × 价格方向组合出的周期状态。
+        congestion: {type: number, minimum: 0, maximum: 100, description: 两个拥挤度分位的均值}
+        momentum20: {type: [number, 'null'], description: 20 个交易日涨跌幅（%）；历史不足时为 null}
+        return5: {type: [number, 'null'], description: 5 个交易日涨跌幅（%）；历史不足时为 null}
+        return20: {type: [number, 'null'], description: 20 个交易日涨跌幅（%）；历史不足时为 null}
+        phaseSeries:
+          type: array
+          description: 逐日周期状态序列，点位为 [日期轴下标, 状态名]；供热力图按日上色。
+          items: {$ref: '#/components/schemas/SwCyclePhasePoint'}
+        congestionSeries:
+          type: array
+          description: 逐日拥挤度序列，点位为 [日期轴下标, 拥挤度分位]。
+          items: {$ref: '#/components/schemas/SwCongestionPoint'}
+    SwCyclePhasePoint:
+      type: array
+      description: [日期轴下标, 周期状态名]
+      minItems: 2
+      maxItems: 2
+      items: {type: [number, string]}
+    SwCandidatesSnapshot:
+      type: object
+      required: [asOf, industries, stocks, summary, thresholds]
+      properties:
+        asOf: {type: string, format: date, description: 实际使用的交易日；请求日不是交易日时回退到最近交易日}
+        industries: {type: array, items: {$ref: '#/components/schemas/SwCandidateIndustry'}}
+        stocks: {type: array, items: {$ref: '#/components/schemas/SwCandidateStock'}}
+        summary: {$ref: '#/components/schemas/SwCandidateSummary'}
+        thresholds: {$ref: '#/components/schemas/SwCandidateThresholds'}
+    SwCandidateIndustry:
+      type: object
+      required: [name, indexCode, phase, congestion, momentum20]
+      properties:
+        name: {type: string}
+        indexCode: {type: [string, 'null'], description: 申万指数代码；无对应指数时为 null}
+        phase:
+          type: string
+          enum: [主升, 启动, 预热]
+          description: 只返回价格向上的相位；主升不参与候选筛选。
+        congestion: {type: number, minimum: 0, maximum: 100, description: as-of 重算的拥挤度分位}
+        momentum20: {type: [number, 'null'], description: 行业指数 20 个交易日涨跌幅（%）}
+    SwCandidateStock:
+      type: object
+      required: [code, name, industry, industryCode, industryPhase, industryCongestion, return20, relStrength, selfTurnoverQuantile, singleDayShare, amount20, roe, operatingCashFlow, rules, overheated, group]
+      properties:
+        code: {type: string}
+        name: {type: string, description: 股票简称；stock_info 缺失时为空串}
+        industry: {type: string}
+        industryCode: {type: [string, 'null']}
+        industryPhase: {type: string, enum: [主升, 启动, 预热]}
+        industryCongestion: {type: number, minimum: 0, maximum: 100}
+        return20: {type: [number, 'null'], description: 个股 20 个交易日涨跌幅（%）}
+        relStrength: {type: number, description: 个股 20 日涨幅减行业指数 20 日涨幅（百分点）}
+        selfTurnoverQuantile: {type: [number, 'null'], minimum: 0, maximum: 100, description: 个股自身换手率历史分位}
+        singleDayShare: {type: [number, 'null'], minimum: 0, maximum: 1, description: 最大单日涨幅占总涨幅比例；总涨幅非正时为 null}
+        amount20: {type: number, description: 近 20 个交易日日均成交额（元）}
+        roe: {type: [number, 'null']}
+        operatingCashFlow: {type: [number, 'null']}
+        rules: {$ref: '#/components/schemas/SwCandidateRules'}
+        overheated: {type: boolean, description: 自身换手分位达到过热阈值，仅作风险提示}
+        group:
+          type: string
+          enum: [notCrowded, moderate, overheated, other]
+          description: 候选分组：不拥挤 / 涨幅温和 / 已过热 / 其余。
+    SwCandidateRules:
+      type: object
+      required: [notCrowded, moderateGain, fundamental, relStrong]
+      properties:
+        notCrowded: {type: boolean}
+        moderateGain: {type: boolean}
+        fundamental: {type: boolean}
+        relStrong: {type: boolean}
+    SwCandidateSummary:
+      type: object
+      required: [industryCount, studyIndustryCount, candidateCount, overheatedCount, returnedCount]
+      properties:
+        industryCount: {type: integer, minimum: 0}
+        studyIndustryCount: {type: integer, minimum: 0}
+        candidateCount: {type: integer, minimum: 0, description: 截断前的正向候选数}
+        overheatedCount: {type: integer, minimum: 0, description: 截断前的过热警示数}
+        returnedCount: {type: integer, minimum: 0}
+    SwCandidateThresholds:
+      type: object
+      required: [selfQuantileMax, relStrengthMin, singleDayShareMax, enableNotCrowded, enableModerateGain, enableFundamental, enableRelStrong]
+      properties:
+        selfQuantileMax: {type: number}
+        relStrengthMin: {type: number}
+        singleDayShareMax: {type: number}
+        enableNotCrowded: {type: boolean}
+        enableModerateGain: {type: boolean}
+        enableFundamental: {type: boolean}
+        enableRelStrong: {type: boolean}
+    SwConstituentsSnapshot:
+      type: object
+      required: [date, level, industry, parent, constituentCount, quotedCount, summary, stocks]
+      properties:
+        date: {type: string, format: date, description: 行情所属交易日}
+        level: {type: string, enum: ['1', '2']}
+        industry: {type: string}
+        parent: {type: string, description: 二级行业所属一级行业；一级行业为空串}
+        constituentCount: {type: integer, minimum: 1}
+        quotedCount: {type: integer, minimum: 0, description: 有当日行情且可计算当日涨跌幅的成分股数}
+        summary: {$ref: '#/components/schemas/SwConstituentSummary'}
+        stocks: {type: array, items: {$ref: '#/components/schemas/SwConstituentStock'}}
+    SwConstituentSummary:
+      type: object
+      required: [up, down, flat, noQuote, medianPct1d, avgPct1d, amount, distribution]
+      properties:
+        up: {type: integer, minimum: 0}
+        down: {type: integer, minimum: 0}
+        flat: {type: integer, minimum: 0}
+        noQuote: {type: integer, minimum: 0, description: 停牌、无行情或历史不足一日、无法判定涨跌的成分股数}
+        medianPct1d: {type: [number, 'null'], description: 当日涨跌幅中位数（%）}
+        avgPct1d: {type: [number, 'null'], description: 当日涨跌幅算术平均（%）}
+        amount: {type: number, minimum: 0, description: 当日合计成交额（亿元）}
+        distribution: {type: array, items: {$ref: '#/components/schemas/SwConstituentBucket'}}
+    SwConstituentBucket:
+      type: object
+      required: [label, min, max, count]
+      properties:
+        label: {type: string}
+        min: {type: [number, 'null']}
+        max: {type: [number, 'null']}
+        count: {type: integer, minimum: 0}
+    SwConstituentStock:
+      type: object
+      required: [code, name, close, amount, pct1d, pct5d, pct20d]
+      properties:
+        code: {type: string}
+        name: {type: string}
+        close: {type: [number, 'null'], description: 当日收盘价；无行情时为 null}
+        amount: {type: [number, 'null'], description: 当日成交额（亿元）；无行情时为 null}
+        pct1d: {type: [number, 'null'], description: 当日涨跌幅（%）；不可计算时为 null}
+        pct5d: {type: [number, 'null'], description: 5 个交易日涨跌幅（%）；历史不足时为 null}
+        pct20d: {type: [number, 'null'], description: 20 个交易日涨跌幅（%）；历史不足时为 null}
+    SwConstituentDaily:
+      type: object
+      required: [code, name, date, adjust, series]
+      properties:
+        code: {type: string, description: 股票代码}
+        name: {type: string, description: 股票名称；查不到时为空串}
+        date: {type: string, format: date, description: 序列最后一个交易日}
+        adjust: {type: string, enum: [qfq], description: 复权口径，恒为前复权}
+        series: {type: array, items: {$ref: '#/components/schemas/SwConstituentDailyBar'}}
+    SwConstituentDailyBar:
+      type: object
+      required: [date, open, high, low, close, volume, amount, turnover]
+      properties:
+        date: {type: string, format: date}
+        open: {type: number, description: 开盘价（前复权）}
+        high: {type: number, description: 最高价（前复权）}
+        low: {type: number, description: 最低价（前复权）}
+        close: {type: number, description: 收盘价（前复权）}
+        volume: {type: integer, minimum: 0, description: 成交量（股）}
+        amount: {type: number, minimum: 0, description: 成交额（元）}
+        turnover: {type: number, minimum: 0, description: 换手率（小数，0.05 表示 5%）}
+    SwCongestionError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
     DatasetQuality:
       type: object
       required: [datasetId, version, qualityStatus, issues]

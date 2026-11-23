@@ -87,6 +87,46 @@ helix:
       request-timeout-ms: ${HELIX_EXECUTION_GATEWAY_TIMEOUT_MS:5000}
       ops-timeout-ms: ${HELIX_EXECUTION_GATEWAY_OPS_TIMEOUT_MS:1000}
       signing-secret: ${HELIX_EXECUTION_GATEWAY_SIGNING_SECRET:${HELIX_INTERNAL_SIGNING_SECRET:}}
+  congestion:
+    sw-congestion:
+      # stockdata 申万行业拥挤度只读接口（Helix 后端私网访问，不对外暴露）。
+      base-url: ${HELIX_SW_CONGESTION_URL:http://127.0.0.1:8000/api/stocks/sw/congestion}
+      request-timeout-ms: ${HELIX_SW_CONGESTION_TIMEOUT_MS:5000}
+      cache-ttl-seconds: ${HELIX_SW_CONGESTION_CACHE_TTL_SECONDS:300}
+      cache-max-entries: ${HELIX_SW_CONGESTION_CACHE_MAX_ENTRIES:32}
+      max-response-bytes: ${HELIX_SW_CONGESTION_MAX_RESPONSE_BYTES:8388608}
+    sw-cycle:
+      # stockdata 申万行业周期状态只读接口（拥挤度水平 × 价格方向）。
+      base-url: ${HELIX_SW_CYCLE_URL:http://127.0.0.1:8000/api/stocks/sw/cycle}
+      request-timeout-ms: ${HELIX_SW_CYCLE_TIMEOUT_MS:5000}
+      cache-ttl-seconds: ${HELIX_SW_CYCLE_CACHE_TTL_SECONDS:300}
+      cache-max-entries: ${HELIX_SW_CYCLE_CACHE_MAX_ENTRIES:32}
+      max-response-bytes: ${HELIX_SW_CYCLE_MAX_RESPONSE_BYTES:8388608}
+    sw-constituents:
+      # stockdata 申万行业成分股只读接口（当日 / 5 日 / 20 日涨跌幅）。
+      base-url: ${HELIX_SW_CONSTITUENTS_URL:http://127.0.0.1:8000/api/stocks/sw/constituents}
+      request-timeout-ms: ${HELIX_SW_CONSTITUENTS_TIMEOUT_MS:5000}
+      cache-ttl-seconds: ${HELIX_SW_CONSTITUENTS_CACHE_TTL_SECONDS:300}
+      cache-max-entries: ${HELIX_SW_CONSTITUENTS_CACHE_MAX_ENTRIES:32}
+      max-response-bytes: ${HELIX_SW_CONSTITUENTS_MAX_RESPONSE_BYTES:4194304}
+    sw-constituent-daily:
+      # 单只股票日线序列（拥挤度抽屉展开个股时按需取数）。
+      # base-url 复用上面那组：stockdata 侧是同一组路由下的 /{code}/daily 子路径。
+      base-url: ${HELIX_SW_CONSTITUENTS_URL:http://127.0.0.1:8000/api/stocks/sw/constituents}
+      request-timeout-ms: ${HELIX_SW_CONSTITUENTS_TIMEOUT_MS:5000}
+      max-response-bytes: ${HELIX_SW_CONSTITUENTS_MAX_RESPONSE_BYTES:4194304}
+      # 日线一天只变一次，但刚收盘的几分钟会变；短 TTL 让用户在盘后立刻看到当日新数据。
+      cache-ttl-seconds: ${HELIX_SW_CONSTITUENT_DAILY_CACHE_TTL_SECONDS:60}
+      cache-max-entries: ${HELIX_SW_CONSTITUENT_DAILY_CACHE_MAX_ENTRIES:64}
+    sw-candidates:
+      # stockdata 板块机会筛选只读接口（潜力/顺势板块里的个股候选）。
+      # 请求时要在 ClickHouse 端算全市场 as-of 分位，冷查询约 2-5 秒，
+      # 超时给到 15 秒；成功响应缓存 5 分钟，页面切视图/调阈值时更快。
+      base-url: ${HELIX_SW_CANDIDATES_URL:http://127.0.0.1:8000/api/stocks/sw/candidates}
+      request-timeout-ms: ${HELIX_SW_CANDIDATES_TIMEOUT_MS:15000}
+      cache-ttl-seconds: ${HELIX_SW_CANDIDATES_CACHE_TTL_SECONDS:300}
+      cache-max-entries: ${HELIX_SW_CANDIDATES_CACHE_MAX_ENTRIES:32}
+      max-response-bytes: ${HELIX_SW_CANDIDATES_MAX_RESPONSE_BYTES:8388608}
   simulator:
     catch-up-jobs:
       # Durable catch-up progresses one day per pass; it remains independent of the session auto-advance scan.
