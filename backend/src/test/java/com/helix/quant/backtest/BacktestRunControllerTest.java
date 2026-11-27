@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.hamcrest.Matchers.startsWith;
 import com.helix.quant.auth.AuthPrincipal;
@@ -166,6 +167,66 @@ class BacktestRunControllerTest {
                 .andExpect(jsonPath("$.retryNo").value(1))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                         .string("Location", startsWith("/api/v1/backtests/bt_")));
+    }
+
+    @Test
+    void replayReturnsAcceptedForTheOriginalRun() throws Exception {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, objectMapper);
+        mockMvc = MockMvcBuilders.standaloneSetup(new BacktestRunController(service, true, permissions))
+                .setControllerAdvice(new BacktestExceptionHandler(),
+                        new com.helix.quant.system.AuthorizationExceptionHandler())
+                .build();
+        BacktestRunSnapshot queued = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.QUEUED, 0, "queued",
+                "idem-original", Map.of("strategyVersionId", "sv-1"),
+                java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(java.util.Optional.of(queued));
+        when(outbox.requeueSubmission("bt_replay")).thenReturn(true);
+
+        mockMvc.perform(post("/api/v1/backtests/bt_replay/replay")
+                        .header("X-Helix-User-Id", "user-1"))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string("Location", "/api/v1/backtests/bt_replay"))
+                .andExpect(jsonPath("$.runId").value("bt_replay"))
+                .andExpect(jsonPath("$.status").value("QUEUED"));
+
+        verify(permissions).requirePermission("user-1", "BACKTEST_CREATE");
+        verify(outbox).requeueSubmission("bt_replay");
+    }
+
+    @Test
+    void replayReturnsConflictWhenRunIsNotQueued() throws Exception {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, objectMapper);
+        mockMvc = MockMvcBuilders.standaloneSetup(new BacktestRunController(service, true, permissions))
+                .setControllerAdvice(new BacktestExceptionHandler(),
+                        new com.helix.quant.system.AuthorizationExceptionHandler())
+                .build();
+        BacktestRunSnapshot failed = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.FAILED, 100, "failed",
+                "idem-original", Map.of(), java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(java.util.Optional.of(failed));
+
+        mockMvc.perform(post("/api/v1/backtests/bt_replay/replay")
+                        .header("X-Helix-User-Id", "user-1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BACKTEST_REPLAY_NOT_ALLOWED"));
+
+        verify(outbox, never()).requeueSubmission(any());
+    }
+
+    @Test
+    void replayRequiresBacktestCreatePermission() throws Exception {
+        org.mockito.Mockito.doThrow(new com.helix.quant.entitlement.PermissionDeniedException("BACKTEST_CREATE"))
+                .when(permissions).requirePermission("user-1", "BACKTEST_CREATE");
+
+        mockMvc.perform(post("/api/v1/backtests/bt_replay/replay")
+                        .header("X-Helix-User-Id", "user-1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PERMISSION_DENIED"));
+
+        verify(repository, never()).findByIdForUpdate(any());
     }
 
     private static CreateBacktestRequest request() {

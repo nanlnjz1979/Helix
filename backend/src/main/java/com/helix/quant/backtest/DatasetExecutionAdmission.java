@@ -48,11 +48,14 @@ final class DatasetExecutionAdmission {
             "industryIndex", "cn-sw-industry",
             "marketIndexDaily", "cn-index-daily",
             "indexConstituents", "cn-index-daily",
+            // 申万二级行业拥挤度：固定当前成分回溯，时点限制由结果 warning 显式声明。
+            "industryCongestion", "cn-sw-congestion",
             // 财务指标：按报告可见日 as-of 合并，不进行情面板。
             "financialMetrics", "cn-stock-financials");
     private static final Set<String> ALLOWED_AUXILIARY_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
-            "marketIndexDaily", "indexConstituents", "financialMetrics");
+            "marketIndexDaily", "indexConstituents", "industryCongestion",
+            "financialMetrics");
 
     private final BacktestCatalogRepository catalog;
     private final DatasetAuthorizationChecker authorizations;
@@ -441,8 +444,16 @@ final class DatasetExecutionAdmission {
                 || !dataset.version().equals(String.valueOf(manifest.get("releaseVersion")))) {
             throw new BacktestValidationException("辅助数据集 Manifest 身份与目录不一致");
         }
+        // 财务是 as-of 数据集：最后一期报告可见后，后续交易日按最近一期前向
+        // 结转，coverage.end 只是「最近可见报告日」，不是可回测的最后一天。
+        // 若仍按终点校验，回测会被凭空截短一到三个月。其它辅助数据集是逐日
+        // 快照，终点必须覆盖整个请求区间。
+        // 这里按角色判断而不是读 pointInTime 标记：财务的 as-of 语义由
+        // QWeSDK 的 load_financial_metrics 固定，历史登记版本可能仍标记为
+        // false（2026-10-29 的 cn-stock-financials 就是如此）。
+        boolean asOfFinancials = "financialMetrics".equals(role);
         if (request.dateRange().start().isBefore(dataset.coverageStart())
-                || request.dateRange().end().isAfter(dataset.coverageEnd())) {
+                || (!asOfFinancials && request.dateRange().end().isAfter(dataset.coverageEnd()))) {
             throw new BacktestValidationException(
                     "dateRange 超出辅助数据集 " + dataset.id() + " 覆盖范围");
         }
@@ -469,11 +480,10 @@ final class DatasetExecutionAdmission {
     }
 
     private AuxiliaryDatasetSummary toAuxiliarySummary(String role, DatasetVersionRecord dataset) {
-        // 时点安全由数据集自己声明：指数成分看 indexConstituents，
-        // 财务指标看 financials（带 visible_date，按可见日 as-of 合并即为时点安全）。
-        String pointInTimeKey = "financialMetrics".equals(role) ? "financials" : "indexConstituents";
-        boolean pointInTime = dataset.pointInTime() != null
-                && Boolean.TRUE.equals(dataset.pointInTime().get(pointInTimeKey));
+        // 时点安全由数据集自己声明：指数成分看 indexConstituents，财务指标看
+        // financials（带 visible_date，按可见日 as-of 合并即为时点安全），
+        // 行业拥挤度看 industryCongestion（当前成分固定回溯）。
+        boolean pointInTime = isPointInTime(dataset, role);
         Map<String, String> coverage = Map.of(
                 "start", dataset.coverageStart().toString(),
                 "end", dataset.coverageEnd().toString());
@@ -510,6 +520,17 @@ final class DatasetExecutionAdmission {
                 executionMappings,
                 sourceCutoffs == null ? null : storageMode,
                 sourceCutoffs);
+    }
+
+    /** 数据集对某个辅助角色是否声明了时点安全语义。 */
+    private boolean isPointInTime(DatasetVersionRecord dataset, String role) {
+        String pointInTimeKey = switch (role) {
+            case "financialMetrics" -> "financials";
+            case "industryCongestion" -> "industryCongestion";
+            default -> "indexConstituents";
+        };
+        return dataset.pointInTime() != null
+                && Boolean.TRUE.equals(dataset.pointInTime().get(pointInTimeKey));
     }
 
     private Map<String, String> stringMap(Object value, String field) {

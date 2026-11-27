@@ -63,16 +63,30 @@ public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository 
     @Override
     public void upsertEquityPoint(String sessionId, LocalDate tradeDate, BigDecimal cash, BigDecimal positionValue,
                                   BigDecimal totalValue, BigDecimal dailyReturn) {
+        upsertEquityPointWithBenchmark(sessionId, tradeDate, cash, positionValue, totalValue, dailyReturn, null);
+    }
+
+    /**
+     * 写入当日净值点与基准日收益。
+     *
+     * <p>基准收益允许为 null：Worker 取不到指数时不影响推进成功，
+     * 页面据此显示「本次推进无基准数据」而不是把超额收益算成 0。</p>
+     */
+    @Override
+    public void upsertEquityPointWithBenchmark(String sessionId, LocalDate tradeDate, BigDecimal cash,
+                                                 BigDecimal positionValue, BigDecimal totalValue,
+                                                 BigDecimal dailyReturn, BigDecimal benchmarkDailyReturn) {
         jdbc.update("""
                 INSERT INTO simulator_equity_curve
-                (session_id, trade_date, cash, position_value, total_value, daily_return)
-                VALUES (?, ?, ?, ?, ?, ?)
+                (session_id, trade_date, cash, position_value, total_value, daily_return, benchmark_daily_return)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (session_id, trade_date) DO UPDATE SET
                     cash = EXCLUDED.cash,
                     position_value = EXCLUDED.position_value,
                     total_value = EXCLUDED.total_value,
-                    daily_return = EXCLUDED.daily_return
-                """, sessionId, tradeDate, cash, positionValue, totalValue, dailyReturn);
+                    daily_return = EXCLUDED.daily_return,
+                    benchmark_daily_return = EXCLUDED.benchmark_daily_return
+                """, sessionId, tradeDate, cash, positionValue, totalValue, dailyReturn, benchmarkDailyReturn);
     }
 
     // 风险事件 id 由 advanceId + 序号确定性拼接，重复回调经 ON CONFLICT DO NOTHING 天然去重
@@ -180,7 +194,7 @@ public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository 
     @Override
     public List<Map<String, Object>> listEquityCurve(String sessionId) {
         return jdbc.query("""
-                SELECT trade_date, cash, position_value, total_value, daily_return
+                SELECT trade_date, cash, position_value, total_value, daily_return, benchmark_daily_return
                 FROM simulator_equity_curve
                 WHERE session_id = ?
                 ORDER BY trade_date
@@ -191,8 +205,28 @@ public class JdbcSimulatorLedgerRepository implements SimulatorLedgerRepository 
             point.put("positionValue", rs.getBigDecimal("position_value"));
             point.put("totalValue", rs.getBigDecimal("total_value"));
             point.put("dailyReturn", rs.getBigDecimal("daily_return"));
+            // 基准日收益可能为 null：旧数据与取不到基准的推进都没有它。
+            point.put("benchmarkDailyReturn", rs.getBigDecimal("benchmark_daily_return"));
             return point;
         }, sessionId);
+    }
+
+    @Override
+    public List<SimulatorLedgerRepository.DailyTradeAggregate> listDailyTradeAggregates(
+            String sessionId, LocalDate from, LocalDate to) {
+        // 只统计真实成交行；side 由撮合写入，取值 buy/sell，未知值计入 sell 会失真，故排除。
+        return jdbc.query("""
+                SELECT trade_date,
+                       COUNT(*) FILTER (WHERE side = 'buy') AS buy_count,
+                       COUNT(*) FILTER (WHERE side = 'sell') AS sell_count
+                FROM simulator_trades
+                WHERE session_id = ? AND trade_date >= ? AND trade_date <= ?
+                GROUP BY trade_date
+                ORDER BY trade_date
+                """, (rs, rowNum) -> new SimulatorLedgerRepository.DailyTradeAggregate(
+                rs.getObject("trade_date", LocalDate.class),
+                rs.getInt("buy_count"),
+                rs.getInt("sell_count")), sessionId, from, to);
     }
 
     @Override

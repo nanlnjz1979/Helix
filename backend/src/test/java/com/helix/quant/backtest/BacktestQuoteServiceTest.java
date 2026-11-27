@@ -110,6 +110,48 @@ class BacktestQuoteServiceTest {
     }
 
     @Test
+    void acceptsScriptOnlyStrategyWhenEntryPointIsScript() {
+        // 入口感知校验：纯 main(runtime) 脚本策略不应被回调式入口的校验误拒。
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        when(query.getEntitlements("usr_1")).thenReturn(entitlement(Map.of("basePoints", 1)));
+        when(query.getPointsAccount("usr_1")).thenReturn(new PointsAccountSummary(
+                "pts_usr_1", "POINT", new BigDecimal("42"), BigDecimal.ZERO, BigDecimal.ZERO));
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = "def main(runtime):\n    return None\n";
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(strategy(code)));
+        DatasetFixture dataset = dataset("cn-etf-daily", "CN_A_ETF", true);
+        when(catalog.findDatasetVersion("cn-etf-daily", "v1"))
+                .thenReturn(Optional.of(dataset.record()));
+        CreateBacktestRequest base = request(dataset, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3));
+        CreateBacktestRequest scriptRequest = new CreateBacktestRequest("sv_1", Map.of(), List.of("510050"),
+                base.dataset(), base.dateRange(), base.initialCapital(), null,
+                null, null, "qwesdk_script", "none");
+
+        BacktestQuote quote = new BacktestQuoteService(query, catalog).quote("usr_1", scriptRequest);
+
+        assertThat(quote).isNotNull();
+        assertThat(quote.quotedPoints()).isPositive();
+    }
+
+    @Test
+    void rejectsScriptEntryWhenSourceOnlyHasCallbacks() {
+        // 沿用旧别名时也必须按脚本入口校验，防止入口形态与源码不一致。
+        EntitlementQueryService query = mock(EntitlementQueryService.class);
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        String code = "def initialize(context):\n    pass\n\ndef handle_data(context, data):\n    pass\n";
+        when(catalog.findStrategyVersion("sv_1")).thenReturn(Optional.of(strategy(code)));
+        CreateBacktestRequest base = request(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 3),
+                new BigDecimal("100000"));
+        CreateBacktestRequest legacyScriptRequest = new CreateBacktestRequest("sv_1", Map.of(),
+                base.symbols(), base.dataset(), base.dateRange(), base.initialCapital(), base.benchmark(),
+                null, null, "qwesdk_script_v1");
+
+        assertThatThrownBy(() -> new BacktestQuoteService(query, catalog).quote("usr_1", legacyScriptRequest))
+                .isInstanceOf(BacktestValidationException.class)
+                .hasMessage("脚本策略源码必须提供 main(runtime)");
+    }
+
+    @Test
     void rejectsAQuoteForDeletedStrategyBeforeReadingEntitlements() {
         EntitlementQueryService query = mock(EntitlementQueryService.class);
         BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);

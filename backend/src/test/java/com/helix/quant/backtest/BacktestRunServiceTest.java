@@ -417,6 +417,92 @@ class BacktestRunServiceTest {
     }
 
     @Test
+    void replayRequeuesOriginalSubmissionWithoutCreatingOrRewritingTheRun() {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, new ObjectMapper());
+        Map<String, Object> snapshot = Map.of("strategyVersionId", "sv-1", "symbols", List.of("000001.SZ"));
+        BacktestRunSnapshot queued = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.QUEUED, 0, "queued",
+                "idem-original", snapshot, OffsetDateTime.now(ZoneOffset.UTC),
+                new BigDecimal("10"), new BigDecimal("10"), 7, OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(Optional.of(queued));
+        when(outbox.requeueSubmission("bt_replay")).thenReturn(true);
+
+        BacktestRunResponse response = service.replay("user-1", "bt_replay");
+
+        assertThat(response.runId()).isEqualTo("bt_replay");
+        assertThat(response.status()).isEqualTo(BacktestRunStatus.QUEUED);
+        assertThat(response.idempotencyKey()).isEqualTo("idem-original");
+        assertThat(response.requestSnapshot()).isSameAs(snapshot);
+        assertThat(response.quotedPoints()).isEqualByComparingTo("10");
+        assertThat(response.heldPoints()).isEqualByComparingTo("10");
+        verify(outbox).requeueSubmission("bt_replay");
+        verify(repository, never()).insert(any(BacktestRunSnapshot.class));
+        verify(repository, never()).markQueued(anyString(), any(ExecutionGatewaySubmission.class));
+    }
+
+    @Test
+    void replayIsSafeToRequestRepeatedlyForTheSameQueuedRun() {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, new ObjectMapper());
+        BacktestRunSnapshot queued = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.QUEUED, 0, "queued",
+                "idem-original", Map.of("strategyVersionId", "sv-1"),
+                OffsetDateTime.now(ZoneOffset.UTC));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(Optional.of(queued));
+        when(outbox.requeueSubmission("bt_replay")).thenReturn(true);
+
+        service.replay("user-1", "bt_replay");
+        service.replay("user-1", "bt_replay");
+
+        verify(outbox, times(2)).requeueSubmission("bt_replay");
+        verify(repository, never()).insert(any(BacktestRunSnapshot.class));
+    }
+
+    @Test
+    void replayHidesAnotherOwnersRun() {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, new ObjectMapper());
+        BacktestRunSnapshot queued = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.QUEUED, 0, "queued",
+                "idem-original", Map.of(), OffsetDateTime.now(ZoneOffset.UTC));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(Optional.of(queued));
+
+        assertThatThrownBy(() -> service.replay("user-2", "bt_replay"))
+                .isInstanceOf(BacktestNotFoundException.class);
+        verify(outbox, never()).requeueSubmission(anyString());
+    }
+
+    @Test
+    void replayRejectsRunThatIsNoLongerQueued() {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, new ObjectMapper());
+        BacktestRunSnapshot failed = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.FAILED, 100, "failed",
+                "idem-original", Map.of(), OffsetDateTime.now(ZoneOffset.UTC));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(Optional.of(failed));
+
+        assertThatThrownBy(() -> service.replay("user-1", "bt_replay"))
+                .isInstanceOf(BacktestReplayConflictException.class);
+        verify(outbox, never()).requeueSubmission(anyString());
+    }
+
+    @Test
+    void replayFailsClearlyWhenOriginalSubmissionEventIsMissing() {
+        OutboxEventRepository outbox = mock(OutboxEventRepository.class);
+        service = new BacktestRunService(repository, null, outbox, new ObjectMapper());
+        BacktestRunSnapshot queued = new BacktestRunSnapshot(
+                "bt_replay", "user-1", "sv-1", BacktestRunStatus.QUEUED, 0, "queued",
+                "idem-original", Map.of(), OffsetDateTime.now(ZoneOffset.UTC));
+        when(repository.findByIdForUpdate("bt_replay")).thenReturn(Optional.of(queued));
+        when(outbox.requeueSubmission("bt_replay")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.replay("user-1", "bt_replay"))
+                .isInstanceOf(BacktestReplayConflictException.class)
+                .hasMessageContaining("原始提交事件不存在");
+    }
+
+    @Test
     void onlyOwnerCanReadRun() {
         BacktestRunSnapshot existing = snapshot("bt_existing", "user-1", "idem-123");
         when(repository.findByIdForOwner("bt_existing", "user-2")).thenReturn(Optional.empty());

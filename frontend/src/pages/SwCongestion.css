@@ -30,6 +30,20 @@
   margin: 0 0 4px !important;
 }
 
+.sw-congestion-level-radio {
+  flex: 0 0 auto;
+}
+
+.sw-congestion-header .ant-space {
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .sw-congestion-header .ant-space {
+    width: 100%;
+  }
+}
+
 .sw-congestion-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

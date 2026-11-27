@@ -3,6 +3,8 @@ package com.helix.quant.simulator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.backtest.BacktestResult;
+import com.helix.quant.backtest.BacktestResultRepository;
 import com.helix.quant.backtest.BacktestRunRepository;
 import com.helix.quant.backtest.BacktestRunSnapshot;
 import com.helix.quant.backtest.BacktestRunStatus;
@@ -18,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,12 +40,93 @@ class SimulatorSessionServiceTest {
     @Mock SimulatorSessionRepository sessions;
     @Mock BacktestRunRepository backtests;
     @Mock BacktestCatalogRepository catalog;
+    @Mock BacktestResultRepository results;
 
     private SimulatorSessionService service;
 
     @BeforeEach
     void setUp() {
-        service = new SimulatorSessionService(sessions, backtests, catalog);
+        service = new SimulatorSessionService(sessions, backtests, catalog, null, null, results);
+        lenient().when(results.findByRunId("bt_1")).thenReturn(Optional.of(backtestResult(
+                Map.of("resolvedSymbols", List.of("000001", "000002")))));
+    }
+
+    @Test
+    void freezesResolvedSymbolsParametersAndV2StrategyContext() {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2023, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
+
+        ArgumentCaptor<SimulatorSessionRecord> captor = ArgumentCaptor.forClass(SimulatorSessionRecord.class);
+        verify(sessions).insert(captor.capture());
+        SimulatorSessionRecord created = captor.getValue();
+        assertThat(created.symbols()).containsExactly("000001", "000002");
+        assertThat(created.parameters()).containsEntry("beforeStartDays", 300)
+                .containsEntry("entryWindow", 20);
+        assertThat(created.dataset())
+                .containsEntry("frozenSourceVersion", "1")
+                .containsEntry("frozenManifestHash", "sha256:x");
+        assertThat(strategyContext(created))
+                .containsEntry("contextStateVersion", "2.0")
+                .containsEntry("priceWarmupStartDate", "2023-03-08")
+                .containsEntry("frozenSymbols", List.of("000001", "000002"));
+    }
+
+    @Test
+    void rejectsSourceResultWithoutResolvedSymbols() {
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
+        when(results.findByRunId("bt_1")).thenReturn(Optional.of(backtestResult(Map.of())));
+
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("resolvedSymbols");
+        verify(sessions, never()).insert(any());
+    }
+
+    @Test
+    void rejectsSourceSnapshotWithoutStrategyCapabilities() {
+        Map<String, Object> snapshot = new LinkedHashMap<>(succeededRun().requestSnapshot());
+        snapshot.remove("parameterSchema");
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(runWithSnapshot(snapshot)));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2023, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("strategyStateContractVersion");
+        verify(sessions, never()).insert(any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rejectsSourceCapabilitiesWithoutPositionLedger() {
+        Map<String, Object> snapshot = new LinkedHashMap<>(succeededRun().requestSnapshot());
+        Map<String, Object> capabilities = new LinkedHashMap<>(
+                (Map<String, Object>) snapshot.get("parameterSchema"));
+        capabilities.put("declaredStateKeys", List.of(Map.of(
+                "key", "custom_state", "role", "custom", "positionsPath", "positions")));
+        snapshot.put("parameterSchema", capabilities);
+        when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(runWithSnapshot(snapshot)));
+        when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
+                LocalDate.of(2023, 1, 1),
+                LocalDate.of(2026, 10, 2),
+                LocalDate.of(2026, 10, 1))));
+
+        assertThatThrownBy(() -> service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null)))
+                .isInstanceOf(SimulatorValidationException.class)
+                .hasMessageContaining("positionLedger");
+        verify(sessions, never()).insert(any());
     }
 
     @Test
@@ -69,41 +154,40 @@ class SimulatorSessionServiceTest {
     }
 
     @Test
-    void rejectsDefaultStartBeyondLatestComplete() {
-        // backtest end = latestComplete = 2026-10-01 (Thu) → 默认开始日 2026-10-02，超出最新完整日。
-        //
-        // 以前这里会放行（注释写「等数据就绪再推进」），但数据集版本不可变，会话建成后
-        // 永远锁在旧版本上，等数据发布新版本也用不上 —— 只会造出推不动的会话。
-        // 现在改为创建时直接拦下，并说明后续该怎么做。
+    void allowsDefaultStartBeyondCurrentLatestCompleteUntilDataIsPublished() {
+        // backtest end = latestComplete = 2026-10-01 (Thu) → 默认开始日 2026-10-02，
+        // 先允许创建，待该日行情发布后再由推进流程继续执行。
         when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun(
                 Map.of("start", "2026-09-01", "end", "2026-10-01"))));
         when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
                 LocalDate.of(2024, 1, 1),
                 LocalDate.of(2026, 10, 2),
                 LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThatThrownBy(() -> service.create("owner-1",
-                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null)))
-                .isInstanceOf(SimulatorValidationException.class)
-                .hasMessageContaining("2026-10-02")
-                .hasMessageContaining("最新完整交易日 2026-10-01")
-                .hasMessageContaining("重建会话");
-        verify(sessions, never()).insert(any());
+        SimulatorSessionResponse response = service.create("owner-1",
+                new CreateSimulatorSessionRequest("bt_1", null, SimulatorSessionService.AGREEMENT_VERSION, null));
+
+        assertThat(response.startDate()).isEqualTo(LocalDate.of(2026, 10, 2));
+        assertThat(response.status()).isEqualTo("CREATED");
+        verify(sessions).insert(any());
     }
 
     @Test
-    void rejectsExplicitStartDateAfterLatestComplete() {
+    void allowsExplicitStartDateAfterCurrentLatestComplete() {
         when(backtests.findByIdForOwner("bt_1", "owner-1")).thenReturn(Optional.of(succeededRun()));
         when(catalog.findDatasetVersion("V", "1")).thenReturn(Optional.of(dataset(
                 LocalDate.of(2024, 1, 1),
                 LocalDate.of(2026, 10, 2),
                 LocalDate.of(2026, 10, 1))));
+        when(sessions.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThatThrownBy(() -> service.create("owner-1",
+        SimulatorSessionResponse response = service.create("owner-1",
                 new CreateSimulatorSessionRequest("bt_1", LocalDate.of(2026, 10, 2),
-                        SimulatorSessionService.AGREEMENT_VERSION, null)))
-                .isInstanceOf(SimulatorValidationException.class)
-                .hasMessageContaining("最新完整交易日");
+                        SimulatorSessionService.AGREEMENT_VERSION, null));
+
+        assertThat(response.startDate()).isEqualTo(LocalDate.of(2026, 10, 2));
+        verify(sessions).insert(any());
     }
 
     @Test
@@ -274,21 +358,50 @@ class SimulatorSessionServiceTest {
     }
 
     private BacktestRunSnapshot succeededRun(Map<String, String> dateRange) {
+        Map<String, Object> capabilities = Map.of(
+                "strategyStateContractVersion", "2.0",
+                "declaredStateKeys", List.of(Map.of(
+                        "key", "turtle_state",
+                        "role", "positionLedger",
+                        "positionsPath", "positions")),
+                "requiredIndicatorDays", 200,
+                "auxiliaryWarmupDays", 500);
         Map<String, Object> snapshot = Map.ofEntries(
                 Map.entry("strategyName", "趋势策略"),
                 Map.entry("strategyCode", "def initialize(context):\n    pass\ndef handle_data(context, data):\n    pass\n"),
                 Map.entry("strategyCodeHash", "sha256:abc"),
                 Map.entry("strategyEntryPoint", "qwesdk_callback_v1"),
                 Map.entry("symbols", List.of("000651")),
+                Map.entry("parameters", Map.of("beforeStartDays", 300, "entryWindow", 20)),
+                Map.entry("parameterSchema", capabilities),
                 Map.entry("initialCapital", "100000"),
                 Map.entry("dataset", Map.of("id", "V", "version", "1", "manifestHash", "sha256:x", "adjustmentMode", "qfq")),
                 Map.entry("dateRange", dateRange),
                 Map.entry("costModel", Map.of()),
                 Map.entry("riskRuleSet", Map.of()),
+                Map.entry("benchmark", "000300.SH"),
+                Map.entry("executionAdjustmentMode", "none"),
                 Map.entry("runtime", Map.of("qwesdkVersion", "1.0.4")));
         return new BacktestRunSnapshot(
                 "bt_1", "owner-1", "sv-1", BacktestRunStatus.SUCCEEDED, 100, "completed", "idem",
                 snapshot, OffsetDateTime.now(ZoneOffset.UTC));
+    }
+
+    private BacktestRunSnapshot runWithSnapshot(Map<String, Object> snapshot) {
+        return new BacktestRunSnapshot(
+                "bt_1", "owner-1", "sv-1", BacktestRunStatus.SUCCEEDED, 100, "completed", "idem",
+                snapshot, OffsetDateTime.now(ZoneOffset.UTC));
+    }
+
+    private BacktestResult backtestResult(Map<String, Object> runtime) {
+        return new BacktestResult(
+                "result-1", "bt_1", "1.0", "succeeded", OffsetDateTime.now(ZoneOffset.UTC),
+                Map.of(), Map.of(), Map.of(), runtime, "sha256:result");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> strategyContext(SimulatorSessionRecord session) {
+        return (Map<String, Object>) session.portfolioState().get("strategyContext");
     }
 
     private DatasetVersionRecord dataset(LocalDate coverageStart, LocalDate coverageEnd, LocalDate latestComplete) {

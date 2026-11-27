@@ -60,7 +60,9 @@ class SimulatorCatchUpJobServiceTest {
         when(sessions.findByIdForOwner("sims_1", "owner-1"))
                 .thenReturn(Optional.of(session(LocalDate.of(2026, 10, 12))));
         when(jobs.findActiveBySession("sims_1")).thenReturn(Optional.empty());
-        when(advances.plannedCatchUpDates(any(SimulatorSessionRecord.class), eq(20))).thenReturn(List.of());
+        // 不传 maxDays 时用的是服务端默认上限；用常量引用，改上限时这条用例不会断。
+        when(advances.plannedCatchUpDates(any(SimulatorSessionRecord.class),
+                eq(SimulatorAdvanceService.MAX_CATCH_UP_DAYS))).thenReturn(List.of());
         when(jobs.insert(any())).thenAnswer(call -> call.getArgument(0));
 
         SimulatorCatchUpJobCreateResponse response = service.create("owner-1", "sims_1", null);

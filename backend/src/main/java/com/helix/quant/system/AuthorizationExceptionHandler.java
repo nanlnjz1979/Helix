@@ -5,6 +5,7 @@ import com.helix.quant.entitlement.EntitlementLimitExceededException;
 import com.helix.quant.entitlement.DatasetAuthorizationDeniedException;
 import com.helix.quant.entitlement.EntitlementQuotaExceededException;
 import com.helix.quant.backtest.BacktestCancellationConflictException;
+import com.helix.quant.backtest.BacktestReplayConflictException;
 import com.helix.quant.backtest.BacktestRetryConflictException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -54,6 +55,13 @@ public class AuthorizationExceptionHandler {
     public ResponseEntity<ErrorResponse> retryConflict(BacktestRetryConflictException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ErrorResponse("BACKTEST_RETRY_NOT_ALLOWED", exception.getMessage(),
+                        UUID.randomUUID().toString()));
+    }
+
+    @ExceptionHandler(BacktestReplayConflictException.class)
+    public ResponseEntity<ErrorResponse> replayConflict(BacktestReplayConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse("BACKTEST_REPLAY_NOT_ALLOWED", exception.getMessage(),
                         UUID.randomUUID().toString()));
     }
 

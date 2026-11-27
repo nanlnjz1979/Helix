@@ -336,6 +336,15 @@ function normalizeBacktestPage(page: components['schemas']['PageBacktest']): com
   return { ...page, items: (page.items || []).map(normalizeBacktestStatus) };
 }
 
+export type SimulationEligibility = {
+  runId: string;
+  eligible: boolean;
+  runStatus: string;
+  stateOwnership: string;
+  blockers: Array<{ code: string; message: string }>;
+  capabilities?: Record<string, unknown>;
+};
+
 export const typedBacktestClient = {
   listRuns(
     query: BacktestListQuery = {}
@@ -380,6 +389,24 @@ export const typedBacktestClient = {
       }),
       'run',
       normalizeBacktestStatus
+    );
+  },
+  checkSimulationEligibility(
+    runId: string,
+    developmentUserId?: string
+  ): Promise<SimulationEligibility> {
+    return readTypedResponse<SimulationEligibility>(
+      (helixApi as unknown as {
+        GET: (path: string, init: Record<string, unknown>) => Promise<{
+          data?: SimulationEligibility;
+          error?: unknown;
+          response: Response;
+        }>;
+      }).GET('/api/v1/backtests/{runId}/simulation-eligibility', {
+        params: { path: { runId } },
+        headers: developmentUserHeaders(developmentUserId)
+      }),
+      'Simulation eligibility request'
     );
   },
   getLogs(
@@ -645,7 +672,7 @@ export const typedSimulatorClient = {
   },
   catchUp(
     sessionId: string,
-    maxDays = 20
+    maxDays = 250
   ): Promise<components['schemas']['SimulatorCatchUpResponse']> {
     return readTypedResponse(
       helixApi.POST('/api/v1/simulator/sessions/{sessionId}/advances:catchUp', {
@@ -656,7 +683,7 @@ export const typedSimulatorClient = {
   },
   createCatchUpJob(
     sessionId: string,
-    maxDays = 20
+    maxDays = 250
   ): Promise<components['schemas']['SimulatorCatchUpJobCreateResponse']> {
     return readTypedResponse(
       helixApi.POST('/api/v1/simulator/sessions/{sessionId}/catch-up-jobs', {
@@ -730,6 +757,25 @@ export const typedSimulatorClient = {
         params: { path: { sessionId } }
       }),
       'List simulator risk events request'
+    );
+  },
+  /**
+   * 交易日时间轴：逐日给出「是否交易日 / 推进到没有 / 当日买卖笔数 / 当日权益与收益率」。
+   * 前端据此渲染交易日轴，不需要自己按工作日推算（周末与法定节假日会算错）。
+   */
+  getTimeline(
+    sessionId: string,
+    from?: string,
+    to?: string
+  ): Promise<components['schemas']['SimulatorTimeline']> {
+    return readTypedResponse(
+      helixApi.GET('/api/v1/simulator/sessions/{sessionId}/timeline', {
+        params: {
+          path: { sessionId },
+          query: { ...(from ? { from } : {}), ...(to ? { to } : {}) }
+        }
+      }),
+      'Get simulator timeline request'
     );
   }
 };

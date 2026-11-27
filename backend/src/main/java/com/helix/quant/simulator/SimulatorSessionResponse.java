@@ -29,7 +29,12 @@ public record SimulatorSessionResponse(
         // 该数据集当前最新就绪版本的「最新完整交易日」。
         // 与 dataset.latestCompleteTradingDate（会话冻结版本的快照值）不同：会话会跟随更新的
         // 数据集版本推进，前端估算「推进到最新」范围时必须按这个值，否则预览比实际能推的天数少。
-        LocalDate latestCompleteTradingDate) {
+        LocalDate latestCompleteTradingDate,
+        // 后端按交易日历计算的下一可推进交易日；日历不可用时为 null。
+        LocalDate nextTradeDate,
+        // 下一交易日的可用状态：READY / WAITING_FOR_DATA / CAUGHT_UP / CALENDAR_UNAVAILABLE /
+        // OUT_OF_COVERAGE / PROJECTED / NO_OPEN_DAY。日历不可用或缺失时为 null。
+        String nextTradeDateStatus) {
 
     /** 来源回测的日期区间。 */
     public record SourceDateRange(LocalDate start, LocalDate end) {
@@ -47,6 +52,20 @@ public record SimulatorSessionResponse(
      */
     public static SimulatorSessionResponse from(SimulatorSessionRecord session,
                                                  LocalDate latestCompleteTradingDate) {
+        return from(session, latestCompleteTradingDate, null, null);
+    }
+
+    /**
+     * 构造响应，并带上该数据集当前最新就绪版本的最新完整交易日与下一交易日信息。
+     *
+     * @param latestCompleteTradingDate 最新就绪版本的完整交易日；拿不到时回退为会话冻结版本的值
+     * @param nextTradeDate             后端按交易日历计算的下一可推进交易日；日历不可用时为 null
+     * @param nextTradeDateStatus       {@code nextTradeDate} 的可用状态；日历不可用时为错误状态枚举
+     */
+    public static SimulatorSessionResponse from(SimulatorSessionRecord session,
+                                                LocalDate latestCompleteTradingDate,
+                                                LocalDate nextTradeDate,
+                                                String nextTradeDateStatus) {
         BigDecimal cash = null;
         if (session.portfolioState() != null && session.portfolioState().get("cash") != null) {
             cash = new BigDecimal(String.valueOf(session.portfolioState().get("cash")));
@@ -72,6 +91,6 @@ public record SimulatorSessionResponse(
                 session.agreementVersion(), session.createdAt(), session.updatedAt(), session.sourceStrategyName(),
                 session.sourceDateRangeStart() == null && session.sourceDateRangeEnd() == null ? null
                         : new SourceDateRange(session.sourceDateRangeStart(), session.sourceDateRangeEnd()),
-                latest);
+                latest, nextTradeDate, nextTradeDateStatus);
     }
 }

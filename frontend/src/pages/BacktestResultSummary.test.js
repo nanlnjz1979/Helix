@@ -12,6 +12,9 @@ jest.mock('echarts-for-react', () => {
   const React = require('react');
   return function MockChart({ onChartReady, onEvents, option, style }) {
     const dates = option?.xAxis?.data || [];
+    const zrHandlers = React.useRef({});
+    const datesRef = React.useRef(dates);
+    datesRef.current = dates;
     const isReturnCandle = option?.series?.some(({ type }) => type === 'candlestick');
     const treemapSeries = option?.series?.find(({ type }) => type === 'treemap');
     const treemapItems = treemapSeries?.data || [];
@@ -26,7 +29,15 @@ jest.mock('echarts-for-react', () => {
       onChartReady?.({
         group: undefined,
         dispatchAction: jest.fn(),
-        getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] })
+        getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
+        getZr: () => ({
+          on: (event, handler) => { zrHandlers.current[event] = handler; }
+        }),
+        convertToPixel: (_finder, value) => {
+          const index = datesRef.current.indexOf(value);
+          return index < 0 ? NaN : 400 + index * 100;
+        },
+        convertFromPixel: (_finder, value) => (Number(value) - 400) / 100
       });
     }, [onChartReady]);
     return (
@@ -51,8 +62,12 @@ jest.mock('echarts-for-react', () => {
         style={style}
       >
         {isReturnCandle && <span data-testid="return-candle-axis-label">{option.yAxis.axisLabel.formatter(0.05)}</span>}
-        {typeof onEvents?.click === 'function' && dates.map((date) => (
-          <button key={date} type="button" onClick={() => onEvents.click({ name: date })}>
+        {isReturnCandle && dates.map((date, index) => (
+          <button
+            key={date}
+            type="button"
+            onClick={() => zrHandlers.current.click?.({ offsetX: 400 + index * 100 + 40, offsetY: 20 })}
+          >
             {`K线 ${date}`}
           </button>
         ))}

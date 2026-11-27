@@ -9,6 +9,12 @@ import java.util.List;
  */
 public interface OutboxEventRepository {
     void insert(OutboxEvent event);
+    /**
+     * Re-arm the original submission event for a run without creating a new event or run.
+     *
+     * @return whether a matching submission event exists
+     */
+    boolean requeueSubmission(String runId);
     List<OutboxEvent> claimPending(int limit);
     void markPublished(String eventId, ExecutionGatewaySubmission submission);
     void markProcessed(String eventId);

@@ -5,8 +5,8 @@ import backtestShot from '../../assets/help/help-2-backtest.png';
 import runsShot from '../../assets/help/help-3-runs.png';
 
 // 内容依据：
-//   策略/回测字段、提交行为 -> docs/current/Helix量化管理需求文档.md §6.1、§6.3
-//   状态机                 -> docs/current/术语与错误码字典.md §2
+//   策略/回测字段、提交行为 -> docs/Helix-设计文档.html（Helix量化管理需求文档）§6.1、§6.3
+//   状态机                 -> docs/Helix-设计文档.html（术语与错误码字典）§2
 //   积分报价/冻结/结算      -> 同需求文档 §6.7.4
 // 只写有依据的内容，不承诺数据时效、不描述未实现的功能。
 const CHECKLIST = [

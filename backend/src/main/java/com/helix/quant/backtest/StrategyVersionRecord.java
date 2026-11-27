@@ -20,35 +20,47 @@ public record StrategyVersionRecord(
         String templateVersionId,
         String code,
         String strategyName,
-        boolean strategyDeleted) {
+        boolean strategyDeleted,
+        Map<String, Object> executionCapabilities) {
     public StrategyVersionRecord(String id, String strategyId, String ownerId, int versionNo,
                                  String codeHash, String status, Map<String, Object> parameterSchema,
                                  String templateVersionId, String code, String strategyName) {
         this(id, strategyId, ownerId, versionNo, codeHash, status, parameterSchema,
-                templateVersionId, code, strategyName, false);
+                templateVersionId, code, strategyName, false, null);
+    }
+
+    public StrategyVersionRecord(String id, String strategyId, String ownerId, int versionNo,
+                                 String codeHash, String status, Map<String, Object> parameterSchema,
+                                 String templateVersionId, String code, String strategyName,
+                                 boolean strategyDeleted) {
+        this(id, strategyId, ownerId, versionNo, codeHash, status, parameterSchema,
+                templateVersionId, code, strategyName, strategyDeleted, null);
     }
 
     public StrategyVersionRecord(String id, String strategyId, String ownerId, int versionNo,
                                  String codeHash, String status, Map<String, Object> parameterSchema,
                                  String templateVersionId, String code) {
         this(id, strategyId, ownerId, versionNo, codeHash, status, parameterSchema,
-                templateVersionId, code, null, false);
+                templateVersionId, code, null, false, null);
     }
 
     public StrategyVersionRecord(String id, String strategyId, int versionNo, String codeHash,
                                  String status, Map<String, Object> parameterSchema) {
-        this(id, strategyId, null, versionNo, codeHash, status, parameterSchema, null, null, null, false);
+        this(id, strategyId, null, versionNo, codeHash, status, parameterSchema,
+                null, null, null, false, null);
     }
 
     public StrategyVersionRecord(String id, String strategyId, int versionNo, String codeHash,
                                  String status, Map<String, Object> parameterSchema,
                                  String templateVersionId) {
-        this(id, strategyId, null, versionNo, codeHash, status, parameterSchema, templateVersionId, null, null, false);
+        this(id, strategyId, null, versionNo, codeHash, status, parameterSchema,
+                templateVersionId, null, null, false, null);
     }
 
     public StrategyVersionRecord(String id, String strategyId, int versionNo, String codeHash,
                                  String status, Map<String, Object> parameterSchema,
                                  String templateVersionId, String code) {
-        this(id, strategyId, null, versionNo, codeHash, status, parameterSchema, templateVersionId, code, null, false);
+        this(id, strategyId, null, versionNo, codeHash, status, parameterSchema,
+                templateVersionId, code, null, false, null);
     }
 }

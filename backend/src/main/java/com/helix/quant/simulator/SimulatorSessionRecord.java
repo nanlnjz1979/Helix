@@ -41,5 +41,41 @@ public record SimulatorSessionRecord(
         OffsetDateTime updatedAt,
         String sourceStrategyName,
         LocalDate sourceDateRangeStart,
-        LocalDate sourceDateRangeEnd) {
+        LocalDate sourceDateRangeEnd,
+        Map<String, Object> parameters,
+        Map<String, Object> dataExtraction,
+        String benchmark,
+        String executionAdjustmentMode) {
+
+    public SimulatorSessionRecord(
+            String id,
+            String ownerId,
+            String strategyVersionId,
+            String sourceBacktestRunId,
+            String status,
+            String entryPoint,
+            Map<String, Object> dataset,
+            List<String> symbols,
+            Map<String, Object> costModel,
+            Map<String, Object> riskRuleSet,
+            String strategyCode,
+            String strategyCodeHash,
+            BigDecimal initialCapital,
+            LocalDate startDate,
+            LocalDate asofDate,
+            Map<String, Object> portfolioState,
+            long portfolioStateVersion,
+            String qwesdkVersion,
+            String agreementVersion,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            String sourceStrategyName,
+            LocalDate sourceDateRangeStart,
+            LocalDate sourceDateRangeEnd) {
+        this(id, ownerId, strategyVersionId, sourceBacktestRunId, status, entryPoint,
+                dataset, symbols, costModel, riskRuleSet, strategyCode, strategyCodeHash,
+                initialCapital, startDate, asofDate, portfolioState, portfolioStateVersion,
+                qwesdkVersion, agreementVersion, createdAt, updatedAt, sourceStrategyName,
+                sourceDateRangeStart, sourceDateRangeEnd, Map.of(), Map.of(), null, null);
+    }
 }

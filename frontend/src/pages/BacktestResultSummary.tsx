@@ -436,9 +436,21 @@ export function formatTradeDate(value: string | null | undefined): string {
   return match ? match[1] : value;
 }
 
-function candleClickDate(params: { name?: unknown; value?: unknown }): string {
-  const candidate = typeof params.name === 'string' ? params.name : params.value;
-  return typeof candidate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : '';
+function returnChartDateAtPixel(chart: EChartsType, dates: string[], pixelX: number): string {
+  if (dates.length === 0 || !Number.isFinite(pixelX)) return '';
+  if (dates.length === 1) return dates[0];
+  const firstPixel = chart.convertToPixel({ xAxisIndex: 0 }, dates[0]);
+  const lastPixel = chart.convertToPixel({ xAxisIndex: 0 }, dates[dates.length - 1]);
+  if (typeof firstPixel !== 'number' || typeof lastPixel !== 'number') return '';
+  if (!Number.isFinite(firstPixel) || !Number.isFinite(lastPixel)) return '';
+  const left = Math.min(firstPixel, lastPixel);
+  const right = Math.max(firstPixel, lastPixel);
+  // 日期轴文字在绘图区外，留半根 K 线的命中范围，点击文字也能选中对应日期。
+  const step = Math.abs(lastPixel - firstPixel) / (dates.length - 1);
+  const hitSlop = Math.max(step / 2, 1);
+  if (pixelX < left - hitSlop || pixelX > right + hitSlop) return '';
+  const dataIndex = Math.round(Number(chart.convertFromPixel({ xAxisIndex: 0 }, pixelX)));
+  return Number.isFinite(dataIndex) && dataIndex >= 0 && dataIndex < dates.length ? dates[dataIndex] : '';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -572,7 +584,17 @@ export default function BacktestResultSummary() {
   }, [resultChartGroup]);
   // 收益 K 线图实例：方向键移动十字星、选中日高亮都要靠它派发 action。
   const returnChartRef = useRef<EChartsType | null>(null);
+  const returnChartDatesRef = useRef<string[]>([]);
+  const selectReturnDateRef = useRef<(date: string) => void>(() => undefined);
   const handleReturnChartReady = useCallback((chart: EChartsType) => {
+    if (returnChartRef.current !== chart) {
+      // onEvents 只会在命中图形元素时触发；默认全区间有上千根 K 线，点击绘图区空白处
+      // 往往落不到不足 1px 的柱体上。监听 ZRender 画布点击并按 x 坐标换算最近交易日。
+      chart.getZr().on('click', (event) => {
+        const date = returnChartDateAtPixel(chart, returnChartDatesRef.current, event.offsetX);
+        if (date) selectReturnDateRef.current(date);
+      });
+    }
     returnChartRef.current = chart;
     connectResultCharts(chart);
   }, [connectResultCharts]);
@@ -800,6 +822,14 @@ export default function BacktestResultSummary() {
   const loadPositionsRef = useRef(loadPositions);
   loadPositionsRef.current = loadPositions;
 
+  const selectReturnDate = useCallback((date: string) => {
+    if (!date) return;
+    setTradeDate(date);
+    setPositionDate(date);
+    void loadPositionsRef.current(date);
+  }, []);
+  selectReturnDateRef.current = selectReturnDate;
+
   // 点 treemap 格子 → 切到交易明细并按标的筛选；同样用 ref 固定处理器身份。
   const loadTradesRef = useRef(loadTrades);
   loadTradesRef.current = loadTrades;
@@ -982,6 +1012,7 @@ export default function BacktestResultSummary() {
     ...equityCurve.map((point) => point.date),
     ...benchmarkCurve.map((point) => point.date)
   ].filter(Boolean))].sort(), [benchmarkCurve, equityCurve, returnCandles]);
+  returnChartDatesRef.current = chartDates;
   const returnCandleOption = useMemo(() => {
     const candleByDate = new Map(returnCandles.map((candle) => [candle.date, candle] as const));
     return {
@@ -1143,21 +1174,8 @@ export default function BacktestResultSummary() {
 
     chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: nextIndex });
     const date = chartDates[nextIndex];
-    setTradeDate(date);
-    setPositionDate(date);
-    void loadPositionsRef.current(date);
-  }, [chartDates, tradeDate]);
-
-  // 稳定的 onEvents：处理器身份不变，图表才不会因点选被重建（重建会把缩放重置）。
-  const handleCandleClick = useCallback((params: { name?: unknown; value?: unknown }) => {
-    const date = candleClickDate(params);
-    if (!date) return;
-    setTradeDate(date);
-    setPositionDate(date);
-    void loadPositionsRef.current(date);
-  }, []);
-
-  const returnChartEvents = useMemo(() => ({ click: handleCandleClick }), [handleCandleClick]);
+    selectReturnDate(date);
+  }, [chartDates, selectReturnDate, tradeDate]);
 
   const pnlGainers = useMemo(() => (pnlRows || []).filter((row) => row.pnl > 0).slice(0, 5), [pnlRows]);
   const pnlLosers = useMemo(
@@ -1495,7 +1513,6 @@ export default function BacktestResultSummary() {
                     syncGroup={resultChartGroup}
                     onChartReady={handleReturnChartReady}
                     style={{ height: '100%', minHeight: 320 }}
-                    onEvents={returnChartEvents}
                   />
                 </div>
               </section>

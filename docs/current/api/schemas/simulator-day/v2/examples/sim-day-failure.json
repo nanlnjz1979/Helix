@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1.0",
+  "advanceId": "simadv_20240102_legacy",
+  "sessionId": "sims_contract_example",
+  "tradeDate": "2024-01-02",
+  "status": "failed",
+  "errorCode": "STRATEGY_STATE_UNDECLARED",
+  "errorMessage": "portfolioState.strategyContext is missing contextStateVersion=2.0",
+  "expectedPortfolioStateVersion": 0,
+  "dayTrades": [],
+  "portfolioState": {
+    "schemaVersion": "1.0",
+    "cash": "100000",
+    "positions": {},
+    "nextOrderId": 1,
+    "strategyContext": {},
+    "meta": {"asofDate": null, "capitalBase": "100000"}
+  },
+  "positionSnapshots": [],
+  "warnings": [],
+  "generatedAt": "2024-01-02T00:00:00Z"
+}

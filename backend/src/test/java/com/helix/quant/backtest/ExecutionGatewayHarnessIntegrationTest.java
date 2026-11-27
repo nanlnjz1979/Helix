@@ -63,7 +63,11 @@ class ExecutionGatewayHarnessIntegrationTest {
         OutboxPublisherService publisher = new OutboxPublisherService(repository, client(), runs, 3);
 
         assertThat(publisher.publishBatch(10)).isZero();
-        verify(repository).markRetry("obx_real_retry", "Execution Gateway returned HTTP 503", 30);
+        verify(repository).markRetry(
+                eq("obx_real_retry"),
+                argThat(message -> message.startsWith("Execution Gateway returned HTTP 503")
+                        && message.contains("GATEWAY_INJECTED_FAILURE")),
+                eq(30));
         verify(runs, never()).markQueued(anyString(), any());
         verify(repository, never()).markPublished(anyString(), any());
 

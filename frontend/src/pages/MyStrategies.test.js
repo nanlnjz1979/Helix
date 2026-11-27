@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MyStrategies, { sortStrategies, drawdownTone, signedTone } from './MyStrategies';
 import { typedStrategyClient } from '../services/typedHelixApi';
@@ -192,6 +192,38 @@ describe('MyStrategies workspace', () => {
     expect(screen.getAllByText('--')).toHaveLength(1);
     expect(screen.getByText(expectedTime)).toBeInTheDocument();
     expect(screen.getByText(expectedUpdated)).toBeInTheDocument();
+  });
+
+  test('shows the successful backtest snapshot and keeps categories beside the strategy name', async () => {
+    typedStrategyClient.list.mockResolvedValue({
+      items: [{
+        id: 'st_1',
+        name: '均线策略',
+        description: '测试策略',
+        status: 'draft',
+        currentVersionId: 'sv_4',
+        categories: [{ id: 'cat_1', name: '趋势策略' }],
+        lastTotalReturn: -0.1203,
+        lastMaxDrawdown: -0.1876,
+        lastAnnualizedReturn: -0.0273,
+        lastSuccessfulRunId: 'bt_latest',
+        lastBacktestStartDate: '2022-01-01',
+        lastBacktestEndDate: '2026-11-03',
+        lastBacktestDatasetVersion: '2026-11-02',
+        lastBacktestStrategyVersionNo: 3
+      }]
+    });
+
+    render(<MemoryRouter><MyStrategies /></MemoryRouter>);
+
+    const category = await screen.findByText('趋势策略');
+    expect(category.closest('.ms-card-title')).not.toBeNull();
+    expect(within(category.closest('.ms-card-title')).getByText('均线策略')).toBeInTheDocument();
+    const context = screen.getByLabelText('最近成功回测口径');
+    expect(within(context).getByText('2022/01/01 – 2026/11/03')).toBeInTheDocument();
+    expect(within(context).getByText('4.8 年')).toBeInTheDocument();
+    expect(within(context).getByText('数据集 2026-11-02')).toBeInTheDocument();
+    expect(within(context).getByText('基于 v3')).toBeInTheDocument();
   });
 
   test('filters by status and paginates beyond nine strategies', async () => {

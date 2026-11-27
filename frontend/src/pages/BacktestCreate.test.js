@@ -5,7 +5,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import BacktestCreate, {
-  buildBacktestRequest, inferStrategyMarket, normalizeDateRangeForDataset
+  buildBacktestRequest, datasetMarkets, inferStrategyMarket, normalizeDateRangeForDataset,
+  preferredDataset
 } from './BacktestCreate';
 import { collectStrategyParameters, initialStrategyParamValues, parseStrategyParams } from '../utils/strategyParams';
 import { typedBacktestClient, typedDatasetClient, typedStrategyClient } from '../services/typedHelixApi';
@@ -141,6 +142,27 @@ test('defaults a stock strategy to the stock dataset even when an ETF version is
   expect(screen.queryByText('ETF 日线 · 后复权')).not.toBeInTheDocument();
 });
 
+test('defaults a dynamic A-share strategy to a mixed-market bundle instead of an ETF dataset', async () => {
+  typedDatasetClient.listReady.mockResolvedValue({ items: [
+    {
+      id: 'cn-etf-daily', version: '2026-11-05', displayName: 'ETF 日线',
+      market: 'CN_A_ETF', manifestHash: 'sha256:etf', adjustmentMode: 'hfq',
+      coverageStart: '2015-01-01', coverageEnd: '2026-11-05'
+    },
+    {
+      id: 'cn-all-in-one', version: '2026-11-07-b1', displayName: 'A 股 + ETF 全市场',
+      market: 'CN_A_SHARE+CN_A_ETF', manifestHash: 'sha256:bundle', adjustmentMode: 'hfq',
+      coverageStart: '2016-10-31', coverageEnd: '2026-09-30'
+    }
+  ] });
+
+  await renderWithStrategyEntryPoint('qwesdk_script', 'def main(runtime): pass');
+
+  expect(await screen.findByText('A 股 + ETF 全市场 · 后复权')).toBeInTheDocument();
+  expect(screen.getByText(/版本 2026-11-07-b1/)).toBeInTheDocument();
+  expect(screen.queryByText('ETF 日线 · 后复权')).not.toBeInTheDocument();
+});
+
 test('defaults an ETF strategy to the ETF dataset', async () => {
   typedDatasetClient.listReady.mockResolvedValue({ items: [
     {
@@ -162,6 +184,24 @@ test('defaults an ETF strategy to the ETF dataset', async () => {
 
   expect(await screen.findByText('ETF 日线 · 后复权')).toBeInTheDocument();
   expect(screen.getByText(/版本 2026-10-29-v2/)).toBeInTheDocument();
+});
+
+test('recognizes mixed and combined dataset markets', () => {
+  expect(datasetMarkets('CN_A_SHARE+CN_A_ETF')).toEqual(['CN_A_SHARE', 'CN_A_ETF']);
+  expect(datasetMarkets('CN_A_SHARE | CN_A_ETF')).toEqual(['CN_A_SHARE', 'CN_A_ETF']);
+  expect(datasetMarkets('CN_A_SHARE,CN_A_ETF')).toEqual(['CN_A_SHARE', 'CN_A_ETF']);
+  expect(datasetMarkets('CN_A_SHARE')).toEqual(['CN_A_SHARE']);
+});
+
+test('prefers combined capability, then A-share data, when market cannot be inferred', () => {
+  const datasets = [
+    { id: 'etf', version: '1', market: 'CN_A_ETF' },
+    { id: 'share', version: '1', market: 'CN_A_SHARE' },
+    { id: 'bundle', version: '1', market: 'CN_A_SHARE+CN_A_ETF' }
+  ];
+  expect(preferredDataset(datasets, null).id).toBe('bundle');
+  expect(preferredDataset(datasets.slice(0, 2), null).id).toBe('share');
+  expect(preferredDataset(datasets.filter((item) => item.id === 'etf'), null).id).toBe('etf');
 });
 
 test('infers the strategy market from a declared stock pool', () => {
@@ -399,9 +439,27 @@ test('parseStrategyParams reads declarations, descriptions and types', () => {
     { name: 'enforceCap', value: true, description: '是否按市值复核上限', type: 'boolean' },
     { name: 'pool', value: 'hs300', description: '股票池', type: 'string' }
   ]);
-  // 没有 # 描述的行不算参数：描述就是表单标签，缺了没法展示。
-  expect(parseStrategyParams('class StrategyParams:\n    def __init__(self):\n        self.window = 20\n')).toEqual([]);
+  // 参数不能因为没有行尾注释而静默丢失；没有描述时用参数名兜底。
+  expect(parseStrategyParams('class StrategyParams:\n    def __init__(self):\n        self.window = 20\n')).toEqual([
+    { name: 'window', value: 20, description: 'window', type: 'number' }
+  ]);
   expect(parseStrategyParams('')).toEqual([]);
+});
+
+test('parseStrategyParams uses a standalone comment above the assignment as its description', () => {
+  const code = [
+    'class StrategyParams:',
+    '    def __init__(self):',
+    '        # 数据预热由回测运行配置使用',
+    '        self.beforeStartDays = 180',
+    '        # 追踪止损距离',
+    '        self.stopAtrMultiple = 2.0'
+  ].join('\n');
+
+  expect(parseStrategyParams(code)).toEqual([
+    { name: 'beforeStartDays', value: 180, description: '数据预热由回测运行配置使用', type: 'number' },
+    { name: 'stopAtrMultiple', value: 2, description: '追踪止损距离', type: 'number' }
+  ]);
 });
 
 test('initialStrategyParamValues prefers saved values and coerces types', () => {

@@ -99,6 +99,40 @@ class JdbcBacktestRunRepositoryTest {
     }
 
     @Test
+    void refreshesCorrelationForAQueuedRunWhenItsOriginalSubmissionIsReplayed() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        new JdbcBacktestRunRepository(jdbc, objectMapper).markQueued(
+                "bt_1", new ExecutionGatewaySubmission("gw_new", "celery_new", "backtest"));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), eq("gw_new"), eq("celery_new"), eq("backtest"), eq("bt_1"));
+        assertThat(sql.getValue())
+                .contains("status IN ('created', 'submitting', 'queued')")
+                .contains("WHERE run_id = ? AND status IN ('created', 'submitting', 'queued', 'cancelling')")
+                .contains("gateway_request_id = ?")
+                .contains("celery_task_id = ?")
+                .contains("queued_at = CURRENT_TIMESTAMP");
+    }
+
+    @Test
+    void keepsCancellationStateWhenMarkQueuedRacesWithCancellation() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        new JdbcBacktestRunRepository(jdbc, objectMapper).markQueued(
+                "bt_1", new ExecutionGatewaySubmission("gw_1", "celery_1", "backtest"));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), any(), any(), any(), any());
+        assertThat(sql.getValue())
+                .contains("ELSE status END")
+                .contains("ELSE 'cancellation_requested' END")
+                .contains("status IN ('created', 'submitting', 'queued', 'cancelling')");
+    }
+
+    @Test
     void readsSucceededResultReturnAndDrawdown() throws Exception {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         ResultSet row = mock(ResultSet.class);

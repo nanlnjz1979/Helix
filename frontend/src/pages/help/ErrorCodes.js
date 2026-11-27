@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import './helpDocs.css';
 
-// 文案依据：docs/current/术语与错误码字典.md §3 错误响应规则、§4 内部错误与事件规则。
+// 文案依据：docs/Helix-设计文档.html（术语与错误码字典）§3 错误响应规则、§4 内部错误与事件规则。
 // 对外只暴露这份清单里的 code 与用户文案；内部诊断码不返回浏览器。
 export const ERROR_CODES = [
   ['VALIDATION_FAILED', 400, '请求参数不符合要求', '修正标记字段后重试。'],

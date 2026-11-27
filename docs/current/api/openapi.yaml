@@ -648,7 +648,7 @@ paths:
       security: [{bearerAuth: []}]
       parameters:
         - {name: sessionId, in: path, required: true, schema: {type: string}}
-        - {name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 20}}
+        - {name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 250, default: 250}}
       responses:
         '202': {description: Catch-up finished or stopped, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCatchUpResponse'}}}}
         '400': {$ref: '#/components/responses/ValidationError'}
@@ -662,7 +662,7 @@ paths:
       security: [{bearerAuth: []}]
       parameters:
         - {name: sessionId, in: path, required: true, schema: {type: string}}
-        - {name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 20}}
+        - {name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 250, default: 250}}
       responses:
         '202': {description: Catch-up job accepted, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorCatchUpJobCreateResponse'}}}}
         '400': {$ref: '#/components/responses/ValidationError'}
@@ -730,6 +730,22 @@ paths:
       parameters: [{name: sessionId, in: path, required: true, schema: {type: string}}]
       responses:
         '200': {description: Risk events, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        '404': {$ref: '#/components/responses/NotFoundError'}
+  /api/v1/simulator/sessions/{sessionId}/timeline:
+    get:
+      tags: [Simulator]
+      operationId: getSimulatorTimeline
+      description: >-
+        Trading-day timeline for the session. Each entry carries the day state (advanced/pending/future),
+        the day's buy and sell trade counts, and the day's equity and daily return, so the UI can
+        render one ball per trading day without guessing weekdays.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Timeline, content: {application/json: {schema: {$ref: '#/components/schemas/SimulatorTimeline'}}}}
         '404': {$ref: '#/components/responses/NotFoundError'}
   /api/v1/strategies:
     get:
@@ -2915,6 +2931,21 @@ components:
         lastAnnualizedReturn: {type: [number, 'null']}
         lastSuccessfulRunId: {type: [string, 'null'], description: 最近一次已成功且已持久化结果的回测任务 ID}
         lastBacktestAt: {type: [string, 'null'], format: date-time}
+        lastBacktestStartDate:
+          type: [string, 'null']
+          format: date
+          description: 最近一次成功回测冻结的区间开始日期
+        lastBacktestEndDate:
+          type: [string, 'null']
+          format: date
+          description: 最近一次成功回测冻结的区间结束日期
+        lastBacktestDatasetVersion:
+          type: [string, 'null']
+          description: 最近一次成功回测实际使用的数据集版本
+        lastBacktestStrategyVersionNo:
+          type: [integer, 'null']
+          minimum: 1
+          description: 最近一次成功回测使用的策略版本号
         categories: {type: array, items: {$ref: '#/components/schemas/StrategyCategoryRef'}}
     StrategyCreated:
       type: object
@@ -3559,6 +3590,18 @@ components:
         sourceBacktestRunId: {type: string}
         startDate: {type: string, format: date}
         asofDate: {type: [string, 'null'], format: date}
+        nextTradeDate:
+          type: [string, 'null']
+          format: date
+          description: >
+            The next tradable day the session can advance to, computed by the backend from the
+            real trading calendar. Null when the calendar is unavailable or the session is caught up.
+        nextTradeDateStatus:
+          type: string
+          enum: [READY, WAITING_FOR_DATA, CAUGHT_UP, CALENDAR_UNAVAILABLE, OUT_OF_COVERAGE, PROJECTED, NO_OPEN_DAY]
+          description: >
+            Availability of nextTradeDate. READY/WAITING_FOR_DATA mean an advance can be requested;
+            the other values disable write operations and surface a calendar error instead.
         initialCapital: {type: number}
         cash: {type: number}
         portfolioStateVersion: {type: integer, format: int64}
@@ -3572,7 +3615,15 @@ components:
         sessionId: {type: string}
         tradeDate: {type: string, format: date}
         status: {type: string, enum: [succeeded, failed]}
-        errorCode: {type: [string, 'null']}
+        errorCode:
+          type: [string, 'null']
+          description: >-
+            v2 fail-closed codes are AUXILIARY_DATA_UNAVAILABLE, SIM_INPUT_MISMATCH,
+            STRATEGY_STATE_UNDECLARED, and STRATEGY_STATE_MISMATCH. A failed advance
+            must not update the portfolio state version.
+        errorMessage:
+          type: [string, 'null']
+          description: Worker/Gateway 返回的真实失败原因；失败时由 resultSummary 透传到页面。
         expectedPortfolioStateVersion: {type: integer, format: int64}
         dayTrades: {type: array, items: {type: object, additionalProperties: true}}
         portfolioState: {type: object, additionalProperties: true}
@@ -3588,7 +3639,13 @@ components:
               marketPrice: {type: number}
               marketValue: {type: number}
               avgCost: {type: number}
-        warnings: {type: array, items: {type: object, additionalProperties: true}}
+        warnings:
+          type: array
+          description: >-
+            Auditable day-advance warnings. ORDER_REJECTED records an order rejected
+            by risk controls and has a message starting with [ORDER_REJECTED]; Helix
+            persists the same warning as a simulator risk event.
+          items: {type: object, additionalProperties: true}
         generatedAt: {type: string, format: date-time}
         celeryTaskId: {type: string}
     SimulatorAdvanceAcceptance:
@@ -3732,6 +3789,45 @@ components:
         dailyReturn:
           type: [number, 'null']
           description: Daily return as a decimal ratio, e.g. 0.01 for 1 percent.
+        benchmarkDailyReturn:
+          type: [number, 'null']
+          description: >
+            Same-day return of the session benchmark (default 沪深300), as a decimal ratio.
+            Null when the advance could not read the benchmark; the session still succeeded.
+            Pages use it to compute excess return against the same benchmark as the backtest.
+    SimulatorTimeline:
+      type: object
+      required: [sessionId, days]
+      properties:
+        sessionId: {type: string}
+        from: {type: [string, 'null'], format: date}
+        to: {type: [string, 'null'], format: date}
+        latestCompleteTradingDate:
+          type: [string, 'null']
+          format: date
+          description: Latest complete trading day of the newest ready dataset version.
+        nextTradeDate: {type: [string, 'null'], format: date}
+        nextTradeDateStatus:
+          type: [string, 'null']
+          description: READY / WAITING_FOR_DATA / CAUGHT_UP / CALENDAR_UNAVAILABLE / OUT_OF_COVERAGE / PROJECTED / NO_OPEN_DAY
+        days:
+          type: array
+          items: {$ref: '#/components/schemas/SimulatorTimelineDay'}
+    SimulatorTimelineDay:
+      type: object
+      required: [date, state, buyCount, sellCount, tradeCount]
+      properties:
+        date: {type: string, format: date}
+        state:
+          type: string
+          enum: [advanced, pending, future]
+          description: advanced = already advanced to; pending = market data not published yet; future = not advanced to yet.
+        tradeDate: {type: [string, 'null'], format: date}
+        buyCount: {type: integer}
+        sellCount: {type: integer}
+        tradeCount: {type: integer}
+        equityTotalValue: {type: [number, 'null']}
+        dailyReturn: {type: [number, 'null']}
     SimulatorCatchUpResponse:
       type: object
       required: [sessionId, requestedDays, completedDays, stopReason, advances]
@@ -3747,16 +3843,16 @@ components:
       properties:
         jobId: {type: string}
         status: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED]}
-        requestedDays: {type: integer, minimum: 0, maximum: 20}
-        completedDays: {type: integer, minimum: 0, maximum: 20}
+        requestedDays: {type: integer, minimum: 0, maximum: 250}
+        completedDays: {type: integer, minimum: 0, maximum: 250}
     SimulatorCatchUpJobResponse:
       type: object
       required: [jobId, status, requestedDays, completedDays, currentTradeDate, currentAdvanceId, stopReason, updatedAt]
       properties:
         jobId: {type: string}
         status: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED]}
-        requestedDays: {type: integer, minimum: 0, maximum: 20}
-        completedDays: {type: integer, minimum: 0, maximum: 20}
+        requestedDays: {type: integer, minimum: 0, maximum: 250}
+        completedDays: {type: integer, minimum: 0, maximum: 250}
         currentTradeDate: {type: [string, 'null'], format: date}
         currentAdvanceId: {type: [string, 'null']}
         stopReason: {type: [string, 'null']}

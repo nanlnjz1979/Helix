@@ -13,6 +13,7 @@ import {
   DownOutlined,
   ExperimentOutlined,
   ExportOutlined,
+  FireOutlined,
   FolderOpenOutlined,
   FundOutlined,
   MenuFoldOutlined,
@@ -75,6 +76,7 @@ const navGroups = [
     Icon: DatabaseOutlined,
     items: [
       { key: 'data', label: '数据中心', Icon: DatabaseOutlined },
+      { key: 'congestion', label: '行业热度扫描', Icon: FireOutlined },
       { key: 'data-export', label: '数据导出', Icon: ExportOutlined }
     ]
   },
@@ -107,7 +109,7 @@ function NavigationItem({ item, selected, onNavigate, collapsed = false }) {
   );
 }
 
-const routeMap = { dashboard: '/dashboard', 'my-strategies': '/my-strategies', templates: '/templates', 'my-templates': '/my-templates', backtest: '/backtest', 'backtest-comparison': '/backtest-comparison', 'batch-backtest': '/batch-backtest', factors: '/factors', 'alpha-lab': '/alpha-lab', 'param-optimize': '/param-optimize', portfolio: '/portfolio', data: '/data', risk: '/risk', sim: '/sim', 'data-export': '/data-export', announcements: '/announcements', faq: '/faq', profile: '/profile', admin: '/admin/overview' };
+const routeMap = { dashboard: '/dashboard', 'my-strategies': '/my-strategies', templates: '/templates', 'my-templates': '/my-templates', backtest: '/backtest', 'backtest-comparison': '/backtest-comparison', 'batch-backtest': '/batch-backtest', factors: '/factors', 'alpha-lab': '/alpha-lab', 'param-optimize': '/param-optimize', portfolio: '/portfolio', data: '/data', congestion: '/congestion', risk: '/risk', sim: '/sim', 'data-export': '/data-export', announcements: '/announcements', faq: '/faq', profile: '/profile', admin: '/admin/overview' };
 const breadcrumbLabels = {
   dashboard: '研究工作台',
   'my-strategies': '我的策略',
@@ -124,6 +126,7 @@ const breadcrumbLabels = {
   risk: '风险监控',
   sim: '模拟交易',
   'data-export': '数据导出',
+  congestion: '行业热度扫描',
   announcements: '系统公告',
   credits: '积分与权益',
   profile: '个人资料',

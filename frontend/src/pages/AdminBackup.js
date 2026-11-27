@@ -323,7 +323,7 @@ export default function AdminBackup() {
             </Paragraph>
             <pre className="admin-backup-commands">{restoreCommands(guideSnapshot)}</pre>
           </div>
-          <Text type="secondary">完整手册见仓库 <Text code>docs/current/Helix数据库恢复手册.md</Text>。</Text>
+          <Text type="secondary">完整手册见仓库 <Text code>docs/Helix-设计文档.html</Text>（「数据库恢复手册」一节）。</Text>
         </Space>}
       </Drawer>
     </Space>

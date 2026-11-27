@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
 import com.helix.quant.system.Ids;
+import com.helix.quant.capability.ExecutionCapabilities;
 
 /**
  * 回测运行核心服务：创建（含报价、积分冻结、配额预留、Outbox 投递）、重试、列表与详情查询。
@@ -195,6 +196,29 @@ public class BacktestRunService {
         return createInternal(ownerId, idempotencyKey, request, parent.runId(), parent.retryNo() + 1);
     }
 
+    /**
+     * Replay the original submission event for the same queued run.
+     *
+     * <p>This operation never inserts a run, reserves quota, freezes points, or rewrites the frozen request.
+     * It is intentionally limited to queued runs whose original Outbox event still exists.</p>
+     */
+    @Transactional
+    public BacktestRunResponse replay(String ownerId, String runId) {
+        BacktestRunSnapshot run = repository.findByIdForUpdate(runId)
+                .filter(snapshot -> ownerId.equals(snapshot.ownerId()))
+                .orElseThrow(() -> new BacktestNotFoundException(runId));
+        if (run.status() != BacktestRunStatus.QUEUED) {
+            throw new BacktestReplayConflictException(runId, run.status());
+        }
+        if (outbox == null) {
+            throw new IllegalStateException("Outbox 尚未配置");
+        }
+        if (!outbox.requeueSubmission(runId)) {
+            throw new BacktestReplayConflictException(runId, "原始提交事件不存在");
+        }
+        return BacktestRunResponse.from(run);
+    }
+
     @Transactional
     private BacktestRunResponse createInternal(String ownerId, String idempotencyKey,
                                                CreateBacktestRequest request,
@@ -330,6 +354,12 @@ public class BacktestRunService {
                 snapshot.put("strategyCode", strategyVersion.code());
             }
             snapshot.put("parameterSchema", copyParameters(strategyVersion.parameterSchema()));
+            String frozenEntryPoint = normalizeStrategyEntryPoint(request.strategyEntryPoint());
+            snapshot.put("executionCapabilities", ExecutionCapabilities.normalize(
+                    strategyVersion.executionCapabilities(),
+                    strategyVersion.parameterSchema(),
+                    strategyVersion.code(),
+                    frozenEntryPoint));
         }
         if (templateVersion != null) {
             snapshot.put("templateId", templateVersion.templateId());

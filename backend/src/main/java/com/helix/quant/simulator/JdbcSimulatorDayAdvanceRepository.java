@@ -114,7 +114,7 @@ public class JdbcSimulatorDayAdvanceRepository implements SimulatorDayAdvanceRep
     // 仅 FAILED/CANCELLED 可重置；清空 Gateway 关联与完成信息，回到干净的 QUEUED 重试状态
     @Override
     public SimulatorDayAdvanceRecord requeueFailed(String advanceId, Map<String, Object> request,
-                                                   long portfolioStateVersionBefore) {
+                                                   String idempotencyKey, long portfolioStateVersionBefore) {
         jdbc.update("""
                 UPDATE simulator_day_advances
                 SET status = 'QUEUED',
@@ -123,11 +123,12 @@ public class JdbcSimulatorDayAdvanceRepository implements SimulatorDayAdvanceRep
                     gateway_request_id = NULL,
                     celery_task_id = NULL,
                     request_json = ?::jsonb,
+                    idempotency_key = ?,
                     portfolio_state_version_before = ?,
                     portfolio_state_version_after = NULL,
                     finished_at = NULL
                 WHERE id = ? AND status IN ('FAILED', 'CANCELLED')
-                """, json(request), portfolioStateVersionBefore, advanceId);
+                """, json(request), idempotencyKey, portfolioStateVersionBefore, advanceId);
         return findById(advanceId).orElseThrow(() -> new SimulatorNotFoundException(advanceId));
     }
 

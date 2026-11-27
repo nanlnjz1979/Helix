@@ -1,0 +1,303 @@
+/*
+ * 模拟交易 · 回测与虚拟实盘表现对比
+ *
+ * 视觉口径全部来自 theme/tokens.css 的 --hx-* 令牌，本文件不定义颜色字面值：
+ *   - 方向色 --hx-rise / --hx-fall 只用于带正负号的数字（红涨绿跌）
+ *   - 品牌色 --hx-brand 只用于「超额收益」的重点标记
+ *   - 状态色 --hx-wait 用于样本不足等提示
+ * 形态遵循项目硬规则：border-radius 0、无阴影、1px 细线、无渐变。
+ */
+
+/* ── 头部 ─────────────────────────────────────── */
+.sim-cmp {
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
+  margin-bottom: 12px;
+}
+.sim-cmp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hx-line);
+}
+.sim-cmp-title {
+  font-size: 14px;
+  font-weight: 650;
+}
+.sim-cmp-warning {
+  font-size: 11.5px;
+  color: var(--hx-wait);
+  border-left: 2px solid var(--hx-wait);
+  padding-left: 8px;
+}
+
+/* ── 指标带 ───────────────────────────────────── */
+.sim-cmp-band {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--hx-line);
+}
+.sim-cmp-cell {
+  background: var(--hx-surface);
+  padding: 10px 13px 11px;
+  min-width: 0;
+}
+/*
+ * 超额收益是跨区间最该看的指标，但只用星标提示，不改底色。
+ * 同一行里四格指标必须是一套视觉语言：给其中一格换底色，
+ * 读者会以为它是另一个区块，而不是同一组指标的第四项。
+ */
+.sim-cmp-cell.is-star {
+  font-weight: 500;
+}
+.sim-cmp-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--hx-muted);
+}
+.sim-cmp-label i {
+  color: var(--hx-brand);
+  font-style: normal;
+  font-size: 10px;
+}
+.sim-cmp-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--hx-line);
+  border-radius: 50%;
+  font-size: 9px;
+  color: var(--hx-faint);
+  cursor: help;
+}
+
+/*
+ * 回测与实盘上下堆叠而不是左右并排：
+ * 竖排时读者沿同一条竖线扫两个数，比横排跨列跳更容易比较。
+ */
+.sim-cmp-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sim-cmp-side {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.sim-cmp-side-name {
+  font-size: 10px;
+  color: var(--hx-faint);
+  letter-spacing: 0.04em;
+  flex: none;
+  width: 26px;
+}
+.sim-cmp-value {
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── 方向色 ───────────────────────────────────── */
+.is-rise { color: var(--hx-rise); }
+.is-fall { color: var(--hx-fall); }
+.is-flat { color: var(--hx-muted); }
+.is-na { color: var(--hx-faint); }
+
+/* ── 结论条 ───────────────────────────────────── */
+.sim-cmp-verdict {
+  display: flex;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--hx-surface-raised);
+  border-top: 1px solid var(--hx-line);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--hx-muted);
+}
+.sim-cmp-verdict-bar {
+  width: 3px;
+  flex: none;
+  background: var(--hx-brand);
+}
+.sim-cmp-verdict strong {
+  color: var(--hx-ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 折叠明细 ─────────────────────────────────── */
+.sim-cmp-detail {
+  border-top: 1px solid var(--hx-line);
+}
+.sim-cmp-detail > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--hx-muted);
+}
+.sim-cmp-detail > summary::-webkit-details-marker { display: none; }
+.sim-cmp-detail > summary::before {
+  content: '▸';
+  color: var(--hx-faint);
+  font-size: 10px;
+  margin-right: 6px;
+}
+.sim-cmp-detail[open] > summary::before { content: '▾'; }
+.sim-cmp-detail > summary:hover {
+  background: var(--hx-surface-raised);
+  color: var(--hx-ink);
+}
+.sim-cmp-detail-head,
+.sim-cmp-detail-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+  padding: 0 14px;
+  align-items: baseline;
+}
+.sim-cmp-detail-head {
+  height: 26px;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  color: var(--hx-faint);
+  border-bottom: 1px solid var(--hx-line);
+}
+.sim-cmp-detail-head span:not(:first-child),
+.sim-cmp-detail-value {
+  text-align: right;
+}
+.sim-cmp-detail-row {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--hx-line);
+}
+.sim-cmp-detail-row:last-child { border-bottom: 0; }
+.sim-cmp-detail-label { color: var(--hx-muted); }
+.sim-cmp-detail-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-ink);
+}
+/* 样本不足的年化指标不显示数值，只说明还差多少天。 */
+.sim-cmp-detail-value.is-locked {
+  color: var(--hx-faint);
+  font-size: 11.5px;
+}
+
+@media (max-width: 900px) {
+  .sim-cmp-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sim-cmp-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+}
+
+/*
+ * 历史收益：与「策略表现对比」同一套视觉语言。
+ *
+ * 折叠行复用 sim-cmp-detail 的 summary 写法（▸ / ▾ 由 details 原生切换），
+ * 指标带复用 sim-cmp-cell / sim-cmp-pair，读者不需要学新东西。
+ */
+.sim-history {
+  border-top: 1px solid var(--hx-line);
+}
+.sim-history-fold > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 9px 16px;
+  font-size: 12px;
+  color: var(--hx-muted);
+}
+.sim-history-fold > summary::-webkit-details-marker { display: none; }
+.sim-history-fold > summary::before {
+  content: '\25B8';
+  color: var(--hx-faint);
+  font-size: 10px;
+  margin-right: 6px;
+}
+.sim-history-fold[open] > summary::before { content: '\25BE'; }
+.sim-history-fold > summary:hover {
+  background: var(--hx-surface-raised);
+  color: var(--hx-ink);
+}
+
+.sim-history-panel {
+  border-top: 1px solid var(--hx-line);
+  background: var(--hx-surface);
+}
+/* 区间档位与交易日数：档位是主标签，交易日数是口径注解，弱一号。 */
+.sim-history-days {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--hx-faint);
+}
+.sim-history-band {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  background: var(--hx-line);
+}
+/*
+ * 基准名可能较长（沪深300），挤在 26px 宽的标签位里会换行撑高格子。
+ * 这里给它更多宽度并禁止换行；数字仍靠 tabular-nums 对齐。
+ */
+.sim-history-band .sim-cmp-side-name {
+  width: 46px;
+  white-space: nowrap;
+}
+.sim-history-band .sim-cmp-value {
+  font-size: 15px;
+}
+.sim-cmp-value.is-small {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 明细表：横向列出各区间。 */
+.sim-history-detail-head,
+.sim-history-detail-row {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(auto-fit, minmax(72px, 1fr));
+  gap: 8px;
+  padding: 0 14px;
+  align-items: baseline;
+}
+.sim-history-detail-head {
+  height: 26px;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  color: var(--hx-faint);
+  border-bottom: 1px solid var(--hx-line);
+}
+.sim-history-detail-head span:not(:first-child),
+.sim-history-detail-row .sim-cmp-detail-value {
+  text-align: right;
+}
+.sim-history-detail-row {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--hx-line);
+}
+.sim-history-detail-row:last-child { border-bottom: 0; }
+
+@media (max-width: 900px) {
+  .sim-history-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

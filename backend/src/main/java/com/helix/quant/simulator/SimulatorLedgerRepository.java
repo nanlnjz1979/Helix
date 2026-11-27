@@ -18,9 +18,23 @@ public interface SimulatorLedgerRepository {
     /** 覆盖写入某交易日的持仓快照（按 session_id + trade_date + symbol upsert）。 */
     void upsertPositionSnapshots(String sessionId, LocalDate tradeDate, List<SimulatorPositionWrite> positions);
 
-    /** 覆盖写入某交易日的净值点（按 session_id + trade_date upsert）。 */
+    /**
+     * 覆盖写入某交易日的净值点（按 session_id + trade_date upsert）。
+     *
+     * <p>不带基准，用于没有基准数据的旧路径。</p>
+     */
     void upsertEquityPoint(String sessionId, LocalDate tradeDate, BigDecimal cash, BigDecimal positionValue,
                            BigDecimal totalValue, BigDecimal dailyReturn);
+
+    /**
+     * 写入当日净值点并记录基准日收益。
+     *
+     * <p>{@code benchmarkDailyReturn} 允许为 null：基准是诊断信息，取不到时不该让推进失败。
+     * 页面据此显示「本次推进无基准数据」，而不是把超额收益算成 0。</p>
+     */
+    void upsertEquityPointWithBenchmark(String sessionId, LocalDate tradeDate, BigDecimal cash,
+                                         BigDecimal positionValue, BigDecimal totalValue,
+                                         BigDecimal dailyReturn, BigDecimal benchmarkDailyReturn);
 
     /** 写入风险事件（按 id 去重）。 */
     void insertRiskEvents(String sessionId, String advanceId, List<Map<String, Object>> warnings);
@@ -43,6 +57,15 @@ public interface SimulatorLedgerRepository {
     /** 查询最近的风险事件（按创建时间倒序）。 */
     List<Map<String, Object>> listRiskEvents(String sessionId, int limit);
 
+    /**
+     * 按交易日聚合当日成交笔数（买入 / 卖出 / 合计）。
+     *
+     * <p>时间轴用它给每个交易日的小球定色：有买入为红球、有卖出为绿球、两者都有为半红半绿、
+     * 都没有为阳色空心。只统计真实成交（{@code simulator_trades}），不含被风控拒绝的委托，
+     * 避免「0 成交」被误判成有委托。</p>
+     */
+    List<DailyTradeAggregate> listDailyTradeAggregates(String sessionId, LocalDate from, LocalDate to);
+
     /** 成交写入记录。 */
     record SimulatorTradeWrite(
             String id,
@@ -56,6 +79,18 @@ public interface SimulatorLedgerRepository {
             BigDecimal transferFee,
             java.time.OffsetDateTime executedAt,
             Map<String, Object> raw) {
+    }
+
+    /** 某交易日的成交聚合。 */
+    record DailyTradeAggregate(
+            LocalDate tradeDate,
+            int buyCount,
+            int sellCount) {
+
+        /** 当日成交总笔数。 */
+        public int totalCount() {
+            return buyCount + sellCount;
+        }
     }
 
     /** 持仓快照写入记录。 */

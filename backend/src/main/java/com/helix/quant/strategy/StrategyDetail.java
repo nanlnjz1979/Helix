@@ -29,9 +29,18 @@ public record StrategyDetail(
         String status,
         @JsonFormat(shape = JsonFormat.Shape.STRING)
         OffsetDateTime updatedAt,
-        List<StrategyCategoryRef> categories) {
+        List<StrategyCategoryRef> categories,
+        Map<String, Object> executionCapabilities) {
 
     public StrategyDetail {
         categories = categories == null ? List.of() : List.copyOf(categories);
+    }
+
+    public StrategyDetail(String id, String name, String description, String strategyType,
+                          String currentVersionId, int versionNo, String code,
+                          Map<String, Object> parameters, String codeHash, String status,
+                          OffsetDateTime updatedAt, List<StrategyCategoryRef> categories) {
+        this(id, name, description, strategyType, currentVersionId, versionNo, code, parameters,
+                codeHash, status, updatedAt, categories, null);
     }
 }

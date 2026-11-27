@@ -17,6 +17,7 @@ import java.util.Map;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import com.helix.quant.system.Ids;
+import com.helix.quant.capability.ExecutionCapabilities;
 
 /**
  * 策略仓储的 JDBC 实现（PostgreSQL）。
@@ -35,20 +36,26 @@ public class JdbcStrategyRepository implements StrategyRepository {
         this.objectMapper = objectMapper;
     }
 
-    /** 列表查询：用 LATERAL 子查询取每个策略最近一次成功回测的指标与运行 ID。 */
+    /** 列表查询：用 LATERAL 子查询取每个策略最近一次成功回测的指标、运行 ID 与结果口径。 */
     @Override
     public StrategyPage findByOwner(String ownerId, int pageSize) {
         // Keep the card metrics and result link tied to the same persisted successful run.
         List<StrategySummary> rows = jdbc.query(
                 "SELECT s.id, s.name, s.description, s.status, s.current_version_id, s.strategy_type, s.updated_at, "
                         + "latest.last_total_return, latest.last_max_drawdown, latest.last_annualized_return, "
-                        + "latest.last_successful_run_id, latest.last_backtest_at "
+                        + "latest.last_successful_run_id, latest.last_backtest_at, "
+                        + "latest.last_backtest_start_date, latest.last_backtest_end_date, "
+                        + "latest.last_backtest_dataset_version, latest.last_backtest_strategy_version_no "
                         + "FROM strategies s LEFT JOIN LATERAL ("
                         + "SELECT (res.summary_json ->> 'totalReturn')::double precision AS last_total_return, "
                         + "(res.summary_json ->> 'maxDrawdown')::double precision AS last_max_drawdown, "
                         + "(res.summary_json ->> 'annualizedReturn')::double precision AS last_annualized_return, "
                         + "r.run_id AS last_successful_run_id, "
-                        + "r.created_at AS last_backtest_at "
+                        + "r.created_at AS last_backtest_at, "
+                        + "NULLIF(r.request_json #>> '{dateRange,start}', '')::date AS last_backtest_start_date, "
+                        + "NULLIF(r.request_json #>> '{dateRange,end}', '')::date AS last_backtest_end_date, "
+                        + "NULLIF(r.request_json #>> '{dataset,version}', '') AS last_backtest_dataset_version, "
+                        + "NULLIF(r.request_json ->> 'strategyVersionNo', '')::integer AS last_backtest_strategy_version_no "
                         + "FROM backtest_runs r "
                         + "JOIN strategy_versions v ON v.id = r.strategy_version_id "
                         + "JOIN backtest_results res ON res.run_id = r.run_id AND res.status = 'succeeded' "
@@ -66,6 +73,10 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         nullableDouble(rs, "last_annualized_return"),
                         rs.getString("last_successful_run_id"),
                         rs.getObject("last_backtest_at", OffsetDateTime.class),
+                        rs.getObject("last_backtest_start_date", java.time.LocalDate.class),
+                        rs.getObject("last_backtest_end_date", java.time.LocalDate.class),
+                        rs.getString("last_backtest_dataset_version"),
+                        nullableInteger(rs, "last_backtest_strategy_version_no"),
                         List.of()),
                 ownerId, pageSize);
         // 分类用第二条查询聚合，避免多对多 JOIN 把列表查询行数撑爆。
@@ -75,7 +86,9 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 .map(row -> new StrategySummary(row.id(), row.name(), row.description(), row.status(),
                         row.currentVersionId(), row.strategyType(), row.updatedAt(),
                         row.lastTotalReturn(), row.lastMaxDrawdown(), row.lastAnnualizedReturn(),
-                        row.lastSuccessfulRunId(), row.lastBacktestAt(),
+                        row.lastSuccessfulRunId(), row.lastBacktestAt(), row.lastBacktestStartDate(),
+                        row.lastBacktestEndDate(), row.lastBacktestDatasetVersion(),
+                        row.lastBacktestStrategyVersionNo(),
                         categories.getOrDefault(row.id(), List.of())))
                 .toList();
         return new StrategyPage(items, new PageInfo(null, false, pageSize, items.size()));
@@ -86,7 +99,8 @@ public class JdbcStrategyRepository implements StrategyRepository {
     public StrategyDetail findDetailByOwner(String ownerId, String strategyId) {
         StrategyDetail detail = jdbc.queryForObject(
                 "SELECT s.id, s.name, s.description, s.strategy_type, s.status, "
-                        + "v.id AS version_id, v.version_no, v.code, v.parameter_schema, v.code_hash, s.updated_at "
+                        + "v.id AS version_id, v.version_no, v.code, v.parameter_schema, v.code_hash, "
+                        + "v.execution_capabilities, s.updated_at "
                         + "FROM strategies s JOIN strategy_versions v ON v.id = s.current_version_id "
                         + "WHERE s.id = ? AND s.owner_id = ? AND s.deleted_at IS NULL",
                 (rs, rowNum) -> new StrategyDetail(
@@ -95,11 +109,12 @@ public class JdbcStrategyRepository implements StrategyRepository {
                         rs.getString("code"), parametersMap(rs.getString("parameter_schema")),
                         rs.getString("code_hash"), rs.getString("status"),
                         rs.getObject("updated_at", OffsetDateTime.class),
-                        List.of()), strategyId, ownerId);
+                        List.of(), parametersMap(rs.getString("execution_capabilities"))), strategyId, ownerId);
         return new StrategyDetail(detail.id(), detail.name(), detail.description(), detail.strategyType(),
                 detail.currentVersionId(), detail.versionNo(), detail.code(), detail.parameters(),
                 detail.codeHash(), detail.status(), detail.updatedAt(),
-                categoriesFor(List.of(strategyId)).getOrDefault(strategyId, List.of()));
+                categoriesFor(List.of(strategyId)).getOrDefault(strategyId, List.of()),
+                detail.executionCapabilities());
     }
 
     /** 创建策略与 1 号版本，最后回填 {@code current_version_id}；三步在同一事务内完成。 */
@@ -116,9 +131,11 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 strategyId, ownerId, request.name(), request.description() == null ? "" : request.description(),
                 now, now);
         jdbc.update("INSERT INTO strategy_versions "
-                        + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, created_at) "
-                        + "VALUES (?, ?, 1, ?, ?, 'draft', CAST(? AS jsonb), ?)",
-                versionId, strategyId, request.code(), codeHash, parametersJson(request.parameters()), now);
+                        + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, "
+                        + "execution_capabilities, created_at) "
+                        + "VALUES (?, ?, 1, ?, ?, 'draft', CAST(? AS jsonb), CAST(? AS jsonb), ?)",
+                versionId, strategyId, request.code(), codeHash, parametersJson(request.parameters()),
+                capabilitiesJson(request.parameters(), request.code()), now);
         jdbc.update("UPDATE strategies SET current_version_id = ?, updated_at = ? WHERE id = ?",
                 versionId, now, strategyId);
         return new StrategyCreated(strategyId, request.name(), request.strategyType(), "draft", versionId, 1,
@@ -141,9 +158,10 @@ public class JdbcStrategyRepository implements StrategyRepository {
                 now, now);
         jdbc.update("INSERT INTO strategy_versions "
                         + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, "
-                        + "template_version_id, created_at) "
-                        + "VALUES (?, ?, 1, ?, ?, 'draft', CAST(? AS jsonb), ?, ?)",
-                versionId, strategyId, request.code(), codeHash, parametersJson(request.parameters()), templateVersionId, now);
+                        + "execution_capabilities, template_version_id, created_at) "
+                        + "VALUES (?, ?, 1, ?, ?, 'draft', CAST(? AS jsonb), CAST(? AS jsonb), ?, ?)",
+                versionId, strategyId, request.code(), codeHash, parametersJson(request.parameters()),
+                capabilitiesJson(request.parameters(), request.code()), templateVersionId, now);
         jdbc.update("UPDATE strategies SET current_version_id = ?, updated_at = ? WHERE id = ?",
                 versionId, now, strategyId);
         return new StrategyCreated(strategyId, request.name(), request.strategyType(), "draft", versionId, 1,
@@ -189,9 +207,11 @@ public class JdbcStrategyRepository implements StrategyRepository {
             throw new StrategyValidationException("策略版本号计算失败");
         }
         jdbc.update("INSERT INTO strategy_versions "
-                        + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, created_at) "
-                        + "VALUES (?, ?, ?, ?, ?, 'draft', CAST(? AS jsonb), ?)",
-                versionId, strategyId, nextVersion, request.code(), codeHash, parametersJson(request.parameters()), now);
+                        + "(id, strategy_id, version_no, code, code_hash, status, parameter_schema, "
+                        + "execution_capabilities, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, 'draft', CAST(? AS jsonb), CAST(? AS jsonb), ?)",
+                versionId, strategyId, nextVersion, request.code(), codeHash,
+                parametersJson(request.parameters()), capabilitiesJson(request.parameters(), request.code()), now);
         // 不动 strategy_type：列已废弃且冻结，避免把历史值清掉（回填要用）。
         int updated = jdbc.update("UPDATE strategies SET name = ?, description = ?, "
                         + "current_version_id = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL",
@@ -280,6 +300,12 @@ public class JdbcStrategyRepository implements StrategyRepository {
         return rs.wasNull() ? null : value;
     }
 
+    /** 读取可空的 integer 列：SQL NULL 映射为 {@code null} 而非 0。 */
+    private static Integer nullableInteger(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value;
+    }
+
     /** 把参数表序列化为 jsonb 文本；序列化失败视为参数不合法。 */
     private String parametersJson(java.util.Map<String, Object> parameters) {
         try {
@@ -287,6 +313,13 @@ public class JdbcStrategyRepository implements StrategyRepository {
         } catch (JsonProcessingException exception) {
             throw new StrategyValidationException("策略参数格式不合法");
         }
+    }
+
+    /** 按参数 schema 与入口类型派生执行能力；新版本写入时一并冻结。 */
+    private String capabilitiesJson(Map<String, Object> parameters, String code) {
+        Object configured = parameters == null ? null : parameters.get("strategyEntryPoint");
+        String entryPoint = configured == null ? "qwesdk_callback_v1" : String.valueOf(configured);
+        return parametersJson(ExecutionCapabilities.derive(parameters, code, entryPoint));
     }
 
     /** 把 jsonb 文本反序列化为参数表；空值返回空表，损坏则视为参数不合法。 */

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helix.local/contracts/simulator-day/v2/sim-advance-result.schema.json",
+  "title": "SimAdvanceResult schemaVersion 1.0",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "advanceId",
+    "sessionId",
+    "tradeDate",
+    "status",
+    "expectedPortfolioStateVersion",
+    "dayTrades",
+    "portfolioState",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "status": {"enum": ["succeeded", "failed"]},
+    "errorCode": {
+      "enum": [
+        "DATASET_NOT_READY",
+        "SIM_DAY_ADVANCE_FAILED",
+        "AUXILIARY_DATA_UNAVAILABLE",
+        "SIM_INPUT_MISMATCH",
+        "STRATEGY_STATE_UNDECLARED",
+        "STRATEGY_STATE_MISMATCH"
+      ]
+    },
+    "errorMessage": {"type": "string"},
+    "dayTrades": {"type": "array", "items": {"type": "object"}},
+    "portfolioState": {"type": "object"},
+    "positionSnapshots": {"type": "array", "items": {"type": "object"}},
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/warning"}},
+    "signalCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of orders the strategy produced today. 0 means no signal, so a 0-trade day can be explained without guessing."
+    },
+    "rejectionCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of today's orders rejected by risk controls. Compared with signalCount it distinguishes a blocked order from a missing signal."
+    },
+    "filledOrderCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of today's orders that were filled."
+    },
+    "generatedAt": {"type": "string"},
+    "expectedPortfolioStateVersion": {"type": "integer", "minimum": 0},
+    "advanceId": {"type": "string"},
+    "sessionId": {"type": "string"},
+    "tradeDate": {"type": "string", "format": "date"}
+  },
+  "$defs": {
+    "warning": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "enum": [
+            "ORDER_REJECTED",
+            "POSITION_MARK_FALLBACK",
+            "DATASET_NOT_READY",
+            "AUXILIARY_DATA_UNAVAILABLE",
+            "SIM_INPUT_MISMATCH",
+            "STRATEGY_STATE_UNDECLARED",
+            "STRATEGY_STATE_MISMATCH"
+          ]
+        },
+        "message": {"type": "string", "minLength": 1},
+        "symbol": {"type": "string"},
+        "side": {"enum": ["buy", "sell"]},
+        "quantity": {"type": "number"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

@@ -63,10 +63,30 @@ function canonicalMarket(market) {
   return value === 'CN_A_SHARE' || value === 'CN_A_ETF' ? value : null;
 }
 
-function preferredDataset(datasets, strategyMarket) {
+export function datasetMarkets(market) {
+  return [...new Set(String(market || '').toUpperCase().match(/CN_A_SHARE|CN_A_ETF/g) || [])];
+}
+
+export function preferredDataset(datasets, strategyMarket) {
+  if (!Array.isArray(datasets) || datasets.length === 0) return undefined;
   const market = canonicalMarket(strategyMarket);
-  if (!market) return datasets[0];
-  return datasets.find((dataset) => canonicalMarket(dataset.market) === market) || datasets[0];
+  if (market) {
+    const exact = datasets.find((dataset) => datasetMarkets(dataset.market).length === 1
+      && datasetMarkets(dataset.market)[0] === market);
+    if (exact) return exact;
+    const supporting = datasets.find((dataset) => datasetMarkets(dataset.market).includes(market));
+    if (supporting) return supporting;
+  }
+
+  // 动态选股策略通常没有静态 STOCK_POOL。组合包会让后端按实际股票池展开主行情，
+  // 因此未知市场优先组合能力，其次 A 股，避免默认落到 ETF 后在准入阶段失败。
+  const combined = datasets.find((dataset) => {
+    const markets = datasetMarkets(dataset.market);
+    return markets.includes('CN_A_SHARE') && markets.includes('CN_A_ETF');
+  });
+  if (combined) return combined;
+  const share = datasets.find((dataset) => datasetMarkets(dataset.market).includes('CN_A_SHARE'));
+  return share || datasets[0];
 }
 
 function datasetChoiceLabel(dataset) {

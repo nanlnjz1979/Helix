@@ -53,6 +53,9 @@ public class SimulatorScheduler {
                 advances.requestAdvanceForSession(session, null);
             } catch (SimulatorValidationException | SimulatorAdvanceInFlightException exception) {
                 log.debug("skip auto-advance for {}: {}", session.id(), exception.getMessage());
+            } catch (SimulatorTradingCalendarException exception) {
+                // 日历不可用/超覆盖/投影区：跳过该会话，不生成推进记录，下轮重试。
+                log.debug("skip auto-advance for {} (calendar): {}", session.id(), exception.getMessage());
             } catch (RuntimeException exception) {
                 log.warn("auto-advance failed for {}: {}", session.id(), exception.getMessage());
             }

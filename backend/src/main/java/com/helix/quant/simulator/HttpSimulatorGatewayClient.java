@@ -95,7 +95,7 @@ public class HttpSimulatorGatewayClient implements SimulatorGatewayClient {
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Execution Gateway returned HTTP " + response.statusCode());
+                throw gatewayRejection(response);
             }
             return parseSubmission(response.body());
         } catch (IOException exception) {
@@ -104,6 +104,26 @@ public class HttpSimulatorGatewayClient implements SimulatorGatewayClient {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Execution Gateway request interrupted", exception);
         }
+    }
+
+    // 保留网关返回的安全错误码与消息，便于上层定位签名、队列或 Worker 故障。
+    private IllegalStateException gatewayRejection(HttpResponse<String> response) {
+        String code = "GATEWAY_HTTP_" + response.statusCode();
+        String message = response.body();
+        try {
+            var error = objectMapper.readTree(response.body());
+            if (error.path("code").isTextual() && !error.path("code").asText().isBlank()) {
+                code = error.path("code").asText();
+            }
+            if (error.path("message").isTextual() && !error.path("message").asText().isBlank()) {
+                message = error.path("message").asText();
+            }
+        } catch (JsonProcessingException ignored) {
+            // 非 JSON 响应回退为 HTTP 状态与原始文本。
+        }
+        message = message == null ? "" : message.substring(0, Math.min(message.length(), 400));
+        return new IllegalStateException("Execution Gateway returned HTTP "
+                + response.statusCode() + " [" + code + "]: " + message);
     }
 
     /** 从响应体解析出任务关联信息；缺失有效字段时抛 {@link IllegalStateException}。 */

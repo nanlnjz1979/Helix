@@ -62,7 +62,7 @@ test('copies a deep link for an opened question', async () => {
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining('#q-forgot-password'));
 });
 
-// 回归护栏：这些说法没有依据（PRODUCT.md 要求不得作无据承诺），已从 FAQ 移除，
+// 回归护栏：这些说法没有依据（PRODUCT.md 要求不得作无据承诺，原文见 docs/Helix-设计文档.html），已从 FAQ 移除，
 // 不要因为后续编辑又把它们加回来。
 // 注意检查的是导出数据而非 DOM —— 收起的折叠项不会出现在渲染结果里。
 test('does not reintroduce unsupported claims', () => {

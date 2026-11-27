@@ -263,10 +263,16 @@
 }
 
 .ms-card-title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-width: 0;
 }
 
 .ms-card-title h2 {
+  min-width: 0;
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -318,30 +324,62 @@
   -webkit-box-orient: vertical;
 }
 
-/* 分类标签：紧贴标题下方当副标题用，做成轻量浅底小块（无描边，避免和操作按钮混淆）。
-   这一行固定占位（没分类显示「未分类」），保证同一排卡片等高。 */
+/* 分类紧跟在策略名后，作为标题的一部分，不再单独占据一行。 */
 .ms-card-categories {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 4px;
-  margin: 8px 0 10px;
-  min-height: 20px;
+  min-width: 0;
 }
 
 .ms-card-cat {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  background: #EEF3F7;
+  display: inline;
+  padding: 0;
+  background: transparent;
   color: var(--hx-muted);
-  font-size: 11px;
-  line-height: 1;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.ms-card-cat + .ms-card-cat::before {
+  content: "·";
+  margin-right: 4px;
+  color: var(--hx-faint);
 }
 
 .ms-card-cat.empty {
   background: transparent;
   color: #A0ADB8;
+}
+
+.ms-backtest-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-top: 10px;
+  color: var(--hx-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-backtest-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--hx-ink);
+  white-space: nowrap;
+}
+
+.ms-backtest-range .anticon {
+  font-size: 13px;
+}
+
+.ms-backtest-context-item {
+  white-space: nowrap;
 }
 
 .ms-metrics {
@@ -531,7 +569,6 @@
 }
 
 .workspace-theme-dark .ms-status { background: #1B272C; }
-.workspace-theme-dark .ms-card-cat { background: #1B272C; }
 .workspace-theme-dark .ms-card-cat.empty { background: transparent; color: #7C8B95; }
 .workspace-theme-dark .ms-status.active { border-color: #2F5B45; background: #14241C; }
 .workspace-theme-dark .ms-status.draft { color: #E8C46A; border-color: #5C4A1E; background: #2A2416; }

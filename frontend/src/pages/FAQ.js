@@ -7,12 +7,12 @@ const { Panel } = Collapse;
 
 // 文案依据：
 //   账户/登录/MFA/设备  -> frontend/src/pages/SecurityCenter.js、Register.js、Login.js
-//   策略/模板/版本       -> docs/current/Helix量化管理需求文档.md §6.1、§6.2
-//   回测状态与拒绝原因   -> docs/current/术语与错误码字典.md §2、§3
+//   策略/模板/版本       -> docs/Helix-设计文档.html（Helix量化管理需求文档）§6.1、§6.2
+//   回测状态与拒绝原因   -> docs/Helix-设计文档.html（术语与错误码字典）§2、§3
 //   积分报价/冻结/结算   -> 同需求文档 §6.7.3、§6.7.4
 //   数据中心             -> frontend/src/pages/DataCenter.js
 // 原则：每条都要能在代码或文档里找到依据。不写行情时效、实盘自动交易、
-// 付费套餐/退款等未验证内容（PRODUCT.md 明确要求不得作无据承诺）。
+// 付费套餐/退款等未验证内容（PRODUCT.md 明确要求不得作无据承诺，原文见整合文档）。
 // 导出供测试直接检查文案（渲染后的 DOM 只包含展开项，检查不到收起的内容）
 export const SECTIONS = [
   {

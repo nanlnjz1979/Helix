@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import './helpDocs.css';
 
-// 文案依据：docs/current/Helix量化管理需求文档.md §6.7.1（人员类别与权限优先级）、
+// 文案依据：docs/Helix-设计文档.html（Helix量化管理需求文档）§6.7.1（人员类别与权限优先级）、
 // §6.7.4（积分账户与回测结算）。不写充值、提现、付费套餐等未实现内容。
 const LEDGER_TYPES = [
   ['发放', '按人员类别批量发放，或周期性赠送。'],

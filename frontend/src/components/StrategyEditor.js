@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Form, Input, Button, message, Select, TreeSelect, InputNumber, Switch } from 'antd';
+import { Alert, Form, Input, Button, message, Select, TreeSelect, InputNumber, Switch } from 'antd';
 import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
@@ -292,6 +292,28 @@ const StrategyEditor = ({ mode = 'edit', strategyId }) => {
               <h2 id="se-basic-heading">基本信息</h2>
               <p>维护策略的名称、说明与入口；分类由管理员维护。</p>
             </div>
+            {!isCreate && existingStrategy?.executionCapabilities?.simulation ? (
+              <Alert
+                type={existingStrategy.executionCapabilities.simulation.supported ? 'success' : 'warning'}
+                showIcon
+                style={{ marginBottom: 16 }}
+                message={existingStrategy.executionCapabilities.simulation.supported
+                  ? '该版本支持模拟盘'
+                  : '该版本仅支持回测，不能直接创建模拟会话'}
+                description={existingStrategy.executionCapabilities.simulation.supported
+                  ? '逐日状态契约已声明。'
+                  : (
+                    <div>
+                      <div>模拟盘按交易日逐次执行，需要策略声明跨日状态。补齐后请发布新版本并重跑回测；旧回测不会自动变为可模拟。</div>
+                      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                        {(existingStrategy.executionCapabilities.simulation.blockers || []).map((item) => (
+                          <li key={item.code || item.message}>{item.message || item.code}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              />
+            ) : null}
             <Form className="se-form se-basic-form" form={form} layout="vertical">
               <Form.Item name="name" label="策略名称" rules={[{ required: true, message: '请输入策略名称' }]}>
                 <Input placeholder="请输入策略名称" maxLength={160} />

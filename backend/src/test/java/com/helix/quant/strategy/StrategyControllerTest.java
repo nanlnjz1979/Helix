@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -49,6 +50,10 @@ class StrategyControllerTest {
                         0.3099, -0.0453, null,
                         "bt_1",
                         OffsetDateTime.of(2026, 9, 27, 10, 25, 0, 0, ZoneOffset.UTC),
+                        LocalDate.of(2022, 1, 1),
+                        LocalDate.of(2026, 11, 3),
+                        "2026-11-02",
+                        3,
                         List.of())),
                 new PageInfo(null, false, 1, 50)));
 
@@ -66,6 +71,10 @@ class StrategyControllerTest {
                 .andExpect(jsonPath("$.items[0].lastAnnualizedReturn").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.items[0].lastSuccessfulRunId").value("bt_1"))
                 .andExpect(jsonPath("$.items[0].lastBacktestAt").value("2026-09-27T10:25:00Z"))
+                .andExpect(jsonPath("$.items[0].lastBacktestStartDate").value("2022-01-01"))
+                .andExpect(jsonPath("$.items[0].lastBacktestEndDate").value("2026-11-03"))
+                .andExpect(jsonPath("$.items[0].lastBacktestDatasetVersion").value("2026-11-02"))
+                .andExpect(jsonPath("$.items[0].lastBacktestStrategyVersionNo").value(3))
                 .andExpect(jsonPath("$.page.hasNext").value(false));
     }
 

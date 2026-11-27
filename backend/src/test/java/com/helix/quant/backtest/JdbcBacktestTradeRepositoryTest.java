@@ -37,6 +37,25 @@ class JdbcBacktestTradeRepositoryTest {
     }
 
     @Test
+    void castsCursorTradeIdToNumericSoParameterizedComparisonDoesNotFail() {
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<BacktestTrade>>any(), any(Object[].class)))
+                .thenReturn(List.of());
+        String cursor = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                "2024-01-03T00:00Z|77".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        new JdbcBacktestTradeRepository(jdbc).findPage("bt_1", "user-1", cursor, 10, null, null, null);
+
+        // trade_id 列是 varchar：to_number(...) 的结果是 numeric，而 cursor 参数按 text 传入。
+        // Postgres 不会在参数上做隐式转换，比较会报 "operator does not exist: numeric < text"，
+        // 翻第二页直接 500，个股盈亏图因此整块不显示。这里必须显式把参数转成 numeric。
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), eq("bt_1"), eq("user-1"),
+                eq(OffsetDateTime.parse("2024-01-03T00:00Z")), eq("77"), eq(11));
+        assertThat(sql.getValue()).contains("to_number(?, '999999999999')");
+    }
+
+    @Test
     void ordersSameSecondTradesByNumericSequenceNotLexicographic() {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<BacktestTrade>>any(), any(Object[].class)))

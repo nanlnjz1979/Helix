@@ -257,16 +257,17 @@ public class JdbcBacktestRunRepository implements BacktestRunRepository {
     }
 
     /**
-     * 记录网关受理结果并推进状态：created/submitting → queued；cancelling 保持 cancelling 仅补关联信息。
+     * 记录网关受理结果并推进状态：created/submitting/queued → queued；cancelling 保持 cancelling
+     * 仅补关联信息。queued 分支用于同一 Run 的 Outbox 重放，不改变请求快照或积分。
      * 条件更新未命中时回查确认是否已由并发写入相同关联（幂等），否则抛异常。
      */
     @Override
     public void markQueued(String runId, ExecutionGatewaySubmission submission) {
-        int updated = jdbc.update("UPDATE backtest_runs SET status = CASE WHEN status IN ('created', 'submitting') "
-                        + "THEN 'queued' ELSE status END, current_stage = CASE WHEN status IN ('created', 'submitting') "
+        int updated = jdbc.update("UPDATE backtest_runs SET status = CASE WHEN status IN ('created', 'submitting', 'queued') "
+                        + "THEN 'queued' ELSE status END, current_stage = CASE WHEN status IN ('created', 'submitting', 'queued') "
                         + "THEN 'queued' ELSE 'cancellation_requested' END, "
                         + "gateway_request_id = ?, celery_task_id = ?, queue_name = ?, queued_at = CURRENT_TIMESTAMP "
-                        + "WHERE run_id = ? AND status IN ('created', 'submitting', 'cancelling')",
+                        + "WHERE run_id = ? AND status IN ('created', 'submitting', 'queued', 'cancelling')",
                 submission.gatewayRequestId(), submission.celeryTaskId(), submission.queueName(), runId);
         if (updated != 1) {
             List<RunCorrelation> existing = jdbc.query(

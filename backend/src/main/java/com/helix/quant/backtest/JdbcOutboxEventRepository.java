@@ -40,6 +40,17 @@ public class JdbcOutboxEventRepository implements OutboxEventRepository {
     }
 
     @Override
+    public boolean requeueSubmission(String runId) {
+        return jdbc.update(
+                "UPDATE outbox_events SET status = 'pending', attempts = 0, "
+                        + "available_at = CURRENT_TIMESTAMP, published_at = NULL, last_error = NULL "
+                        + "WHERE aggregate_type = 'backtest_run' AND aggregate_id = ? "
+                        + "AND event_type = 'BACKTEST_SUBMIT_REQUESTED' "
+                        + "AND status IN ('pending', 'published', 'failed')",
+                runId) > 0;
+    }
+
+    @Override
     public List<OutboxEvent> claimPending(int limit) {
         List<OutboxEvent> events = jdbc.query(
                 "SELECT event_id, aggregate_type, aggregate_id, event_type, payload_json, available_at, attempts "

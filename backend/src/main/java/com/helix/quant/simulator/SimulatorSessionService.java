@@ -1,6 +1,8 @@
 package com.helix.quant.simulator;
 
 import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.backtest.BacktestResult;
+import com.helix.quant.backtest.BacktestResultRepository;
 import com.helix.quant.backtest.BacktestRunRepository;
 import com.helix.quant.backtest.BacktestRunSnapshot;
 import com.helix.quant.backtest.BacktestRunStatus;
@@ -15,10 +17,12 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import com.helix.quant.system.Ids;
+import com.helix.quant.capability.ExecutionCapabilities;
 
 /**
  * 模拟会话的生命周期服务：从成功回测创建会话、启动/暂停/停止，并提供交易日辅助工具。
@@ -35,32 +39,55 @@ public class SimulatorSessionService {
 
     private final SimulatorSessionRepository sessions;
     private final BacktestRunRepository backtests;
+    private final BacktestResultRepository results;
     private final BacktestCatalogRepository catalog;
     private final SimulatorCapitalService capital;
+    private final SimulatorTradingDatePlanner planner;
 
     public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests) {
-        this(sessions, backtests, null, null);
+        this(sessions, backtests, null, null, null, null);
     }
 
     public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests,
                                    BacktestCatalogRepository catalog) {
-        this(sessions, backtests, catalog, null);
+        this(sessions, backtests, catalog, null, null, null);
     }
 
-    @Autowired
+    /** 兼容构造：旧调用方不传交易日历规划器，等价于 planner=null（退回工作日逻辑）。 */
     public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests,
                                    BacktestCatalogRepository catalog, SimulatorCapitalService capital) {
+        this(sessions, backtests, catalog, capital, null, null);
+    }
+
+    public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests,
+                                   BacktestCatalogRepository catalog, SimulatorCapitalService capital,
+                                   SimulatorTradingDatePlanner planner) {
+        this(sessions, backtests, catalog, capital, planner, null);
+    }
+
+    /**
+     * 生产构造：Spring 注入交易日历规划器，会话创建、默认起始日与下一交易日都必须
+     * 依据已发布的真实开市日；planner 非 null 时不再使用 nextWeekday() 兜底。
+     * 测试可传入内存日历实现，无需访问 stockdata。
+     */
+    @Autowired
+    public SimulatorSessionService(SimulatorSessionRepository sessions, BacktestRunRepository backtests,
+                                   BacktestCatalogRepository catalog, SimulatorCapitalService capital,
+                                   SimulatorTradingDatePlanner planner, BacktestResultRepository results) {
         this.sessions = sessions;
         this.backtests = backtests;
+        this.results = results;
         this.catalog = catalog;
         this.capital = capital;
+        this.planner = planner;
     }
 
     /**
      * 基于当前用户的一条成功回测创建模拟会话。
      *
      * <p>从回测快照提取策略代码/数据集/成本模型/风控规则并冻结；起始交易日默认取回测结束后的
-     * 下一工作日，显式指定时不得超过最新完整交易日。会话初始为 CREATED 状态。</p>
+     * 下一工作日。行情尚未发布到起始日时也允许先创建，会话初始为 CREATED，推进时再按当前
+     * 最新就绪版本判断是否有可执行交易日。</p>
      */
     @Transactional
     public SimulatorSessionResponse create(String ownerId, CreateSimulatorSessionRequest request) {
@@ -87,7 +114,7 @@ public class SimulatorSessionService {
         if (dataset == null || dataset.isEmpty()) {
             throw new SimulatorValidationException("回测快照缺少数据集");
         }
-        List<String> symbols = stringList(snapshot.get("symbols"));
+        List<String> symbols = frozenResolvedSymbols(run);
         // 启动资金优先取请求里的手动金额（从资金账户划拨）；未提供时回退到回测快照的初始资金。
         BigDecimal initialCapital = request.initialCapital() != null
                 ? request.initialCapital()
@@ -104,22 +131,13 @@ public class SimulatorSessionService {
             throw new SimulatorValidationException(
                     "startDate 不能早于数据集 coverageStart（" + bounds.coverageStart() + "）");
         }
-        // 开始日必须落在数据集「最新完整交易日」之内。
-        //
-        // 以前默认值（「回测结束下一交易日」）会刻意放行，等数据就绪后再推进；但数据集版本是
-        // 不可变的（版本号即 latestCompleteTradingDate），会话一旦建成就锁死在该版本上，
-        // 数据更新只能发布**新版本**，不会让旧版本的上限前移。于是这类会话建得出来、
-        // 却永远推不动：推进时一律拿 startDate 去比该版本的 latestComplete，必然超限。
-        //
-        // 这里改为创建时直接拦下，并说明该怎么做，避免用户拿到一个注定失败的会话。
-        if (startDate.isAfter(bounds.latestComplete())) {
-            throw new SimulatorValidationException(
-                    "模拟开始日 " + startDate + " 超出数据集版本 " + datasetLabel(dataset)
-                            + " 的最新完整交易日 " + bounds.latestComplete()
-                            + "。请等待数据发布新版本后重跑回测并重建会话，或改用覆盖该日期的回测。");
-        }
-        if (!isWeekday(startDate)) {
-            throw new SimulatorValidationException("startDate 必须是交易日");
+        // 显式起始日必须是交易日历中的开市日；未提供日历（如测试构造）时跳过该强校验。
+        if (planner != null && request.startDate() != null) {
+            try {
+                planner.validateStartDate(request.startDate());
+            } catch (SimulatorNonTradingDayException exception) {
+                throw new SimulatorValidationException(exception.getMessage());
+            }
         }
 
         // 刷新会话侧行情边界（策略仍冻结；coverage/最新完整日取 live catalog）
@@ -138,6 +156,63 @@ public class SimulatorSessionService {
         @SuppressWarnings("unchecked")
         Map<String, Object> riskRuleSet = snapshot.get("riskRuleSet") instanceof Map<?, ?> raw
                 ? copyMap((Map<String, Object>) raw) : Map.of();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> parameters = snapshot.get("parameters") instanceof Map<?, ?> raw
+                ? copyMap((Map<String, Object>) raw) : Map.of();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataExtraction = snapshot.get("dataExtraction") instanceof Map<?, ?> raw
+                ? copyMap((Map<String, Object>) raw) : Map.of();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> frozenCapabilities =
+                snapshot.get("executionCapabilities") instanceof Map<?, ?> raw
+                        ? copyMap((Map<String, Object>) raw) : null;
+        @SuppressWarnings("unchecked")
+        Map<String, Object> legacySchema = snapshot.get("parameterSchema") instanceof Map<?, ?> raw
+                ? copyMap((Map<String, Object>) raw) : parameters;
+        Map<String, Object> capabilities = ExecutionCapabilities.normalize(
+                frozenCapabilities, legacySchema, strategyCode, entryPoint);
+        ExecutionCapabilities.Eligibility eligibility = ExecutionCapabilities.eligibility(capabilities);
+        if (!eligibility.supported()) {
+            throw new SimulatorValidationException(eligibilityMessage(eligibility));
+        }
+        List<Map<String, Object>> declarations =
+                SimulatorParityContract.capabilitiesDeclarations(capabilities);
+        int requiredIndicatorDays = ExecutionCapabilities.requiredIndicatorDays(capabilities);
+        int auxiliaryWarmupDays = ExecutionCapabilities.auxiliaryWarmupDays(capabilities);
+        Integer beforeStartDays = positiveInteger(parameters.get("beforeStartDays"));
+        if (beforeStartDays == null) {
+            throw new SimulatorValidationException("回测参数 beforeStartDays 缺失或无效");
+        }
+        LocalDate sourceStart = dateValue(dateRangeValue(snapshot, "start"));
+        if (sourceStart == null) {
+            throw new SimulatorValidationException("回测快照缺少 dateRange.start，无法冻结行情预热锚点");
+        }
+        LocalDate priceWarmupStartDate = sourceStart.minusDays(beforeStartDays);
+        if (priceWarmupStartDate.isBefore(bounds.coverageStart())) {
+            priceWarmupStartDate = bounds.coverageStart();
+        }
+        String frozenSourceVersion = text(dataset.get("version"));
+        String frozenManifestHash = text(dataset.get("manifestHash"));
+        if (frozenSourceVersion == null || frozenSourceVersion.isBlank()
+                || frozenManifestHash == null || frozenManifestHash.isBlank()) {
+            throw new SimulatorValidationException("回测快照数据集缺少冻结版本身份");
+        }
+        dataset.put("frozenSourceVersion", frozenSourceVersion);
+        dataset.put("frozenManifestHash", frozenManifestHash);
+        String benchmark = text(snapshot.get("benchmark"));
+        String executionAdjustmentMode = text(snapshot.get("executionAdjustmentMode"));
+        Map<String, Object> frozenInputs = new LinkedHashMap<>();
+        frozenInputs.put("frozenParameters", Map.copyOf(parameters));
+        frozenInputs.put("frozenSymbols", symbols);
+        frozenInputs.put("priceWarmupStartDate", priceWarmupStartDate.toString());
+        frozenInputs.put("benchmark", benchmark);
+        frozenInputs.put("executionAdjustmentMode", executionAdjustmentMode);
+        frozenInputs.put("datasetFingerprint", SimulatorParityContract.datasetFingerprint(dataset));
+        frozenInputs.put("auxiliaryFingerprint", SimulatorParityContract.auxiliaryFingerprint(dataset));
+        Map<String, Object> strategyContext = SimulatorParityContract.initialStrategyContext(
+                declarations, requiredIndicatorDays, auxiliaryWarmupDays, frozenInputs,
+                eligibility.stateOwnership());
 
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         String sourceStrategyName = text(snapshot.get("strategyName"));
@@ -159,7 +234,7 @@ public class SimulatorSessionService {
                 initialCapital,
                 startDate,
                 null,
-                initialPortfolioState(initialCapital),
+                initialPortfolioState(initialCapital, strategyContext),
                 0L,
                 qwesdkVersion,
                 AGREEMENT_VERSION,
@@ -167,7 +242,11 @@ public class SimulatorSessionService {
                 now,
                 sourceStrategyName,
                 sourceDateRangeStart,
-                sourceDateRangeEnd);
+                sourceDateRangeEnd,
+                parameters,
+                dataExtraction,
+                benchmark,
+                executionAdjustmentMode);
         sessions.insert(created);
         // 从资金账户划拨启动资金；余额不足会抛校验异常并回滚整个创建事务
         if (capital != null) {
@@ -210,13 +289,14 @@ public class SimulatorSessionService {
         if (backtestEnd == null) {
             throw new SimulatorValidationException("回测快照缺少 dateRange.end，无法确定模拟开始日");
         }
-        LocalDate startDate = nextWeekday(backtestEnd);
-        if (startDate == null) {
-            throw new SimulatorValidationException("无法解析回测结束后的下一交易日");
+        LocalDate startDate;
+        if (planner != null) {
+            startDate = planner.defaultStartAfterBacktest(backtestEnd);
+        } else {
+            startDate = nextWeekday(backtestEnd);
         }
-        if (startDate.isBefore(bounds.coverageStart())) {
-            throw new SimulatorValidationException(
-                    "回测结束下一交易日早于数据集 coverageStart（" + bounds.coverageStart() + "）");
+        if (startDate == null || bounds.coverageStart().isAfter(startDate)) {
+            throw new SimulatorValidationException("无法解析回测结束后的下一交易日");
         }
         return startDate;
     }
@@ -229,7 +309,21 @@ public class SimulatorSessionService {
      * 天数会比实际能推的天数少。</p>
      */
     private SimulatorSessionResponse responseWithLatest(SimulatorSessionRecord session) {
-        return SimulatorSessionResponse.from(session, latestCompleteOf(session));
+        LocalDate latestComplete = latestCompleteOf(session);
+        LocalDate nextTradeDate = null;
+        String nextTradeDateStatus = null;
+        if (planner != null) {
+            try {
+                SimulatorTradingDatePlanner.NextTradeDateResult result =
+                        planner.resolveNextTradeDate(session, latestComplete);
+                nextTradeDate = result.nextTradeDate();
+                nextTradeDateStatus = result.status();
+            } catch (SimulatorTradingCalendarException exception) {
+                nextTradeDate = null;
+                nextTradeDateStatus = exception.status();
+            }
+        }
+        return SimulatorSessionResponse.from(session, latestComplete, nextTradeDate, nextTradeDateStatus);
     }
 
     /** 该数据集 id 下最新就绪版本的最新完整交易日；取不到时回退为会话冻结版本的值。 */
@@ -248,16 +342,6 @@ public class SimulatorSessionService {
             }
         }
         return null;
-    }
-
-    /** 数据集版本的可读标签，形如 cn-stock-daily@2026-10-29-v3。 */
-    private static String datasetLabel(Map<String, Object> dataset) {
-        String id = text(dataset.get("id"));
-        String version = text(dataset.get("version"));
-        if (id == null && version == null) {
-            return "未知版本";
-        }
-        return (id == null ? "?" : id) + "@" + (version == null ? "?" : version);
     }
 
     private static LocalDate dateRangeEnd(Map<String, Object> snapshot) {
@@ -386,17 +470,44 @@ public class SimulatorSessionService {
 
     /** 构造会话初始组合状态（全额现金、空持仓、订单号从 1 起、asofDate 为空）。 */
     static Map<String, Object> initialPortfolioState(BigDecimal capital) {
+        return initialPortfolioState(capital, Map.of());
+    }
+
+    /** 构造带 v2 策略状态的会话初始组合。 */
+    static Map<String, Object> initialPortfolioState(BigDecimal capital, Map<String, Object> strategyContext) {
         Map<String, Object> state = new LinkedHashMap<>();
         state.put("schemaVersion", "1.0");
         state.put("cash", capital.toPlainString());
         state.put("positions", Map.of());
         state.put("nextOrderId", 1);
-        state.put("strategyContext", Map.of());
+        state.put("strategyContext", strategyContext == null ? Map.of() : strategyContext);
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("asofDate", null);
         meta.put("capitalBase", capital.toPlainString());
         state.put("meta", meta);
         return state;
+    }
+
+    /** 来源回测结果中的有序股票池是模拟器唯一可用的股票池事实来源。 */
+    private List<String> frozenResolvedSymbols(BacktestRunSnapshot run) {
+        if (results == null) {
+            throw new SimulatorValidationException("回测结果仓库未配置，无法冻结 resolvedSymbols");
+        }
+        BacktestResult result = results.findByRunId(run.runId())
+                .orElseThrow(() -> new SimulatorValidationException(
+                        "来源回测缺少结果，无法冻结 runtime.resolvedSymbols"));
+        Object rawSymbols = result.runtime() == null ? null : result.runtime().get("resolvedSymbols");
+        if (!(rawSymbols instanceof List<?> values) || values.isEmpty()) {
+            throw new SimulatorValidationException("来源回测结果缺少非空 runtime.resolvedSymbols");
+        }
+        LinkedHashSet<String> symbols = new LinkedHashSet<>();
+        for (Object value : values) {
+            String symbol = value == null ? "" : String.valueOf(value).trim();
+            if (symbol.isBlank() || !symbols.add(symbol)) {
+                throw new SimulatorValidationException("runtime.resolvedSymbols 含空值或重复值");
+            }
+        }
+        return List.copyOf(symbols);
     }
 
     /** 返回严格晚于给定日期的下一个工作日（仅跳过周末，不含法定节假日）。 */
@@ -420,6 +531,17 @@ public class SimulatorSessionService {
     private record DatasetBounds(LocalDate coverageStart, LocalDate coverageEnd, LocalDate latestComplete) {
     }
 
+    /** 把能力阻断项拼成可直接展示的一句话；避免把技术错误码单独抛给用户。 */
+    private static String eligibilityMessage(ExecutionCapabilities.Eligibility eligibility) {
+        StringBuilder message = new StringBuilder("策略不支持模拟盘：");
+        for (int index = 0; index < eligibility.blockers().size(); index++) {
+            Object text = eligibility.blockers().get(index).get("message");
+            if (index > 0) message.append("；");
+            message.append(text == null ? "未知阻断项" : text);
+        }
+        return message.toString();
+    }
+
     private static String text(Object value) {
         return value == null ? null : String.valueOf(value);
     }
@@ -431,6 +553,18 @@ public class SimulatorSessionService {
         try {
             return new BigDecimal(String.valueOf(value));
         } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private static Integer positiveInteger(Object value) {
+        if (value == null || value instanceof Boolean) {
+            return null;
+        }
+        try {
+            int parsed = new BigDecimal(String.valueOf(value).trim()).intValueExact();
+            return parsed >= 1 ? parsed : null;
+        } catch (RuntimeException exception) {
             return null;
         }
     }

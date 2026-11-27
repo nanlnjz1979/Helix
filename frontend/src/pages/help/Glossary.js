@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import './helpDocs.css';
 
-// 文案依据：docs/current/术语与错误码字典.md §1 核心术语、§2 回测状态。
+// 文案依据：docs/Helix-设计文档.html（术语与错误码字典）§1 核心术语、§2 回测状态。
 // 只搬运文档里已有的定义，不新增说法。
 export const TERMS = [
   ['策略', 'Strategy', '用户拥有的量化策略资产。'],

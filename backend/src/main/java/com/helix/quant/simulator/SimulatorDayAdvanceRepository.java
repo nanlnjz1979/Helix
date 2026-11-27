@@ -35,7 +35,7 @@ public interface SimulatorDayAdvanceRepository {
 
     /** 将失败/取消的推进重置为 QUEUED 并刷新请求体，返回更新后的记录。 */
     SimulatorDayAdvanceRecord requeueFailed(String advanceId, Map<String, Object> request,
-                                            long portfolioStateVersionBefore);
+                                            String idempotencyKey, long portfolioStateVersionBefore);
 
     /** 关联 Gateway 请求 ID 与异步任务 ID。 */
     void attachGateway(String advanceId, String gatewayRequestId, String celeryTaskId);

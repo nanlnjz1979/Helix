@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>模型回测 · 结果</title>
+<link rel="stylesheet" href="mock.css">
+<style>
+  .result-grid { display: grid; grid-template-columns: minmax(0, 1fr) 428px; gap: 16px; align-items: start; }
+  .chart-card { padding: 14px 16px 10px; }
+  .chart-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 4px; }
+  .chart-head h3 { margin: 0; font-size: 13px; }
+  .chart-head .sub { color: var(--faint); font-size: 11px; margin-top: 3px; }
+  .chart-wrap { height: 286px; position: relative; }
+  .chart-wrap svg { width: 100%; height: 100%; display: block; }
+  .bottom-grid { display: grid; grid-template-columns: minmax(0, 1fr) 428px; gap: 16px; margin-top: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 12px 0 14px; }
+  .kpis .kpi .label { white-space: nowrap; }
+  .tag-row { display: flex; gap: 7px; margin-top: 8px; align-items: center; }
+  .runmeta { display: flex; gap: 12px; color: var(--faint); font-size: 11px; margin-top: 6px; }
+  .runmeta b { color: var(--muted); font-weight: 500; }
+  .sec-title { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; }
+  .sec-title h3 { margin: 0; font-size: 13px; }
+  .sec-title span { color: var(--faint); font-size: 11px; }
+  .repro { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .repro .chip { height: auto; padding: 8px 10px; display: block; }
+  .repro .chip small { display: block; color: var(--faint); font-size: 10px; margin-bottom: 2px; }
+  .repro .chip b { display: block; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .win-table td, .win-table th { padding-left: 6px; padding-right: 6px; }
+  .pos { color: var(--rise); }
+  .neg { color: var(--fall); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M7 15l3-4 3 2 4-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-robot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v4M9 13h.01M15 13h.01M9 16h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 15V5h10" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 5v6M5 15v4M12 5v3M12 12v7M19 5v9M19 18v1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="5" cy="13" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="19" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9h9V3z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v9h9" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6l-7-3z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 20h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.7M12 17h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18L12 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4M12 17h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v6M12 7h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7V5z" fill="currentColor"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="logo"><span class="logo-mark">H</span><span class="logo-text"><b>HELIX</b><small>量化研究工作台</small></span></div>
+    <nav class="nav">
+      <div class="nav-item"><svg><use href="#i-grid"/></svg>工作台</div>
+      <div class="nav-item"><svg><use href="#i-code"/></svg>策略</div>
+      <div class="nav-item"><svg><use href="#i-chart"/></svg>回测</div>
+      <div class="nav-item"><svg><use href="#i-flask"/></svg>因子研究</div>
+      <div class="nav-section">研究工具</div>
+      <div class="nav-item"><svg><use href="#i-folder"/></svg>模板库</div>
+      <div class="nav-item"><svg><use href="#i-copy"/></svg>我的模板</div>
+      <div class="nav-item"><svg><use href="#i-layers"/></svg>回测比较</div>
+      <div class="nav-item"><svg><use href="#i-chart"/></svg>批量回测</div>
+      <div class="nav-item"><svg><use href="#i-flask"/></svg>Alpha 实验室</div>
+      <div class="nav-item"><svg><use href="#i-sliders"/></svg>参数优化</div>
+      <div class="nav-item"><svg><use href="#i-pie"/></svg>组合研究</div>
+      <div class="nav-item active"><svg><use href="#i-robot"/></svg>模型回测</div>
+      <div class="nav-section">交易</div>
+      <div class="nav-item"><svg><use href="#i-swap"/></svg>模拟交易</div>
+      <div class="nav-item"><svg><use href="#i-shield"/></svg>风险监控</div>
+      <div class="nav-section">数据</div>
+      <div class="nav-item"><svg><use href="#i-db"/></svg>数据中心</div>
+      <div class="nav-item"><svg><use href="#i-chart"/></svg>行业拥挤度</div>
+    </nav>
+    <div class="sidebar-foot"><span>v1.4 设计预览</span><span class="avatar" style="background:linear-gradient(135deg,#1677FF,#13C2C2);width:26px;height:26px;border-radius:50%;color:#fff;display:grid;place-items:center;font-size:11px">研</span></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="breadcrumb">研究工具<b>/</b>模型回测<b>/</b><strong>ml_20261121_0001</strong></div>
+      <div class="top-search"><svg class="svg-icon"><use href="#i-search"/></svg><span>搜索策略、因子、运行 ID</span><kbd>⌘ K</kbd></div>
+      <div class="top-icon"><svg class="svg-icon" style="width:19px;height:19px"><use href="#i-bell"/></svg><span class="dot" style="position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:#CF1322;border:1px solid #fff"></span></div>
+      <div class="top-icon"><svg class="svg-icon" style="width:19px;height:19px"><use href="#i-help"/></svg></div>
+      <div class="top-user"><span class="avatar">林</span><small>林清和<span>研究团队</span></small></div>
+    </header>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">模型回测结果</h1>
+          <div class="tag-row">
+            <span class="tag green"><span class="dot"></span>已完成</span>
+            <span class="tag gray">Ridge · 12 特征</span>
+            <span class="tag gray">沪深 300</span>
+            <span class="tag blue">5 个样本外窗口</span>
+          </div>
+          <div class="runmeta"><span>运行 ID <b class="mono">ml_20261121_0001</b></span><span>2026-11-21 14:32</span><span>耗时 <b>21m 08s</b></span></div>
+        </div>
+        <div class="head-actions">
+          <button class="btn"><svg><use href="#i-download"/></svg>导出结果</button>
+          <button class="btn"><svg><use href="#i-copy"/></svg>复制配置</button>
+          <button class="btn primary"><svg><use href="#i-code"/></svg>生成策略草稿</button>
+        </div>
+      </div>
+
+      <div class="alert amber" style="margin-bottom:12px">
+        <svg><use href="#i-alert"/></svg>
+        <div><b>结果可信度提示：</b>股票池使用当前沪深 300 成分固定回看历史，存在幸存者偏差；未模拟 ST、停牌与涨跌停；财务字段按最新可见日生效。以上限制已随结果冻结，请勿将样本外收益视为收益承诺。</div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><div class="label">样本外年化</div><div class="value up">18.42%</div><div class="foot">基准 6.31%</div></div>
+        <div class="kpi"><div class="label">超额收益</div><div class="value up">+9.18pp</div><div class="foot">样本外累计</div></div>
+        <div class="kpi"><div class="label">Sharpe</div><div class="value">1.34</div><div class="foot">无风险利率 0%</div></div>
+        <div class="kpi"><div class="label">最大回撤</div><div class="value down">-12.60%</div><div class="foot">2022-04 → 2022-06</div></div>
+        <div class="kpi"><div class="label">预测 IC 均值</div><div class="value">0.047</div><div class="foot">RankIC 0.052</div></div>
+        <div class="kpi"><div class="label">ICIR</div><div class="value">0.62</div><div class="foot">正 IC 占比 61.7%</div></div>
+      </div>
+
+      <div class="result-grid">
+        <section class="card chart-card">
+          <div class="chart-head">
+            <div>
+              <h3>样本外净值 vs 沪深 300</h3>
+              <div class="sub">仅拼接 5 个验证窗收益，训练窗不进入曲线</div>
+            </div>
+            <div class="legend">
+              <span><i style="background:#1677FF"></i>模型组合</span>
+              <span><i style="background:#98A6B3"></i>沪深 300</span>
+              <span><i style="background:#D5DCE6;border-top:1px dashed #8A97A6"></i>窗口边界</span>
+            </div>
+          </div>
+          <div class="chart-wrap"><svg id="navChart" viewBox="0 0 900 286" preserveAspectRatio="none"></svg></div>
+        </section>
+
+        <section class="card card-pad">
+          <div class="sec-title"><h3>逐窗口表现</h3><span>训练 / 验证</span></div>
+          <table class="win-table">
+            <thead><tr><th>#</th><th>验证区间</th><th>验证 IC</th><th>年化</th><th>Sharpe</th><th>回撤</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>21.01 – 21.06</td><td class="num">0.061</td><td class="num up">21.4%</td><td class="num">1.52</td><td class="num down">-7.8%</td></tr>
+              <tr><td>2</td><td>21.07 – 21.12</td><td class="num">0.038</td><td class="num up">12.7%</td><td class="num">0.96</td><td class="num down">-10.2%</td></tr>
+              <tr><td>3</td><td>22.01 – 22.06</td><td class="num">0.019</td><td class="num down">-4.1%</td><td class="num">-0.21</td><td class="num down">-12.6%</td></tr>
+              <tr><td>4</td><td>22.07 – 22.12</td><td class="num">0.055</td><td class="num up">24.9%</td><td class="num">1.71</td><td class="num down">-6.9%</td></tr>
+              <tr><td>5</td><td>23.01 – 23.06</td><td class="num">0.049</td><td class="num up">16.8%</td><td class="num">1.22</td><td class="num down">-8.1%</td></tr>
+            </tbody>
+          </table>
+          <div class="alert blue" style="margin-top:12px;padding:8px 10px"><svg><use href="#i-info"/></svg><div>训练 IC 均值 0.071，验证 IC 均值 0.047，衰减 34%；未触发过拟合告警阈值。</div></div>
+        </section>
+      </div>
+
+      <div class="bottom-grid">
+        <section class="card card-pad">
+          <div class="sec-title"><h3>特征重要性</h3><span>Ridge 标准化系数 · 5 窗均值</span></div>
+          <div class="bar-row"><span class="mono">momentum_20</span><div class="bar-track"><div class="bar-fill" style="width:92%"></div></div><span class="num">0.184</span></div>
+          <div class="bar-row"><span class="mono">turnover_20</span><div class="bar-track"><div class="bar-fill" style="width:71%"></div></div><span class="num">0.142</span></div>
+          <div class="bar-row"><span class="mono">volatility_20</span><div class="bar-track"><div class="bar-fill" style="width:58%;background:#3C9470"></div></div><span class="num">-0.116</span></div>
+          <div class="bar-row"><span class="mono">reversal_5</span><div class="bar-track"><div class="bar-fill" style="width:44%"></div></div><span class="num">0.088</span></div>
+          <div class="bar-row"><span class="mono">amount_20</span><div class="bar-track"><div class="bar-fill" style="width:31%;background:#3C9470"></div></div><span class="num">-0.062</span></div>
+          <div class="bar-row"><span class="mono">fin_roe</span><div class="bar-track"><div class="bar-fill" style="width:19%"></div></div><span class="num">0.038</span></div>
+          <div class="small faint" style="margin-top:4px">绿条表示负向；重要性仅代表训练窗内系数，不代表因果。</div>
+        </section>
+
+        <section class="card card-pad">
+          <div class="sec-title"><h3>可复现快照</h3><span>已冻结</span></div>
+          <div class="repro">
+            <div class="chip"><small>数据集 Manifest</small><b class="mono">sha256:9f2c…a71e</b></div>
+            <div class="chip"><small>特征集 hash</small><b class="mono">sha256:41bd…c093</b></div>
+            <div class="chip"><small>标签</small><b>未来 5 日 · 开盘到开盘</b></div>
+            <div class="chip"><small>模型</small><b>Ridge · alpha 1.0</b></div>
+            <div class="chip"><small>随机种子</small><b class="mono">20261121</b></div>
+            <div class="chip"><small>引擎版本</small><b class="mono">ml-engine 1.4.0</b></div>
+          </div>
+          <div class="small faint" style="margin-top:10px">数据窗口 2018-01-01 → 2025-12-31 · 训练 36 月 / 验证 6 月 / 步长 6 月 · purge 5 日</div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var svg = document.getElementById('navChart');
+  var W = 900, H = 286, left = 44, right = 12, top = 14, bottom = 34;
+  var innerW = W - left - right, innerH = H - top - bottom;
+  var months = 60, boundaries = [12, 24, 36, 48];
+
+  // 固定种子，保证效果图可重复生成
+  var seed = 20261121;
+  function rnd() { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }
+  var eq = [1], bm = [1];
+  for (var i = 1; i < months; i++) {
+    var r = 0.0132 + (rnd() - 0.5) * 0.052;
+    if (i === 12 || i === 24) r -= 0.035;
+    eq.push(eq[i - 1] * (1 + r));
+    bm.push(bm[i - 1] * (1 + 0.0052 + (rnd() - 0.5) * 0.030));
+  }
+  var all = eq.concat(bm);
+  var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+  lo = Math.floor(lo * 10) / 10 - 0.02;
+  hi = Math.ceil(hi * 10) / 10 + 0.02;
+
+  function x(i) { return left + innerW * i / (months - 1); }
+  function y(v) { return top + innerH * (1 - (v - lo) / (hi - lo)); }
+  var ns = 'http://www.w3.org/2000/svg';
+  function el(name, attrs, text) {
+    var node = document.createElementNS(ns, name);
+    for (var k in attrs) node.setAttribute(k, attrs[k]);
+    if (text != null) node.textContent = text;
+    svg.appendChild(node);
+    return node;
+  }
+
+  // 横向网格与 y 轴
+  var ticks = [];
+  for (var v = Math.ceil(lo * 5) / 5; v <= hi; v += 0.2) ticks.push(Number(v.toFixed(4)));
+  ticks.forEach(function (v) {
+    el('line', { x1: left, x2: W - right, y1: y(v), y2: y(v), stroke: '#EDF1F5', 'stroke-width': 1 });
+    el('text', { x: left - 10, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#8A97A6', 'font-family': 'ui-monospace, Menlo, monospace' }, v.toFixed(1));
+  });
+
+  // 验证窗底纹与边界
+  for (var b = 0; b < boundaries.length; b++) {
+    var s = boundaries[b], e = Math.min(s + 6, months - 1);
+    el('rect', { x: x(s), y: top, width: x(e) - x(s), height: innerH, fill: 'rgba(22,119,255,0.035)' });
+    el('line', { x1: x(s), x2: x(s), y1: top, y2: top + innerH, stroke: '#B7C3CF', 'stroke-width': 1, 'stroke-dasharray': '3 3' });
+  }
+
+  // 回撤浅色面积（以净值峰值为基准）
+  var peak = eq[0], dd = [];
+  for (var d = 0; d < months; d++) { peak = Math.max(peak, eq[d]); dd.push(eq[d] / peak - 1); }
+  var ddPts = dd.map(function (v, i) { return x(i) + ',' + (H - bottom + 2 + (-v) * 70); });
+  el('polyline', { points: ddPts.join(' '), fill: 'none', stroke: 'rgba(207,19,34,0.28)', 'stroke-width': 1 });
+
+  // 净值线
+  function path(series) { return series.map(function (v, i) { return x(i) + ',' + y(v); }).join(' '); }
+  el('polyline', { points: path(bm), fill: 'none', stroke: '#98A6B3', 'stroke-width': 1.6 });
+  el('polyline', { points: path(eq), fill: 'none', stroke: '#1677FF', 'stroke-width': 2.2 });
+
+  // x 轴年份
+  ['2021', '2022', '2023', '2024', '2025'].forEach(function (label, i) {
+    el('text', { x: x(Math.min(i * 12, months - 1)), y: H - 12, 'text-anchor': i === 0 ? 'start' : 'middle', 'font-size': 10, fill: '#8A97A6' }, label);
+  });
+
+  // 终点标注
+  el('circle', { cx: x(months - 1), cy: y(eq[months - 1]), r: 3.5, fill: '#1677FF' });
+  el('text', { x: x(months - 1) - 6, y: y(eq[months - 1]) - 10, 'text-anchor': 'end', 'font-size': 11, 'font-weight': 600, fill: '#1677FF', 'font-family': 'ui-monospace, Menlo, monospace' }, eq[months - 1].toFixed(2));
+  el('text', { x: x(months - 1) - 6, y: y(bm[months - 1]) + 14, 'text-anchor': 'end', 'font-size': 10.5, fill: '#8A97A6', 'font-family': 'ui-monospace, Menlo, monospace' }, bm[months - 1].toFixed(2));
+})();
+</script>
+</body>
+</html>

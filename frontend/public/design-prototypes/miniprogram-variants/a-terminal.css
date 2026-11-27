@@ -1,0 +1,271 @@
+/*
+ * 方案 A · 专业金融终端
+ *
+ * 视觉读法：同花顺 / Bloomberg 终端。深底、等宽数字、密集信息排布、图表是主角。
+ * 关键约束（来自 impeccable craft-floor）：
+ *   - 不用"图标+标题+文字"的等尺寸卡片阵列做页面骨架
+ *   - 不用 hero-metric 模板（大数字+小标签+支撑统计）
+ *   - 不用 eyebrow/kicker 标签
+ *   - 数字用等宽字体（终端惯例），标签用无衬线
+ *   - 状态色只做状态语义，不做装饰
+ */
+
+.v-a {
+  --a-bg: #0A0E12;
+  --a-panel: #11171C;
+  --a-panel-2: #161E24;
+  --a-line: #1E282F;
+  --a-line-soft: #182027;
+  --a-text: #DCE6EC;
+  --a-dim: #8B9AA6;
+  --a-faint: #7D8C99;
+
+  /* 涨跌沿用 A 股红涨绿跌 */
+  --a-up: #F0483E;
+  --a-down: #1FA97C;
+  --a-accent: #4BA3F5;
+  --a-warn: #E0A32E;
+  --a-ok: #2FA96B;
+
+  --mono: 'SF Mono', 'DIN Alternate', ui-monospace, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.v-a, .v-a * { box-sizing: border-box; }
+
+/* ── 页面骨架 ─────────────────────────────────────── */
+.v-a .a-page {
+  flex: 1; min-height: 0; overflow-y: auto;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-family: var(--sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+.a-page::-webkit-scrollbar { width: 0; }
+
+/* 终端状态条：等宽、固定在最顶，模拟 Ticker */
+.a-ticker {
+  display: flex; align-items: center;
+  height: 26px; padding: 0 12px;
+  background: #06090C;
+  border-bottom: 1px solid var(--a-line);
+  font-family: var(--mono); font-size: 10px; color: var(--a-faint);
+  letter-spacing: .02em; white-space: nowrap; overflow: hidden;
+}
+.a-ticker .tick { display: inline-flex; margin-right: 14px; }
+.a-ticker .tick b { color: var(--a-dim); font-weight: 500; }
+.a-ticker .tick i { font-style: normal; margin-left: 5px; }
+.a-ticker .tick .up { color: var(--a-up); }
+.a-ticker .tick .dn { color: var(--a-down); }
+.a-ticker .live { margin-left: auto; color: var(--a-accent); display: inline-flex; align-items: center; }
+.a-ticker .live::before {
+  content: ''; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--a-accent); margin-right: 5px;
+}
+
+/* 主内容区：终端用不对称分栏，不做等宽卡片 */
+.a-body { padding: 0 0 20px; }
+
+/* ── 区块：终端用细线分区，不用卡片 ───────────────── */
+.a-sec { border-bottom: 1px solid var(--a-line-soft); padding: 14px 12px; }
+.a-sec:last-child { border-bottom: 0; }
+
+/* 区块头：左侧粗标题 + 右侧等宽元信息，无 eyebrow */
+.a-sechead {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin-bottom: 10px;
+}
+.a-sechead h3 {
+  margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .01em; color: var(--a-text);
+}
+.a-sechead .meta {
+  font-family: var(--mono); font-size: 10px; color: var(--a-faint); letter-spacing: .02em;
+}
+
+/* ── 关键指标：终端表格式横排，不是大数字卡 ───────── */
+.a-quote {
+  display: flex; align-items: flex-end;
+  border-bottom: 1px solid var(--a-line);
+  padding-bottom: 10px; margin-bottom: 10px;
+}
+.a-quote .q-label { font-size: 11px; color: var(--a-dim); margin-right: 8px; padding-bottom: 4px; }
+.a-quote .q-value {
+  font-family: var(--mono); font-size: 26px; font-weight: 600; letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
+.a-quote .q-delta {
+  margin-left: 9px; font-family: var(--mono); font-size: 12px;
+  font-variant-numeric: tabular-nums; padding-bottom: 3px;
+}
+.a-up { color: var(--a-up); }
+.a-down { color: var(--a-down); }
+
+/* 等宽表格式指标条 */
+.a-stats { display: flex; flex-wrap: wrap; }
+.a-stat {
+  width: 33.333%; padding: 6px 8px 6px 0;
+  border-right: 1px solid var(--a-line-soft);
+}
+.a-stat:nth-child(3n) { border-right: 0; }
+.a-stat .s-label { font-size: 10.5px; color: var(--a-faint); }
+.a-stat .s-value {
+  margin-top: 2px; font-family: var(--mono); font-size: 13px; font-weight: 500;
+  font-variant-numeric: tabular-nums; color: var(--a-text);
+}
+
+/* ── 任务行：终端风格，左侧状态竖条 ───────────────── */
+.a-task {
+  display: flex; align-items: stretch;
+  border-left: 2px solid var(--a-line);
+  padding: 9px 0 9px 10px;
+  margin-bottom: 2px;
+}
+.a-task.run { border-left-color: var(--a-accent); }
+.a-task.queue { border-left-color: var(--a-warn); }
+.a-task.ok { border-left-color: var(--a-ok); }
+.a-task.fail { border-left-color: var(--a-up); }
+.a-task .t-main { flex: 1; min-width: 0; }
+.a-task .t-name {
+  font-size: 13px; font-weight: 550; color: var(--a-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.a-task .t-meta {
+  margin-top: 3px; font-family: var(--mono); font-size: 10px; color: var(--a-faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.a-task .t-right {
+  margin-left: 10px; text-align: right; flex: none;
+  font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.a-task .t-state { display: block; font-size: 10px; letter-spacing: .04em; margin-bottom: 3px; }
+.a-task .t-val { color: var(--a-text); font-weight: 600; }
+
+/* 进度条：终端用细像素条，不用圆润的胶囊 */
+.a-bar { height: 3px; background: var(--a-line); margin-top: 7px; position: relative; }
+.a-bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--a-accent); }
+.a-bar.slim { margin-top: 5px; }
+
+/* ── 数据行表（终端风格）───────────────────────────── */
+.a-dt { width: 100%; border-collapse: collapse; }
+.a-dt th {
+  text-align: left; font-size: 10px; font-weight: 500; color: var(--a-faint);
+  padding: 0 6px 5px 0; border-bottom: 1px solid var(--a-line);
+  letter-spacing: .03em; white-space: nowrap;
+}
+.a-dt td {
+  padding: 7px 6px 7px 0; border-bottom: 1px solid var(--a-line-soft);
+  font-size: 12px; color: var(--a-text); white-space: nowrap;
+}
+.a-dt td.num, .a-dt th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; padding-right: 0; }
+.a-dt td.sym { font-weight: 550; }
+.a-dt tr:last-child td { border-bottom: 0; }
+
+/* ── 图表：终端图表是主角，占大面积 ───────────────── */
+.a-chart { position: relative; margin: 0 -12px; padding: 10px 12px 4px; background: #0C1216; }
+.a-chart svg { display: block; width: 100%; }
+.a-chart .c-axis {
+  display: flex; justify-content: space-between;
+  padding: 6px 12px 8px; font-family: var(--mono); font-size: 9px; color: var(--a-faint);
+}
+.a-legend {
+  display: flex; flex-wrap: wrap; padding: 8px 12px 10px;
+  font-family: var(--mono); font-size: 10px; color: var(--a-dim);
+  border-top: 1px solid var(--a-line-soft);
+}
+.a-legend span { display: inline-flex; align-items: center; margin-right: 14px; }
+.a-legend i { width: 10px; height: 2px; margin-right: 5px; display: block; }
+
+/* ── 时间线：终端用等宽时间戳 + 状态字符 ──────────── */
+.a-tl { padding-left: 2px; }
+.a-tl-item { display: flex; padding: 7px 0; }
+.a-tl-item .tl-time {
+  width: 52px; flex: none; font-family: var(--mono); font-size: 10px;
+  color: var(--a-faint); padding-top: 1px;
+}
+.a-tl-item .tl-mark { width: 14px; flex: none; text-align: center; font-family: var(--mono); font-size: 11px; }
+.a-tl-item .tl-body { flex: 1; min-width: 0; border-left: 1px solid var(--a-line); padding-left: 9px; }
+.a-tl-item.done .tl-mark { color: var(--a-ok); }
+.a-tl-item.active .tl-mark { color: var(--a-accent); }
+.a-tl-item.pending .tl-mark { color: var(--a-faint); }
+.a-tl-item .tl-label { font-size: 12px; font-weight: 550; }
+.a-tl-item.pending .tl-label { color: var(--a-faint); font-weight: 450; }
+.a-tl-item .tl-desc { margin-top: 2px; font-size: 11px; color: var(--a-dim); line-height: 1.5; }
+
+/* ── 日志：终端等宽块 ─────────────────────────────── */
+.a-log {
+  background: #070B0E; border: 1px solid var(--a-line);
+  padding: 8px 9px; max-height: 104px; overflow: hidden;
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.75; color: var(--a-dim);
+}
+.a-log .lg-t { color: var(--a-faint); }
+.a-log .lg-ok { color: var(--a-ok); }
+.a-log .lg-run { color: var(--a-accent); }
+
+/* ── 提示条：终端用左竖线，不用彩色块 ─────────────── */
+.a-note {
+  display: flex; align-items: flex-start;
+  border-left: 2px solid var(--a-warn);
+  padding: 7px 0 7px 9px; margin: 4px 0;
+  font-size: 11.5px; color: var(--a-dim); line-height: 1.55;
+}
+.a-note.err { border-left-color: var(--a-up); }
+.a-note b { color: var(--a-text); font-weight: 600; }
+
+/* ── 按钮：终端用直角小按钮 ───────────────────────── */
+.a-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 30px; padding: 0 12px;
+  background: var(--a-panel-2); border: 1px solid var(--a-line);
+  color: var(--a-text); font-size: 12px; font-weight: 500;
+  border-radius: 0;
+}
+.a-btn.primary { background: var(--a-accent); border-color: var(--a-accent); color: #04121E; font-weight: 600; }
+.a-btn.ghost { background: transparent; }
+.a-btnrow { display: flex; margin-top: 10px; }
+.a-btnrow .a-btn { flex: 1; margin-right: 8px; }
+.a-btnrow .a-btn:last-child { margin-right: 0; }
+
+/* ── 筛选条 ───────────────────────────────────────── */
+.a-filters { display: flex; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--a-line); }
+.a-chip {
+  height: 24px; padding: 0 9px; margin-right: 6px; margin-bottom: 6px;
+  border: 1px solid var(--a-line); background: transparent;
+  font-family: var(--mono); font-size: 10.5px; color: var(--a-dim); border-radius: 0;
+}
+.a-chip.on { background: var(--a-accent); border-color: var(--a-accent); color: #04121E; font-weight: 600; }
+
+/* ── 底部 Tab：终端风格，方角 ─────────────────────── */
+.a-tabs {
+  flex: none; height: 52px; display: flex;
+  background: #06090C; border-top: 1px solid var(--a-line);
+}
+.a-tabs button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--a-faint); font-size: 10px; font-family: var(--sans); font-weight: 500;
+}
+.a-tabs button.on { color: var(--a-accent); }
+.a-tabs .tb-ico { height: 19px; margin-bottom: 2px; }
+
+/* ── 顶栏 ─────────────────────────────────────────── */
+.a-nav {
+  flex: none; height: 44px; display: flex; align-items: center;
+  background: #06090C; border-bottom: 1px solid var(--a-line);
+  padding: 0 12px; color: var(--a-text);
+}
+.a-nav .n-title { font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+.a-nav .n-back { margin-right: 8px; display: flex; color: var(--a-dim); }
+.a-nav .n-right { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--a-faint); }
+
+/* ── 状态栏 ───────────────────────────────────────── */
+.a-status {
+  flex: none; height: 40px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px 0 18px; background: #06090C;
+  font-size: 13px; font-weight: 600; color: var(--a-text);
+}
+
+/* ── 空态 ─────────────────────────────────────────── */
+.a-empty { padding: 30px 16px; text-align: center; }
+.a-empty .e-mark { font-family: var(--mono); font-size: 22px; color: var(--a-faint); }
+.a-empty .e-title { margin-top: 8px; font-size: 12.5px; color: var(--a-dim); }
+.a-empty .e-desc { margin-top: 4px; font-size: 11px; color: var(--a-faint); line-height: 1.6; }

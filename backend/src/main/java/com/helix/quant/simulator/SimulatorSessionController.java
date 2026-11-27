@@ -3,6 +3,7 @@ package com.helix.quant.simulator;
 import com.helix.quant.auth.AuthPrincipal;
 import com.helix.quant.auth.AuthenticationFailureException;
 import com.helix.quant.entitlement.PermissionChecker;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -32,17 +33,36 @@ public class SimulatorSessionController {
     private final SimulatorQueryService queries;
     private final PermissionChecker permissions;
     private final SimulatorCatchUpJobService catchUpJobs;
+    private final SimulatorTimelineService timeline;
 
+    /** Spring 构造注入入口；另有 5 参兼容构造器，多构造器时必须显式标注注入点。 */
+    @Autowired
     public SimulatorSessionController(SimulatorSessionService sessions,
                                       SimulatorAdvanceService advances,
                                       SimulatorQueryService queries,
                                       PermissionChecker permissions,
-                                      SimulatorCatchUpJobService catchUpJobs) {
+                                      SimulatorCatchUpJobService catchUpJobs,
+                                      SimulatorTimelineService timeline) {
         this.sessions = sessions;
         this.advances = advances;
         this.queries = queries;
         this.permissions = permissions;
         this.catchUpJobs = catchUpJobs;
+        this.timeline = timeline;
+    }
+
+    /**
+     * 兼容构造器：没有时间轴服务时按 5 参构造。
+     *
+     * <p>时间轴是只读增强，缺少它不应让整个模拟交易接口不可用；此时时间轴接口会明确返回
+     * 「日历不可用」，而不是给出错误的小球。</p>
+     */
+    public SimulatorSessionController(SimulatorSessionService sessions,
+                                      SimulatorAdvanceService advances,
+                                      SimulatorQueryService queries,
+                                      PermissionChecker permissions,
+                                      SimulatorCatchUpJobService catchUpJobs) {
+        this(sessions, advances, queries, permissions, catchUpJobs, null);
     }
 
     /** 基于当前用户的一条成功回测创建模拟会话，返回 CREATED 状态会话。 */
@@ -203,6 +223,22 @@ public class SimulatorSessionController {
         AuthPrincipal principal = requirePrincipal(authentication);
         permissions.requirePermission(principal.userId(), "SIMULATOR_READ");
         return queries.riskEvents(principal.userId(), sessionId);
+    }
+
+    /**
+     * 查询会话的交易日时间轴。
+     *
+     * <p>给前端渲染交易日轴用：逐日给出「是否交易日 / 推进到没有 / 当日买卖笔数 / 当日权益与收益率」。
+     * {@code from}/{@code to} 缺省时以会话已推进日为锚点给出默认窗口。</p>
+     */
+    @GetMapping("/{sessionId}/timeline")
+    public SimulatorTradingCalendarResponse timeline(Authentication authentication,
+                                                      @PathVariable String sessionId,
+                                                      @RequestParam(required = false) LocalDate from,
+                                                      @RequestParam(required = false) LocalDate to) {
+        AuthPrincipal principal = requirePrincipal(authentication);
+        permissions.requirePermission(principal.userId(), "SIMULATOR_READ");
+        return timeline.timeline(principal.userId(), sessionId, from, to);
     }
 
     private static AuthPrincipal requirePrincipal(Authentication authentication) {

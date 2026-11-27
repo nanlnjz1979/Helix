@@ -26,6 +26,20 @@ class SimulatorCatchUpJobContractTest {
     }
 
     @Test
+    void catchUpMaxDaysIsNotCappedAtTwenty() throws IOException {
+        String openApi = Files.readString(Path.of("../docs/current/api/openapi.yaml"));
+
+        // 一次「推进到最新」应该能覆盖到数据集最新日，而不是让用户每 20 天点一次。
+        // 契约里 maxDays 的上限必须跟着放开，否则参数会被服务端截断。
+        // 精确断言：catch-up 相关的 maxDays 与天数上限都要放开，
+        // 但页面分页等其它接口的上限不受影响。
+        assertThat(openApi).doesNotContain("name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 20");
+        assertThat(openApi).contains("name: maxDays, in: query, schema: {type: integer, minimum: 1, maximum: 250");
+        assertThat(openApi).doesNotContain("requestedDays: {type: integer, minimum: 0, maximum: 20}");
+        assertThat(SimulatorAdvanceService.MAX_CATCH_UP_DAYS).isGreaterThan(20);
+    }
+
+    @Test
     void migrationConstrainsActiveCatchUpJobsAndActiveAdvancesPerSession() throws IOException {
         String migration = Files.readString(Path.of("src/main/resources/db/migration/V054__simulator_catch_up_jobs.sql"));
 

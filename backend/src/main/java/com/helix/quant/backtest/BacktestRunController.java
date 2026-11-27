@@ -123,6 +123,20 @@ public class BacktestRunController {
                 .body(response);
     }
 
+    /** Replay the original submission event without creating a new run. */
+    @PostMapping("/{runId}/replay")
+    public ResponseEntity<BacktestRunResponse> replay(
+            @PathVariable String runId,
+            @RequestHeader(value = "X-Helix-User-Id", required = false) String ownerId) {
+        requireDevIdentityMode();
+        ownerId = resolveOwner(ownerId);
+        permissions.requirePermission(ownerId, "BACKTEST_CREATE");
+        BacktestRunResponse response = service.replay(ownerId, runId);
+        return ResponseEntity.accepted()
+                .location(URI.create("/api/v1/backtests/" + response.runId()))
+                .body(response);
+    }
+
     /** 正式认证未启用（dev header 关闭）且无认证主体时，关闭开发入口。 */
     private void requireDevIdentityMode() {
         if (!devUserHeaderEnabled && org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication() == null) {

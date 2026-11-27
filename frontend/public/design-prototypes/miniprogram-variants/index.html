@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Helix 小程序 · 三套视觉方案对比</title>
+<link rel="stylesheet" href="./shell.css" />
+<link rel="stylesheet" href="./a-terminal.css" />
+<link rel="stylesheet" href="./b-light.css" />
+<link rel="stylesheet" href="./c-hybrid.css" />
+</head>
+<body>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="rail-brand"><span class="rail-mark">HX</span><h1>小程序视觉方案</h1></div>
+    <p class="rail-sub">同一份数据、同一批画板<br />三种视觉气质对比</p>
+
+    <div class="rail-group">方案</div>
+    <button class="rail-item on" data-variant="a"><span class="ri-key">A</span><span>专业金融终端</span></button>
+    <button class="rail-item" data-variant="b"><span class="ri-key">B</span><span>浅色专业工作台</span></button>
+    <button class="rail-item" data-variant="c"><span class="ri-key">C</span><span>混合 · 深色数据区</span></button>
+
+    <div class="rail-group">画板</div>
+    <button class="rail-item on" data-page="work"><span class="ri-key">01</span><span>工作台</span></button>
+    <button class="rail-item" data-page="result"><span class="ri-key">02</span><span>结果摘要</span></button>
+
+    <div class="rail-actions">
+      <button class="rail-btn" data-action="gallery">三套并排全景</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-head">
+      <div>
+        <h2 id="stage-title">专业金融终端 · 工作台</h2>
+        <p id="stage-desc"></p>
+      </div>
+      <div class="variant-switch">
+        <button data-variant="a">A 终端</button>
+        <button data-variant="b">B 浅色</button>
+        <button data-variant="c">C 混合</button>
+      </div>
+    </div>
+
+    <div class="page-switch">
+      <button data-page="work">工作台</button>
+      <button data-page="result">结果摘要</button>
+    </div>
+
+    <div class="stage-wrap">
+      <div id="stage"></div>
+      <aside class="notes">
+        <div class="notes-card">
+          <h3>三套方案的共同点</h3>
+          <p class="n-sub">信息结构完全一致，只比视觉</p>
+          <ul>
+            <li>同一份数据源（<code>/api/v1/backtests</code>、<code>/api/v1/simulator/*</code>、<code>/api/v1/points/*</code>）</li>
+            <li>同样的画板：工作台、结果摘要</li>
+            <li>同样的模块顺序：账户 → 图表 → 进行中 → 最近完成 → 提醒</li>
+            <li>全部用 flex 布局，可直接落 WXML（Skyline 不支持 grid）</li>
+          </ul>
+        </div>
+
+        <div class="notes-grid">
+          <div class="notes-card">
+            <h3>方案 A · 专业金融终端</h3>
+            <p class="n-sub">深色，等宽数字，图表为主角</p>
+            <h4>优势</h4>
+            <ul>
+              <li>专业感最强，接近同花顺 / Bloomberg</li>
+              <li>长时间看数字不刺眼</li>
+              <li>信息密度最高，一屏能塞更多</li>
+            </ul>
+            <h4>代价</h4>
+            <ul>
+              <li>与 Helix Web 端浅色风格割裂，像两个产品</li>
+              <li>小屏上等宽字号偏小</li>
+              <li>微信生态里深色页面略"非主流"</li>
+            </ul>
+          </div>
+
+          <div class="notes-card">
+            <h3>方案 B · 浅色专业工作台</h3>
+            <p class="n-sub">无卡片，靠留白与字重分层</p>
+            <h4>优势</h4>
+            <ul>
+              <li>与 Web 端令牌体系一致，落地成本最低</li>
+              <li>手机上最舒服，触控目标够大</li>
+              <li>克制专业，不容易过时</li>
+            </ul>
+            <h4>代价</h4>
+            <ul>
+              <li>收益数字不够"跳"，焦点弱</li>
+              <li>白底浅色图表对比度偏低</li>
+            </ul>
+          </div>
+
+          <div class="notes-card">
+            <h3>方案 C · 混合</h3>
+            <p class="n-sub">深色焦点区 + 浅色列表</p>
+            <h4>优势</h4>
+            <ul>
+              <li>收益数字最突出，一眼看到盈亏</li>
+              <li>深色区只做一次，有明确职责</li>
+              <li>兼顾专业感与可读性</li>
+            </ul>
+            <h4>代价</h4>
+            <ul>
+              <li>实现复杂度最高</li>
+              <li>390px 上容易头重脚轻，需要控制深色区高度</li>
+            </ul>
+          </div>
+
+          <div class="notes-card">
+            <h3>三套都遵守的规则</h3>
+            <p class="n-sub">来自 impeccable craft-floor</p>
+            <ul>
+              <li>不用"图标+标题+文字"的等尺寸卡片阵列</li>
+              <li>不用 hero-metric（大数字+小标签+支撑统计）模板</li>
+              <li>不用 eyebrow / kicker 标签</li>
+              <li>方向色（红涨绿跌）只用于带正负号的数字</li>
+              <li>状态色只用于状态，不做装饰</li>
+              <li>强调靠字重和尺寸，不靠渐变文字</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="notes-card">
+          <h3>逐项对比</h3>
+          <p class="n-sub">同一屏内容，三种排布</p>
+          <div class="cmp">
+            <div class="cmp-row"><div class="cmp-k">首要焦点</div><div class="cmp-v">
+              <b>A</b> 顶部 ticker 行情条 + 账户数字；<b>B</b> 账户总资产（但较轻）；<b>C</b> 深色区总资产，最强
+            </div></div>
+            <div class="cmp-row"><div class="cmp-k">数字字体</div><div class="cmp-v">
+              <b>A</b> 全等宽 mono；<b>B</b> 系统无衬线 + tabular-nums；<b>C</b> 大数等宽、标签无衬线
+            </div></div>
+            <div class="cmp-row"><div class="cmp-k">图表面积</div><div class="cmp-v">
+              <b>A</b> 最大，几乎占满屏宽；<b>B</b> 中等；<b>C</b> 深色区小曲线 + 浅色大曲线
+            </div></div>
+            <div class="cmp-row"><div class="cmp-k">卡片使用</div><div class="cmp-v">
+              <b>A</b> 零卡片，纯细线分区；<b>B</b> 零卡片；<b>C</b> 零卡片，深色区用分隔线
+            </div></div>
+            <div class="cmp-row"><div class="cmp-k">信息密度</div><div class="cmp-v">
+              <b>A</b> 高；<b>B</b> 中；<b>C</b> 中偏高
+            </div></div>
+            <div class="cmp-row"><div class="cmp-k">与 Web 端一致</div><div class="cmp-v">
+              <b>A</b> 低；<b>B</b> 高；<b>C</b> 中
+            </div></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div id="gallery" hidden></div>
+
+<script src="./data.js"></script>
+<script src="./render.js"></script>
+</body>
+</html>

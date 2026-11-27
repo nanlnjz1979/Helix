@@ -2,8 +2,8 @@
  * 策略参数（StrategyParams）解析与表单值组装。
  *
  * 策略代码里用 `class StrategyParams` 的 `__init__` 声明参数，约定写成
- * `self.name = value # 描述`：**描述必填**——没有 `#` 注释的行不会被解析，
- * 因为回测页的参数表单要拿这段描述当标签，光有名字用户看不懂。
+ * `self.name = value # 描述`；描述也允许写在赋值上一行。两者都没有时用参数名
+ * 兜底，绝不能因为注释格式让运行时参数从回测请求里静默丢失。
  */
 
 /**
@@ -17,10 +17,19 @@ export function parseStrategyParams(code) {
   const parsed = [];
   const classMatch = (code || '').match(/class\s+StrategyParams[\s\S]*?def\s+__init__\(self\):([\s\S]*?)(?=\n\S|$)/);
   if (!classMatch || !classMatch[1]) return parsed;
+  let previousComment = '';
   classMatch[1].split('\n').forEach((line) => {
-    const matched = line.match(/self\.(\w+)\s*=\s*([^#]+)\s*#\s*(.+)/);
-    if (!matched) return;
-    const [, name, valueRaw, description] = matched;
+    const trimmed = line.trim();
+    if (trimmed.startsWith('#')) {
+      previousComment = trimmed.replace(/^#\s*/, '').trim();
+      return;
+    }
+    const matched = line.match(/self\.(\w+)\s*=\s*([^#]+?)(?:\s*#\s*(.*))?$/);
+    if (!matched) {
+      previousComment = '';
+      return;
+    }
+    const [, name, valueRaw, inlineDescription] = matched;
     const raw = (valueRaw || '').trim();
     const lowered = raw.toLowerCase();
     let value;
@@ -30,7 +39,13 @@ export function parseStrategyParams(code) {
     else if (lowered === 'false') value = false;
     else if (raw !== '' && !Number.isNaN(Number(raw))) value = Number(raw);
     else value = raw.replace(/'/g, '');
-    parsed.push({ name, value, description: description.trim(), type: typeof value });
+    parsed.push({
+      name,
+      value,
+      description: (inlineDescription || previousComment || name).trim(),
+      type: typeof value
+    });
+    previousComment = '';
   });
   return parsed;
 }

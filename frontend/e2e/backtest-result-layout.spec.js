@@ -56,6 +56,7 @@ test('scales the result layout with available width and colors cash flow by trad
   await page.goto('/backtests/bt_layout/result');
   await expect(page.getByRole('region', { name: '累计收益走势' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '布局验收策略' })).toBeVisible();
+  await expect(page.locator('.result-trade-cashflow.buy')).toBeVisible();
 
   const chartCanvas = page.locator('.result-chart-stack canvas').first();
   const getChartWidths = () => page.evaluate(() => ({
@@ -156,4 +157,102 @@ test('scales the result layout with available width and colors cash flow by trad
   expect(mobile.factsRight).toBeLessThanOrEqual(mobile.viewportWidth);
   expect(mobile.factsTop).toBeGreaterThanOrEqual(mobile.titleBottom);
   expect(mobile.factRows.every(({ labelRight, valueLeft }) => labelRight <= valueLeft)).toBe(true);
+});
+
+test('clicking the return chart plot selects the nearest date for trades and positions', async ({ page }) => {
+  const datedRequests = [];
+  await page.addInitScript(() => {
+    window.localStorage.setItem('token', 'result-interaction-token');
+    window.localStorage.setItem('user', JSON.stringify({ id: 'usr_result_interaction' }));
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    const date = url.searchParams.get('date');
+    if (date) datedRequests.push({ path, date });
+    let body = {};
+    if (path.endsWith('/bt_interaction')) {
+      body = {
+        runId: 'bt_interaction',
+        requestSnapshot: {
+          strategyName: '图表联动验收策略',
+          dateRange: { start: '2024-01-01', end: '2024-01-05' }
+        }
+      };
+    } else if (path.endsWith('/result')) {
+      body = {
+        runId: 'bt_interaction',
+        status: 'succeeded',
+        summary: {},
+        warnings: [],
+        runtime: {},
+        series: {
+          equityCurve: [
+            { date: '2024-01-01', normalizedValue: 1 },
+            { date: '2024-01-02', normalizedValue: 1.01 },
+            { date: '2024-01-03', normalizedValue: 1.03 },
+            { date: '2024-01-04', normalizedValue: 1.02 },
+            { date: '2024-01-05', normalizedValue: 1.05 }
+          ],
+          benchmarkCurve: [],
+          returnCandles: [
+            { date: '2024-01-01', open: 0, high: 0.015, low: -0.01, close: 0.01 },
+            { date: '2024-01-02', open: 0.01, high: 0.025, low: 0, close: 0.02 },
+            { date: '2024-01-03', open: 0.02, high: 0.04, low: 0.01, close: 0.03 },
+            { date: '2024-01-04', open: 0.03, high: 0.035, low: 0.005, close: 0.01 },
+            { date: '2024-01-05', open: 0.01, high: 0.055, low: 0.005, close: 0.05 }
+          ]
+        }
+      };
+    } else if (path.endsWith('/billing')) {
+      body = { status: 'SETTLED' };
+    } else if (path.endsWith('/trades')) {
+      body = {
+        items: [{
+          tradeId: `trade_${date || 'all'}`,
+          executedAt: `${date || '2024-01-01'}T09:30:00+08:00`,
+          symbol: '600000.SH',
+          side: 'buy',
+          quantity: 100,
+          price: 10,
+          netCashFlow: -1000
+        }],
+        nextCursor: null,
+        hasNext: false
+      };
+    } else if (path.endsWith('/positions')) {
+      body = {
+        date: date || '2024-01-05',
+        items: [{
+          symbol: '600000.SH',
+          name: date ? `POSITION-${date}` : 'DEFAULT-POSITION',
+          quantity: 100,
+          marketValue: 10000,
+          costBasis: 9000,
+          unrealizedPnl: 1000,
+          weight: 0.5
+        }]
+      };
+    }
+    await route.fulfill({ status: 200, json: body });
+  });
+
+  await page.goto('/backtests/bt_interaction/result');
+  const chart = page.locator('[data-testid="return-candle-chart"] canvas');
+  await expect(chart).toBeVisible();
+  const box = await chart.boundingBox();
+  expect(box).not.toBeNull();
+
+  // 点击绘图区上方空白处：这里不会命中任何 K 线图形，但仍应换算成最近的交易日。
+  await page.mouse.click(box.x + box.width / 2, box.y + 48);
+  await expect.poll(() => datedRequests.find((request) => request.path.endsWith('/positions'))?.date)
+    .toMatch(/^2024-01-0[1-5]$/);
+  const selectedDate = datedRequests.find((request) => request.path.endsWith('/positions')).date;
+
+  await expect(page.getByText(`成交日期：${selectedDate}`)).toBeVisible();
+  await expect.poll(() => datedRequests.find((request) => request.path.endsWith('/trades'))?.date)
+    .toBe(selectedDate);
+  await page.getByRole('tab', { name: '持仓快照' }).click();
+  await expect(page.getByText(`POSITION-${selectedDate}`)).toBeVisible();
 });

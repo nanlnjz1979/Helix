@@ -1,7 +1,10 @@
 package com.helix.quant.simulator;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.helix.quant.admin.ManifestHashing;
 import com.helix.quant.backtest.BacktestCatalogRepository;
+import com.helix.quant.backtest.BacktestRunRepository;
+import com.helix.quant.dataset.AuxiliaryExecutionProjection;
 import com.helix.quant.dataset.ExecutionManifestProjection;
 import com.helix.quant.backtest.DatasetVersionRecord;
 import com.helix.quant.notification.NotificationService;
@@ -34,8 +37,14 @@ import java.util.Optional;
  */
 @Service
 public class SimulatorAdvanceService {
-    /** 单次 catch-up 允许推进的交易日数上限。 */
-    public static final int MAX_CATCH_UP_DAYS = 20;
+    /**
+     * 单次 catch-up 允许推进的交易日数上限。
+     *
+     * <p>这里只是兜底护栏，不是业务限制：catch-up 走持久化任务（{@code catch-up-jobs}），
+     * 由调度器逐日推进，不占用 HTTP 请求，因此放大上限不会造成请求阻塞。
+     * 真正推进到哪一天由数据集最新就绪交易日决定，护栏只防止日历异常时无限排期。</p>
+     */
+    public static final int MAX_CATCH_UP_DAYS = 250;
 
     private final SimulatorDayAdvanceRepository advances;
     private final SimulatorSessionRepository sessions;
@@ -49,12 +58,14 @@ public class SimulatorAdvanceService {
     private static final ObjectMapper MANIFEST_MAPPER = new ObjectMapper();
 
     private final BacktestCatalogRepository catalog;
+    private final BacktestRunRepository backtests;
     private final SimulatorCatchUpJobRepository catchUpJobs;
+    private final SimulatorTradingDatePlanner planner;
 
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
                                    SimulatorSessionRepository sessions,
                                    SimulatorLedgerRepository ledger) {
-        this(advances, sessions, ledger, (advanceId, spec, key) -> {
+        this(advances, sessions, ledger, null, (advanceId, spec, key) -> {
             throw new IllegalStateException("Execution Gateway 尚未配置");
         }, null, new SimulatorRiskEvaluator(), null, Clock.systemUTC(), null, null);
     }
@@ -63,7 +74,7 @@ public class SimulatorAdvanceService {
                                    SimulatorSessionRepository sessions,
                                    SimulatorLedgerRepository ledger,
                                    SimulatorGatewayClient gateway) {
-        this(advances, sessions, ledger, gateway, null, new SimulatorRiskEvaluator(), null,
+        this(advances, sessions, ledger, null, gateway, null, new SimulatorRiskEvaluator(), null,
                 Clock.systemUTC(), null, null);
     }
 
@@ -75,10 +86,10 @@ public class SimulatorAdvanceService {
                                    SimulatorRiskEvaluator riskEvaluator,
                                    NotificationService notifications,
                                    Clock clock) {
-        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, clock, null, null);
+        this(advances, sessions, ledger, null, gateway, waiter, riskEvaluator, notifications,
+                clock, null, null);
     }
 
-    @Autowired
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
                                    SimulatorSessionRepository sessions,
                                    SimulatorLedgerRepository ledger,
@@ -86,9 +97,41 @@ public class SimulatorAdvanceService {
                                    SimulatorAdvanceWaiter waiter,
                                    SimulatorRiskEvaluator riskEvaluator,
                                    NotificationService notifications,
+                                   Clock clock,
+                                   SimulatorCatchUpJobRepository catchUpJobs) {
+        this(advances, sessions, ledger, null, gateway, waiter, riskEvaluator, notifications,
+                clock, null, catchUpJobs);
+    }
+
+    /**
+     * 保留迁移前测试与调用方使用的构造器形态：当调用方需要同时传入时钟、目录和
+     * catch-up 仓储，但还没有来源回测仓储时，来源快照回退为空即可。
+     */
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock,
                                    BacktestCatalogRepository catalog,
                                    SimulatorCatchUpJobRepository catchUpJobs) {
-        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications,
+        this(advances, sessions, ledger, null, gateway, waiter, riskEvaluator, notifications,
+                clock, catalog, catchUpJobs);
+    }
+
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   BacktestRunRepository backtests,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   BacktestCatalogRepository catalog,
+                                   SimulatorCatchUpJobRepository catchUpJobs) {
+        this(advances, sessions, ledger, backtests, gateway, waiter, riskEvaluator, notifications,
                 Clock.systemUTC(), catalog, catchUpJobs);
     }
 
@@ -100,7 +143,7 @@ public class SimulatorAdvanceService {
                                    SimulatorRiskEvaluator riskEvaluator,
                                    NotificationService notifications,
                                    BacktestCatalogRepository catalog) {
-        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications,
+        this(advances, sessions, ledger, null, gateway, waiter, riskEvaluator, notifications,
                 Clock.systemUTC(), catalog, null);
     }
 
@@ -113,9 +156,73 @@ public class SimulatorAdvanceService {
                                    NotificationService notifications,
                                    Clock clock,
                                    BacktestCatalogRepository catalog) {
-        this(advances, sessions, ledger, gateway, waiter, riskEvaluator, notifications, clock, catalog, null);
+        this(advances, sessions, ledger, (BacktestRunRepository) null, gateway, waiter,
+                riskEvaluator, notifications, clock, catalog, null);
     }
 
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   BacktestRunRepository backtests,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock,
+                                   BacktestCatalogRepository catalog) {
+        this(advances, sessions, ledger, backtests, gateway, waiter, riskEvaluator, notifications,
+                clock, catalog, null);
+    }
+
+    /** 兼容构造：旧调用方不传交易日历规划器，等价于 planner=null（退回工作日逻辑）。 */
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   BacktestRunRepository backtests,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock,
+                                   BacktestCatalogRepository catalog,
+                                   SimulatorCatchUpJobRepository catchUpJobs) {
+        this(advances, sessions, ledger, backtests, gateway, waiter, riskEvaluator,
+                notifications, clock, catalog, catchUpJobs, null);
+    }
+
+    /**
+     * 生产构造：Spring 注入交易日历规划器；单日推进、catch-up 计划和最新允许日
+     * 都只用真实开市日，日历不可用时按设计规范 fail-closed，不再回退工作日。
+     * 测试可传入内存日历实现，无需访问 stockdata。
+     */
+    @Autowired
+    public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
+                                   SimulatorSessionRepository sessions,
+                                   SimulatorLedgerRepository ledger,
+                                   BacktestRunRepository backtests,
+                                   SimulatorGatewayClient gateway,
+                                   SimulatorAdvanceWaiter waiter,
+                                   SimulatorRiskEvaluator riskEvaluator,
+                                   NotificationService notifications,
+                                   Clock clock,
+                                   BacktestCatalogRepository catalog,
+                                   SimulatorCatchUpJobRepository catchUpJobs,
+                                   SimulatorTradingDatePlanner planner) {
+        this.advances = advances;
+        this.sessions = sessions;
+        this.ledger = ledger;
+        this.backtests = backtests;
+        this.gateway = gateway;
+        this.waiter = waiter;
+        this.riskEvaluator = riskEvaluator == null ? new SimulatorRiskEvaluator() : riskEvaluator;
+        this.notifications = notifications;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.catalog = catalog;
+        this.catchUpJobs = catchUpJobs;
+        this.planner = planner;
+    }
+
+    /** 兼容构造：不查回测仓的轻量签名，供既有测试注入内存日历实现。 */
     public SimulatorAdvanceService(SimulatorDayAdvanceRepository advances,
                                    SimulatorSessionRepository sessions,
                                    SimulatorLedgerRepository ledger,
@@ -125,10 +232,12 @@ public class SimulatorAdvanceService {
                                    NotificationService notifications,
                                    Clock clock,
                                    BacktestCatalogRepository catalog,
-                                   SimulatorCatchUpJobRepository catchUpJobs) {
+                                   SimulatorCatchUpJobRepository catchUpJobs,
+                                   SimulatorTradingDatePlanner planner) {
         this.advances = advances;
         this.sessions = sessions;
         this.ledger = ledger;
+        this.backtests = null;
         this.gateway = gateway;
         this.waiter = waiter;
         this.riskEvaluator = riskEvaluator == null ? new SimulatorRiskEvaluator() : riskEvaluator;
@@ -136,6 +245,7 @@ public class SimulatorAdvanceService {
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.catalog = catalog;
         this.catchUpJobs = catchUpJobs;
+        this.planner = planner;
     }
 
     /** 面向用户的推进入口：校验归属后委托 {@link #requestAdvanceForSession}。 */
@@ -159,8 +269,13 @@ public class SimulatorAdvanceService {
             throw new SimulatorValidationException("仅 RUNNING 会话可推进");
         }
         LocalDate tradeDate = resolveTradeDate(session, tradeDateHint);
-        if (!SimulatorSessionService.isWeekday(tradeDate)) {
-            throw new SimulatorValidationException("tradeDate 必须是交易日");
+        // 显式交易日必须落在交易日历的开市日；日历不可用时跳过该强校验（fail-open 到现有上限判断）。
+        if (planner != null && tradeDateHint != null) {
+            try {
+                planner.validateStartDate(tradeDate);
+            } catch (SimulatorNonTradingDayException exception) {
+                throw new SimulatorValidationException(exception.getMessage());
+            }
         }
         LocalDate latestAllowed = latestAllowedTradeDate(session);
         if (tradeDate.isAfter(latestAllowed)) {
@@ -188,25 +303,23 @@ public class SimulatorAdvanceService {
         }
 
         String advanceId = Ids.generate("simadv_");
-        String idempotencyKey = session.id() + ":" + tradeDate;
-        Map<String, Object> simDaySpec = buildSimDaySpec(session, advanceId, tradeDate, idempotencyKey);
+        PreparedSimDaySpec prepared = prepareSimDaySpec(session, advanceId, tradeDate);
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         SimulatorDayAdvanceRecord queued = new SimulatorDayAdvanceRecord(
-                advanceId, session.id(), tradeDate, "QUEUED", idempotencyKey, simDaySpec,
+                advanceId, session.id(), tradeDate, "QUEUED", prepared.idempotencyKey(), prepared.spec(),
                 null, null, null, null, session.portfolioStateVersion(), null, now, null);
         advances.insert(queued);
-        return submitToGateway(advanceId, simDaySpec, idempotencyKey);
+        return submitToGateway(advanceId, prepared.spec(), prepared.idempotencyKey());
     }
 
     /** 复用既有（失败/取消）推进记录，重置为 QUEUED 后重新提交 Gateway。 */
     private SimulatorAdvanceResponse submitExisting(SimulatorSessionRecord session,
                                                     SimulatorDayAdvanceRecord existing,
                                                     LocalDate tradeDate) {
-        String idempotencyKey = existing.idempotencyKey() == null
-                ? session.id() + ":" + tradeDate : existing.idempotencyKey();
-        Map<String, Object> simDaySpec = buildSimDaySpec(session, existing.id(), tradeDate, idempotencyKey);
-        advances.requeueFailed(existing.id(), simDaySpec, session.portfolioStateVersion());
-        return submitToGateway(existing.id(), simDaySpec, idempotencyKey);
+        PreparedSimDaySpec prepared = prepareSimDaySpec(session, existing.id(), tradeDate);
+        advances.requeueFailed(existing.id(), prepared.spec(), prepared.idempotencyKey(),
+                session.portfolioStateVersion());
+        return submitToGateway(existing.id(), prepared.spec(), prepared.idempotencyKey());
     }
 
     /** 提交 Gateway 并记录关联信息；提交异常时把推进标记为 GATEWAY_SUBMIT_FAILED。 */
@@ -217,8 +330,12 @@ public class SimulatorAdvanceService {
             advances.attachGateway(advanceId, submission.gatewayRequestId(), submission.celeryTaskId());
             advances.markRunning(advanceId);
         } catch (RuntimeException exception) {
+            String errorMessage = exception.getMessage() == null || exception.getMessage().isBlank()
+                    ? "Execution Gateway 提交失败" : exception.getMessage();
             advances.markFailed(advanceId, "GATEWAY_SUBMIT_FAILED",
-                    Map.of("message", String.valueOf(exception.getMessage())));
+                    Map.of("errorCode", "GATEWAY_SUBMIT_FAILED",
+                            "errorMessage", errorMessage,
+                            "message", errorMessage));
         }
         return SimulatorAdvanceResponse.from(advances.findById(advanceId)
                 .orElseThrow(() -> new SimulatorNotFoundException(advanceId)));
@@ -260,9 +377,8 @@ public class SimulatorAdvanceService {
         if (existing.isPresent()) {
             SimulatorDayAdvanceRecord current = existing.get();
             if ("FAILED".equalsIgnoreCase(current.status()) || "CANCELLED".equalsIgnoreCase(current.status())) {
-                String key = current.idempotencyKey() == null
-                        ? session.id() + ":" + tradeDate : current.idempotencyKey();
-                advances.requeueFailed(current.id(), buildSimDaySpec(session, current.id(), tradeDate, key),
+                PreparedSimDaySpec prepared = prepareSimDaySpec(session, current.id(), tradeDate);
+                advances.requeueFailed(current.id(), prepared.spec(), prepared.idempotencyKey(),
                         session.portfolioStateVersion());
                 return advances.findById(current.id()).orElseThrow(() -> new SimulatorNotFoundException(current.id()));
             }
@@ -273,11 +389,10 @@ public class SimulatorAdvanceService {
         }
 
         String advanceId = Ids.generate("simadv_");
-        String idempotencyKey = session.id() + ":" + tradeDate;
-        Map<String, Object> simDaySpec = buildSimDaySpec(session, advanceId, tradeDate, idempotencyKey);
+        PreparedSimDaySpec prepared = prepareSimDaySpec(session, advanceId, tradeDate);
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         SimulatorDayAdvanceRecord queued = new SimulatorDayAdvanceRecord(
-                advanceId, session.id(), tradeDate, "QUEUED", idempotencyKey, simDaySpec,
+                advanceId, session.id(), tradeDate, "QUEUED", prepared.idempotencyKey(), prepared.spec(),
                 null, null, null, null, session.portfolioStateVersion(), null, now, null);
         return advances.insert(queued);
     }
@@ -298,20 +413,28 @@ public class SimulatorAdvanceService {
         if (limit == 0) {
             return List.of();
         }
-        LocalDate next;
+        // 日历不可用时降级为工作日估算，避免旧逻辑把休市日排进计划；日历可用时只排开市日。
+        if (planner == null) {
+            LocalDate next;
+            try {
+                next = resolveTradeDate(session, null);
+            } catch (SimulatorValidationException exception) {
+                return List.of();
+            }
+            LocalDate latest = latestAllowedTradeDate(session);
+            List<LocalDate> dates = new ArrayList<>();
+            for (LocalDate date = next; !date.isAfter(latest) && dates.size() < limit; date = date.plusDays(1)) {
+                if (SimulatorSessionService.isWeekday(date)) {
+                    dates.add(date);
+                }
+            }
+            return List.copyOf(dates);
+        }
         try {
-            next = resolveTradeDate(session, null);
-        } catch (SimulatorValidationException exception) {
+            return planner.planCatchUpDates(session, latestAllowedTradeDate(session), limit);
+        } catch (SimulatorTradingCalendarException exception) {
             return List.of();
         }
-        LocalDate latest = latestAllowedTradeDate(session);
-        List<LocalDate> dates = new ArrayList<>();
-        for (LocalDate date = next; !date.isAfter(latest) && dates.size() < limit; date = date.plusDays(1)) {
-            if (SimulatorSessionService.isWeekday(date)) {
-                dates.add(date);
-            }
-        }
-        return List.copyOf(dates);
     }
 
     /** 同步 catch-up：逐日推进并等待终态，直到完成、失败、达到上限或会话不再 RUNNING。 */
@@ -352,11 +475,9 @@ public class SimulatorAdvanceService {
             completed.add(response);
             if (!"SUCCEEDED".equalsIgnoreCase(terminal.status())) {
                 stopReason = terminal.errorCode() == null ? "ADVANCE_FAILED" : terminal.errorCode();
-                notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", Map.of(
-                        "sessionId", sessionId,
-                        "advanceId", terminal.id(),
-                        "tradeDate", String.valueOf(terminal.tradeDate()),
-                        "errorCode", String.valueOf(terminal.errorCode())));
+                notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", failureNotification(
+                        sessionId, terminal.id(), terminal.tradeDate(), terminal.errorCode(),
+                        terminal.resultSummary() == null ? null : terminal.resultSummary().get("errorMessage")));
                 break;
             }
         }
@@ -378,7 +499,7 @@ public class SimulatorAdvanceService {
                 .orElseThrow(() -> new SimulatorNotFoundException(advanceId)));
     }
 
-    // 显式指定交易日时校验区间（须晚于 asofDate 且不早于 startDate）；未指定时取 asofDate 的下一工作日
+    // 显式指定交易日时校验区间（须晚于 asofDate 且不早于 startDate）；未指定时取交易日历的下一开市日
     private LocalDate resolveTradeDate(SimulatorSessionRecord session, LocalDate requested) {
         if (requested != null) {
             if (session.asofDate() != null && !requested.isAfter(session.asofDate())) {
@@ -391,6 +512,14 @@ public class SimulatorAdvanceService {
         }
         if (session.asofDate() == null) {
             return session.startDate();
+        }
+        // 日历可用时用交易日历的下一开市日，否则降级为工作日（不把休市日当交易日推进）。
+        if (planner != null) {
+            try {
+                return planner.firstOpenOnOrAfter(session.asofDate().plusDays(1));
+            } catch (SimulatorTradingCalendarException exception) {
+                throw new SimulatorValidationException("无法解析下一交易日：" + exception.getMessage());
+            }
         }
         LocalDate next = SimulatorSessionService.nextWeekday(session.asofDate());
         if (next == null) {
@@ -411,10 +540,21 @@ public class SimulatorAdvanceService {
             return latest;
         }
         latest = LocalDate.now(clock).minusDays(1);
-        while (!SimulatorSessionService.isWeekday(latest)) {
-            latest = latest.minusDays(1);
+        // 回退到昨天后，用交易日历归一化为下一个开市日；日历不可用时降级为工作日。
+        if (planner != null) {
+            try {
+                latest = planner.lastOpenOnOrBefore(latest);
+            } catch (SimulatorTradingCalendarException exception) {
+                while (!SimulatorSessionService.isWeekday(latest)) {
+                    latest = latest.minusDays(1);
+                }
+            }
+        } else {
+            while (!SimulatorSessionService.isWeekday(latest)) {
+                latest = latest.minusDays(1);
+            }
         }
-        LocalDate coverageEnd = coverageEnd(session.dataset());
+        LocalDate coverageEnd = coverageEnd(effectiveDataset(session));
         if (coverageEnd != null && coverageEnd.isBefore(latest)) {
             latest = coverageEnd;
         }
@@ -437,16 +577,65 @@ public class SimulatorAdvanceService {
      */
     private Map<String, Object> effectiveDataset(SimulatorSessionRecord session) {
         Map<String, Object> pinned = session.dataset();
-        if (catalog == null || pinned == null) {
-            return pinned;
+        if (pinned == null) {
+            return null;
         }
+        Map<String, Object> effective = new LinkedHashMap<>(pinned);
         Object id = pinned.get("id");
-        if (id == null) {
-            return pinned;
+        if (catalog != null && id != null) {
+            DatasetVersionRecord record = catalog.findLatestReadyDataset(String.valueOf(id))
+                    .orElseGet(() -> pinnedVersion(pinned));
+            if (record != null) {
+                effective = datasetPayload(pinned, record);
+            }
         }
-        return catalog.findLatestReadyDataset(String.valueOf(id))
-                .map(record -> datasetPayload(pinned, record))
-                .orElse(pinned);
+        rebuildAuxiliaryComponents(pinned, effective);
+        return effective;
+    }
+
+    private DatasetVersionRecord pinnedVersion(Map<String, Object> pinned) {
+        Object id = pinned.get("id");
+        Object version = pinned.get("version");
+        if (id == null || version == null) {
+            return null;
+        }
+        return catalog.findDatasetVersion(String.valueOf(id), String.valueOf(version)).orElse(null);
+    }
+
+    /**
+     * Rebuilds every auxiliary projection from the exact version frozen in the snapshot.
+     * The primary dataset follows the live catalog, but auxiliary tables are immutable
+     * execution inputs and must be resolved by their pinned id and version.
+     */
+    private void rebuildAuxiliaryComponents(Map<String, Object> pinned, Map<String, Object> effective) {
+        Object rawComponents = pinned.get("auxiliaryComponents");
+        if (!(rawComponents instanceof List<?> components)) {
+            return;
+        }
+        if (catalog == null) {
+            effective.put("auxiliaryComponents", new ArrayList<>(components));
+            return;
+        }
+
+        List<Map<String, Object>> rebuilt = new ArrayList<>();
+        for (Object rawComponent : components) {
+            if (!(rawComponent instanceof Map<?, ?> component)) {
+                throw new IllegalArgumentException("辅助数据集组件格式不合法");
+            }
+            Object roleValue = component.get("role");
+            Object datasetIdValue = component.get("id");
+            Object versionValue = component.get("version");
+            if (!(roleValue instanceof String role) || role.isBlank()
+                    || !(datasetIdValue instanceof String datasetId) || datasetId.isBlank()
+                    || !(versionValue instanceof String version) || version.isBlank()) {
+                throw new IllegalArgumentException("辅助数据集组件缺少 role、id 或 version");
+            }
+            DatasetVersionRecord record = catalog.findDatasetVersion(datasetId, version)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "辅助数据集版本不存在: " + datasetId + "/" + version));
+            rebuilt.add(AuxiliaryExecutionProjection.fromRecord(role, record, MANIFEST_MAPPER));
+        }
+        effective.put("auxiliaryComponents", List.copyOf(rebuilt));
     }
 
     /**
@@ -510,39 +699,188 @@ public class SimulatorAdvanceService {
         if (dataset == null || dataset.get(key) == null) {
             return null;
         }
-        return LocalDate.parse(String.valueOf(dataset.get(key)));
+        return parseDate(dataset.get(key));
     }
 
     private LocalDate coverageEnd(Map<String, Object> dataset) {
+        Object direct = dataset == null ? null : dataset.get("coverageEnd");
+        LocalDate parsed = parseDate(direct);
+        if (parsed != null) {
+            return parsed;
+        }
+        Object coverage = dataset == null ? null : dataset.get("coverage");
+        parsed = parseDate(coverage instanceof Map<?, ?> map ? map.get("end") : null);
+        if (parsed != null) {
+            return parsed;
+        }
+        Object manifest = dataset == null ? null : dataset.get("manifest");
+        if (manifest instanceof Map<?, ?> manifestMap
+                && manifestMap.get("coverage") instanceof Map<?, ?> coverageMap) {
+            return parseDate(coverageMap.get("end"));
+        }
+        return null;
+    }
+
+    private static LocalDate parseDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(String.valueOf(value));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static Integer positiveInteger(Object value) {
+        if (value == null || value instanceof Boolean) {
+            return null;
+        }
+        try {
+            BigDecimal decimal = new BigDecimal(String.valueOf(value).trim());
+            int parsed = decimal.intValueExact();
+            return parsed >= 0 ? parsed : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static LocalDate sourceDateRangeStart(SimulatorSessionRecord session,
+                                                  Map<String, Object> sourceSnapshot) {
+        if (session.sourceDateRangeStart() != null) {
+            return session.sourceDateRangeStart();
+        }
+        Object dateRange = sourceSnapshot.get("dateRange");
+        if (dateRange instanceof Map<?, ?> range) {
+            return parseDate(range.get("start"));
+        }
+        return null;
+    }
+
+    private static Map<String, Object> mergeMaps(Object source, Object override) {
+        Map<String, Object> merged = new LinkedHashMap<>(mapValue(source));
+        merged.putAll(mapValue(override));
+        return merged;
+    }
+
+    private static int derivedWarmupDays(SimulatorSessionRecord session,
+                                         Map<String, Object> sourceSnapshot,
+                                         Map<String, Object> parameters,
+                                         Map<String, Object> dataset,
+                                         LocalDate tradeDate) {
+        Object sessionValue = mapValue(session.parameters()).get("beforeStartDays");
+        Object sourceValue = mapValue(sourceSnapshot.get("parameters")).get("beforeStartDays");
+        Integer beforeStartDays = positiveInteger(sessionValue);
+        if (beforeStartDays == null) {
+            beforeStartDays = positiveInteger(sourceValue);
+        }
+        if (beforeStartDays == null) {
+            beforeStartDays = 180;
+        }
+        parameters.put("beforeStartDays", beforeStartDays);
+
+        LocalDate sourceStart = sourceDateRangeStart(session, sourceSnapshot);
+        if (sourceStart == null) {
+            return 60;
+        }
+        LocalDate anchor = sourceStart.minusDays(beforeStartDays);
+        LocalDate coverageStart = coverageStart(dataset);
+        if (coverageStart != null && anchor.isBefore(coverageStart)) {
+            anchor = coverageStart;
+        }
+        if (anchor.isAfter(tradeDate)) {
+            return 0;
+        }
+        long days = java.time.temporal.ChronoUnit.DAYS.between(anchor, tradeDate);
+        return days > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) days;
+    }
+
+    private static LocalDate coverageStart(Map<String, Object> dataset) {
         if (dataset == null) {
             return null;
         }
-        Object direct = dataset.get("coverageEnd");
-        if (direct != null) {
-            return LocalDate.parse(String.valueOf(direct));
+        Object direct = dataset.get("coverageStart");
+        LocalDate parsed = parseDate(direct);
+        if (parsed != null) {
+            return parsed;
         }
         Object coverage = dataset.get("coverage");
-        if (coverage instanceof Map<?, ?> map && map.get("end") != null) {
-            return LocalDate.parse(String.valueOf(map.get("end")));
+        parsed = parseDate(coverage instanceof Map<?, ?> map ? map.get("start") : null);
+        if (parsed != null) {
+            return parsed;
         }
         Object manifest = dataset.get("manifest");
         if (manifest instanceof Map<?, ?> manifestMap) {
             Object nested = manifestMap.get("coverage");
-            if (nested instanceof Map<?, ?> coverageMap && coverageMap.get("end") != null) {
-                return LocalDate.parse(String.valueOf(coverageMap.get("end")));
+            if (nested instanceof Map<?, ?> coverageMap) {
+                return parseDate(coverageMap.get("start"));
             }
         }
         return null;
     }
 
     /**
+     * Builds a request-versioned idempotency key and the matching SimDaySpec.
+     *
+     * <p>The session/trade-date prefix keeps the key readable and scoped. The canonical
+     * SHA-256 suffix changes whenever the reconstructed execution request changes, while
+     * repeated submissions of the same immutable request reuse the same key. This is
+     * prerequisite for safe retries: Gateway must never accept one key with two bodies.</p>
+     */
+    private PreparedSimDaySpec prepareSimDaySpec(SimulatorSessionRecord session, String advanceId,
+                                                 LocalDate tradeDate) {
+        String baseKey = session.id() + ":" + tradeDate;
+        Map<String, Object> spec = buildSimDaySpec(session, advanceId, tradeDate, baseKey);
+        String key = baseKey + ":" + ManifestHashing.sha256Excluding(
+                spec, "idempotencyKey", MANIFEST_MAPPER);
+        spec.put("idempotencyKey", key);
+        return new PreparedSimDaySpec(key, spec);
+    }
+
+    private record PreparedSimDaySpec(String idempotencyKey, Map<String, Object> spec) {
+    }
+
+    /**
      * 构造提交给 Gateway 的 SimDaySpec。
      *
-     * <p>{@code warmupDays=60} 为策略预热窗口；{@code expectedPortfolioStateVersion} 供 Gateway 侧
-     * 感知版本，最终一致性仍由回调落账时的乐观锁保证。</p>
+     * <p>预热窗口从策略回测的绝对行情起点向前回溯 {@code beforeStartDays}，并由数据集
+     * coverageStart 钳制。不能从每个推进日倒算，否则连续推进时窗口会不断漂移。
+     * {@code expectedPortfolioStateVersion} 供 Gateway 侧感知版本，最终一致性仍由回调
+     * 落账时的乐观锁保证。</p>
      */
     private Map<String, Object> buildSimDaySpec(SimulatorSessionRecord session, String advanceId,
                                                 LocalDate tradeDate, String idempotencyKey) {
+        Map<String, Object> sourceSnapshot = sourceBacktestSnapshot(session);
+        Map<String, Object> dataExtraction = mergeMaps(
+                sourceSnapshot.get("dataExtraction"), session.dataExtraction());
+        Map<String, Object> dataset = effectiveDataset(session);
+        Map<String, Object> strategyContext = mapValue(mapValue(session.portfolioState()).get("strategyContext"));
+        boolean contractV2 = "2.0".equals(text(strategyContext.get("contextStateVersion")));
+        Map<String, Object> parameters;
+        int warmupDays;
+        String benchmark;
+        String executionAdjustmentMode;
+        if (contractV2) {
+            // v2 sessions already froze every execution input in strategyContext. Rebuilding these
+            // values from the source backtest or advancing date would make a live session drift
+            // away from the backtest that created it.
+            parameters = new LinkedHashMap<>(mapValue(session.parameters()));
+            LocalDate priceWarmupStartDate = parseDate(strategyContext.get("priceWarmupStartDate"));
+            if (priceWarmupStartDate == null) {
+                throw new SimulatorValidationException(
+                        "strategyContext.priceWarmupStartDate 缺失或不是有效日期");
+            }
+            warmupDays = warmupDays(priceWarmupStartDate, tradeDate);
+            benchmark = text(strategyContext.get("benchmark"));
+            executionAdjustmentMode = text(strategyContext.get("executionAdjustmentMode"));
+        } else {
+            parameters = mergeMaps(sourceSnapshot.get("parameters"), session.parameters());
+            warmupDays = derivedWarmupDays(session, sourceSnapshot, parameters, dataset, tradeDate);
+            benchmark = session.benchmark() != null
+                    ? session.benchmark() : text(sourceSnapshot.get("benchmark"));
+            executionAdjustmentMode = session.executionAdjustmentMode() != null
+                    ? session.executionAdjustmentMode() : text(sourceSnapshot.get("executionAdjustmentMode"));
+        }
         Map<String, Object> spec = new LinkedHashMap<>();
         spec.put("schemaVersion", "1.0");
         spec.put("advanceId", advanceId);
@@ -550,17 +888,62 @@ public class SimulatorAdvanceService {
         spec.put("tradeDate", tradeDate.toString());
         spec.put("strategyCode", session.strategyCode());
         spec.put("strategyEntryPoint", session.entryPoint());
-        spec.put("dataset", effectiveDataset(session));
+        spec.put("dataset", dataset);
         spec.put("symbols", session.symbols());
-        spec.put("parameters", Map.of());
-        spec.put("dataExtraction", Map.of());
+        if (contractV2) {
+            spec.put("frozenSymbols", session.symbols());
+            spec.put("priceWarmupStartDate", String.valueOf(strategyContext.get("priceWarmupStartDate")));
+            if (strategyContext.get("auxiliaryWarmupDays") != null) {
+                spec.put("auxiliaryWarmupDays", strategyContext.get("auxiliaryWarmupDays"));
+            }
+        }
+        spec.put("parameters", parameters);
+        spec.put("dataExtraction", dataExtraction);
+        if (benchmark != null) {
+            spec.put("benchmark", benchmark);
+        }
+        if (executionAdjustmentMode != null) {
+            spec.put("executionAdjustmentMode", executionAdjustmentMode);
+        }
         spec.put("costModel", session.costModel());
         spec.put("riskRuleSet", session.riskRuleSet());
         spec.put("portfolioState", session.portfolioState());
         spec.put("expectedPortfolioStateVersion", session.portfolioStateVersion());
-        spec.put("warmupDays", 60);
+        spec.put("warmupDays", warmupDays);
         spec.put("idempotencyKey", idempotencyKey);
         return spec;
+    }
+
+    private static int warmupDays(LocalDate start, LocalDate tradeDate) {
+        if (start == null || start.isAfter(tradeDate)) {
+            return 0;
+        }
+        long days = java.time.temporal.ChronoUnit.DAYS.between(start, tradeDate);
+        return days > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) days;
+    }
+
+    /** 读取来源回测快照，兼容迁移前创建、尚未冻结执行参数的存量模拟会话。 */
+    private Map<String, Object> sourceBacktestSnapshot(SimulatorSessionRecord session) {
+        if (backtests == null || session.sourceBacktestRunId() == null) {
+            return Map.of();
+        }
+        return backtests.findById(session.sourceBacktestRunId())
+                .map(run -> run.requestSnapshot() == null
+                        ? Map.<String, Object>of() : run.requestSnapshot())
+                .orElseGet(Map::of);
+    }
+
+    private static Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            return Map.of();
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        raw.forEach((key, item) -> copy.put(String.valueOf(key), item));
+        return copy;
+    }
+
+    private static String text(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     /**
@@ -588,19 +971,13 @@ public class SimulatorAdvanceService {
             String failureCode = result.errorCode() == null ? "SIM_DAY_ADVANCE_FAILED" : result.errorCode();
             advances.markFailed(advanceId, failureCode, summary);
             if (catchUpJobs != null) {
-                // 该日无行情（法定节假日）不算失败：跳过该日继续推进下一天，
-                // 否则一次节假日就会让整个 catch-up 任务挂掉。
-                if ("DATASET_NOT_READY".equals(failureCode)) {
-                    catchUpJobs.skipAdvance(advanceId);
-                } else {
-                    catchUpJobs.failAdvance(advanceId, failureCode);
-                }
+                // 日历确认开市但目标日无 bar 才返回 DATASET_NOT_READY；不再把它当成节假日兜底。
+                // 因此该错误与真实数据缺口一样终止 catch-up 任务，不再静默跳过（避免把休市日
+                // 误推进日推进成红色失败记录）。skipAdvance 保留接口供历史兼容，不再主动调用。
+                catchUpJobs.failAdvance(advanceId, failureCode);
             }
-            notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", Map.of(
-                    "sessionId", session.id(),
-                    "advanceId", advanceId,
-                    "tradeDate", String.valueOf(result.tradeDate()),
-                    "errorCode", String.valueOf(result.errorCode())));
+            notify(session.ownerId(), "SIMULATOR_ADVANCE_FAILED", failureNotification(
+                    session.id(), advanceId, result.tradeDate(), failureCode, result.errorMessage()));
             return new SimulatorAdvanceAcceptance(advanceId, false);
         }
 
@@ -628,8 +1005,11 @@ public class SimulatorAdvanceService {
             BigDecimal dailyReturn = previousValue.signum() == 0
                     ? null : equity.totalValue().divide(previousValue, 10, java.math.RoundingMode.HALF_UP)
                     .subtract(BigDecimal.ONE);
-            ledger.upsertEquityPoint(session.id(), result.tradeDate(), equity.cash(), equity.positionValue(),
-                    equity.totalValue(), dailyReturn);
+            // 基准日收益随净值点一起落库：页面要比较「回测 vs 实盘」必须有同期基准，
+            // 否则只能用绝对收益，而绝对收益会把行情不利误读成策略失效。
+            ledger.upsertEquityPointWithBenchmark(session.id(), result.tradeDate(), equity.cash(),
+                    equity.positionValue(), equity.totalValue(), dailyReturn,
+                    result.benchmarkDailyReturnOrNull());
         }
         if (result.warnings() != null && !result.warnings().isEmpty()) {
             ledger.insertRiskEvents(session.id(), advanceId, result.warnings());
@@ -684,6 +1064,17 @@ public class SimulatorAdvanceService {
         }
     }
 
+    private Map<String, Object> failureNotification(String sessionId, String advanceId, LocalDate tradeDate,
+                                                     String errorCode, Object errorMessage) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("sessionId", sessionId);
+        payload.put("advanceId", advanceId);
+        payload.put("tradeDate", tradeDate == null ? null : tradeDate.toString());
+        payload.put("errorCode", errorCode == null ? "SIM_DAY_ADVANCE_FAILED" : errorCode);
+        payload.put("errorMessage", errorMessage == null ? "" : String.valueOf(errorMessage));
+        return payload;
+    }
+
     /** 发布通知；通知失败被吞掉，不影响推进结果。 */
     private void notify(String userId, String eventType, Map<String, Object> payload) {
         if (notifications == null || userId == null || userId.isBlank()) {
@@ -725,9 +1116,15 @@ public class SimulatorAdvanceService {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("status", result.status());
         summary.put("errorCode", result.errorCode());
+        summary.put("errorMessage", result.errorMessage());
         summary.put("tradeDate", result.tradeDate() == null ? null : result.tradeDate().toString());
         summary.put("dayTradeCount", result.dayTrades() == null ? 0 : result.dayTrades().size());
         summary.put("celeryTaskId", result.celeryTaskId());
+        // 当日委托统计：页面据此区分「策略无信号」与「委托被风控拒绝」。
+        summary.put("signalCount", result.signalCountOrZero());
+        summary.put("rejectionCount", result.rejectionCountOrZero());
+        // 当日基准收益：便于排查「基准没落库」到底是 Worker 没给还是落库失败。
+        summary.put("benchmarkDailyReturn", result.benchmarkDailyReturnOrNull());
         return summary;
     }
 

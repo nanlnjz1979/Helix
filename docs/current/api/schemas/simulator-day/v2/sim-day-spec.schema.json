@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helix.local/contracts/simulator-day/v2/sim-day-spec.schema.json",
+  "title": "SimDaySpec schemaVersion 1.0 with v2 strategy state",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "advanceId",
+    "sessionId",
+    "tradeDate",
+    "strategyCode",
+    "strategyEntryPoint",
+    "dataset",
+    "symbols",
+    "portfolioState",
+    "expectedPortfolioStateVersion"
+  ],
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "advanceId": {"type": "string", "minLength": 1},
+    "sessionId": {"type": "string", "minLength": 1},
+    "tradeDate": {"type": "string", "format": "date"},
+    "strategyCode": {"type": "string", "minLength": 1},
+    "strategyEntryPoint": {"type": "string", "minLength": 1},
+    "dataset": {"type": "object"},
+    "symbols": {"type": "array", "items": {"type": "string"}},
+    "frozenSymbols": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "priceWarmupStartDate": {"type": "string", "format": "date"},
+    "auxiliaryWarmupDays": {"type": "integer", "minimum": 1, "default": 500},
+    "benchmark": {"type": ["string", "null"]},
+    "executionAdjustmentMode": {"type": ["string", "null"]},
+    "parameters": {"type": "object"},
+    "expectedPortfolioStateVersion": {"type": "integer", "minimum": 0},
+    "portfolioState": {"$ref": "#/$defs/portfolioStateV2"}
+  },
+  "$defs": {
+    "declaration": {
+      "type": "object",
+      "required": ["key", "role", "positionsPath"],
+      "properties": {
+        "key": {"type": "string", "minLength": 1},
+        "role": {"enum": ["positionLedger", "custom"]},
+        "positionsPath": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "strategyContextV2": {
+      "type": "object",
+      "required": [
+        "contextStateVersion",
+        "declaredStateKeys",
+        "requiredIndicatorDays",
+        "auxiliaryWarmupDays",
+        "frozenParameters",
+        "frozenSymbols",
+        "priceWarmupStartDate",
+        "benchmark",
+        "executionAdjustmentMode",
+        "datasetFingerprint",
+        "auxiliaryFingerprint"
+      ],
+      "properties": {
+        "contextStateVersion": {"const": "2.0"},
+        "declaredStateKeys": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/declaration"}},
+        "requiredIndicatorDays": {"type": "integer", "minimum": 1},
+        "auxiliaryWarmupDays": {"type": "integer", "minimum": 1},
+        "frozenParameters": {"type": "object"},
+        "frozenSymbols": {"type": "array", "items": {"type": "string"}},
+        "priceWarmupStartDate": {"type": "string", "format": "date"},
+        "benchmark": {"type": ["string", "null"]},
+        "executionAdjustmentMode": {"type": ["string", "null"]},
+        "datasetFingerprint": {"type": "string", "minLength": 1},
+        "auxiliaryFingerprint": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "portfolioStateV2": {
+      "type": "object",
+      "required": ["schemaVersion", "cash", "positions", "nextOrderId", "strategyContext", "meta"],
+      "properties": {
+        "schemaVersion": {"const": "1.0"},
+        "cash": {"type": ["string", "number"]},
+        "positions": {"type": "object"},
+        "nextOrderId": {"type": "integer", "minimum": 1},
+        "strategyContext": {"$ref": "#/$defs/strategyContextV2"},
+        "meta": {"type": "object"}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

@@ -191,6 +191,10 @@ export interface paths {
   "/api/v1/simulator/sessions/{sessionId}/risk-events": {
     get: operations["listSimulatorRiskEvents"];
   };
+  "/api/v1/simulator/sessions/{sessionId}/timeline": {
+    /** @description Trading-day timeline for the session. Each entry carries the day state (advanced/pending/future), the day's buy and sell trade counts, and the day's equity and daily return, so the UI can render one ball per trading day without guessing weekdays. */
+    get: operations["getSimulatorTimeline"];
+  };
   "/api/v1/strategies": {
     get: operations["listStrategies"];
     post: operations["createStrategy"];
@@ -1160,6 +1164,20 @@ export interface components {
       lastSuccessfulRunId?: string | null;
       /** Format: date-time */
       lastBacktestAt?: string | null;
+      /**
+       * Format: date
+       * @description 最近一次成功回测冻结的区间开始日期
+       */
+      lastBacktestStartDate?: string | null;
+      /**
+       * Format: date
+       * @description 最近一次成功回测冻结的区间结束日期
+       */
+      lastBacktestEndDate?: string | null;
+      /** @description 最近一次成功回测实际使用的数据集版本 */
+      lastBacktestDatasetVersion?: string | null;
+      /** @description 最近一次成功回测使用的策略版本号 */
+      lastBacktestStrategyVersionNo?: number | null;
       categories?: components["schemas"]["StrategyCategoryRef"][];
     };
     StrategyCreated: {
@@ -1810,6 +1828,17 @@ export interface components {
       startDate?: string;
       /** Format: date */
       asofDate?: string | null;
+      /**
+       * Format: date
+       * @description The next tradable day the session can advance to, computed by the backend from the real trading calendar. Null when the calendar is unavailable or the session is caught up.
+       */
+      nextTradeDate?: string | null;
+      /**
+       * @description Availability of nextTradeDate. READY/WAITING_FOR_DATA mean an advance can be requested; the other values disable write operations and surface a calendar error instead.
+       *
+       * @enum {string}
+       */
+      nextTradeDateStatus?: "READY" | "WAITING_FOR_DATA" | "CAUGHT_UP" | "CALENDAR_UNAVAILABLE" | "OUT_OF_COVERAGE" | "PROJECTED" | "NO_OPEN_DAY";
       initialCapital: number;
       cash?: number;
       /** Format: int64 */
@@ -1826,7 +1855,10 @@ export interface components {
       tradeDate: string;
       /** @enum {string} */
       status: "succeeded" | "failed";
+      /** @description v2 fail-closed codes are AUXILIARY_DATA_UNAVAILABLE, SIM_INPUT_MISMATCH, STRATEGY_STATE_UNDECLARED, and STRATEGY_STATE_MISMATCH. A failed advance must not update the portfolio state version. */
       errorCode?: string | null;
+      /** @description Worker/Gateway 返回的真实失败原因；失败时由 resultSummary 透传到页面。 */
+      errorMessage?: string | null;
       /** Format: int64 */
       expectedPortfolioStateVersion: number;
       dayTrades?: {
@@ -1843,6 +1875,7 @@ export interface components {
           marketValue: number;
           avgCost: number;
         }[];
+      /** @description Auditable day-advance warnings. ORDER_REJECTED records an order rejected by risk controls and has a message starting with [ORDER_REJECTED]; Helix persists the same warning as a simulator risk event. */
       warnings?: {
           [key: string]: unknown;
         }[];
@@ -1976,6 +2009,41 @@ export interface components {
       positionValue: number;
       totalValue: number;
       /** @description Daily return as a decimal ratio, e.g. 0.01 for 1 percent. */
+      dailyReturn?: number | null;
+      /** @description Same-day return of the session benchmark (default 沪深300), as a decimal ratio. Null when the advance could not read the benchmark; the session still succeeded. Pages use it to compute excess return against the same benchmark as the backtest. */
+      benchmarkDailyReturn?: number | null;
+    };
+    SimulatorTimeline: {
+      sessionId: string;
+      /** Format: date */
+      from?: string | null;
+      /** Format: date */
+      to?: string | null;
+      /**
+       * Format: date
+       * @description Latest complete trading day of the newest ready dataset version.
+       */
+      latestCompleteTradingDate?: string | null;
+      /** Format: date */
+      nextTradeDate?: string | null;
+      /** @description READY / WAITING_FOR_DATA / CAUGHT_UP / CALENDAR_UNAVAILABLE / OUT_OF_COVERAGE / PROJECTED / NO_OPEN_DAY */
+      nextTradeDateStatus?: string | null;
+      days: components["schemas"]["SimulatorTimelineDay"][];
+    };
+    SimulatorTimelineDay: {
+      /** Format: date */
+      date: string;
+      /**
+       * @description advanced = already advanced to; pending = market data not published yet; future = not advanced to yet.
+       * @enum {string}
+       */
+      state: "advanced" | "pending" | "future";
+      /** Format: date */
+      tradeDate?: string | null;
+      buyCount: number;
+      sellCount: number;
+      tradeCount: number;
+      equityTotalValue?: number | null;
       dailyReturn?: number | null;
     };
     SimulatorCatchUpResponse: {
@@ -2118,10 +2186,7 @@ export interface components {
      */
     SwCyclePhasePoint: (number | string)[];
     SwCandidatesSnapshot: {
-      /**
-       * Format: date
-       * @description 实际使用的交易日；请求日不是交易日时回退到最近交易日
-       */
+      /** Format: date */
       asOf: string;
       industries: components["schemas"]["SwCandidateIndustry"][];
       stocks: components["schemas"]["SwCandidateStock"][];
@@ -4403,6 +4468,27 @@ export interface operations {
           "application/json": {
             [key: string]: unknown;
           };
+        };
+      };
+      404: components["responses"]["NotFoundError"];
+    };
+  };
+  /** @description Trading-day timeline for the session. Each entry carries the day state (advanced/pending/future), the day's buy and sell trade counts, and the day's equity and daily return, so the UI can render one ball per trading day without guessing weekdays. */
+  getSimulatorTimeline: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      path: {
+        sessionId: string;
+      };
+    };
+    responses: {
+      /** @description Timeline */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SimulatorTimeline"];
         };
       };
       404: components["responses"]["NotFoundError"];

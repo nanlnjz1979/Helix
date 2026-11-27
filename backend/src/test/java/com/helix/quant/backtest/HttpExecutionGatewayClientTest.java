@@ -123,6 +123,22 @@ class HttpExecutionGatewayClientTest {
     }
 
     @Test
+    void surfacesGatewayErrorCodeAndMessageFromRejectedSubmission() {
+        server.removeContext("/v1/backtests");
+        server.createContext("/v1/backtests", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            respond(exchange, 400, "{\"code\":\"DATASET_AUXILIARY_COVERAGE_INSUFFICIENT\","
+                    + "\"message\":\"auxiliary dataset financialMetrics does not cover the requested date range\"}");
+        });
+
+        assertThatThrownBy(() -> client().publish(event("obx_400", "bt_400")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("HTTP 400")
+                .hasMessageContaining("DATASET_AUXILIARY_COVERAGE_INSUFFICIENT")
+                .hasMessageContaining("does not cover the requested date range");
+    }
+
+    @Test
     void allowsMissingOrEmptySymbolsAndRejectsMalformedProvidedSymbols() throws Exception {
         client().publish(event("obx_missing", "bt_missing", null, false));
         Map<String, Object> missingSymbols = objectMapper.readValue(bodyRef.get(), new TypeReference<>() { });

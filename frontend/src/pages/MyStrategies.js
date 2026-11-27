@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Pagination, Popconfirm, Select, Space } from 'antd';
-import { PlusOutlined, CopyOutlined, TableOutlined, ReloadOutlined, DeleteOutlined } from '@ant-design/icons';
+import {
+  PlusOutlined,
+  CopyOutlined,
+  TableOutlined,
+  ReloadOutlined,
+  DeleteOutlined,
+  CalendarOutlined
+} from '@ant-design/icons';
 import { typedStrategyClient } from '../services/typedHelixApi';
 import { useNavigate } from 'react-router-dom';
 import './myStrategies.css';
@@ -44,6 +51,31 @@ export const formatDateTime = (dateString) => {
 export const formatPercent = (value) => {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '--';
   return `${(Number(value) * 100).toFixed(2)}%`;
+};
+
+const parseDateOnly = (value) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return null;
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return date;
+};
+
+export const formatBacktestDateRange = (startDate, endDate) => {
+  const start = parseDateOnly(startDate);
+  const end = parseDateOnly(endDate);
+  if (!start || !end || end < start) return null;
+  return `${String(startDate).replaceAll('-', '/')} – ${String(endDate).replaceAll('-', '/')}`;
+};
+
+export const formatBacktestDuration = (startDate, endDate) => {
+  const start = parseDateOnly(startDate);
+  const end = parseDateOnly(endDate);
+  if (!start || !end || end < start) return null;
+  return `${((end.getTime() - start.getTime()) / 86400000 / 365.25).toFixed(1)} 年`;
 };
 
 export const signedTone = (value) => {
@@ -96,6 +128,39 @@ export const sortStrategies = (items, sortBy) => {
       || String(left.name || '').localeCompare(String(right.name || ''), 'zh-CN');
   });
   return next;
+};
+
+const StrategyBacktestContext = ({ strategy }) => {
+  const dateRange = formatBacktestDateRange(
+    strategy.lastBacktestStartDate,
+    strategy.lastBacktestEndDate
+  );
+  const duration = formatBacktestDuration(
+    strategy.lastBacktestStartDate,
+    strategy.lastBacktestEndDate
+  );
+  const datasetVersion = strategy.lastBacktestDatasetVersion
+    ? `数据集 ${strategy.lastBacktestDatasetVersion}`
+    : null;
+  const strategyVersion = Number.isInteger(strategy.lastBacktestStrategyVersionNo)
+    ? `基于 v${strategy.lastBacktestStrategyVersionNo}`
+    : null;
+
+  if (!dateRange && !duration && !datasetVersion && !strategyVersion) return null;
+
+  return (
+    <div className="ms-backtest-context" aria-label="最近成功回测口径">
+      {dateRange && (
+        <span className="ms-backtest-range">
+          <CalendarOutlined aria-hidden="true" />
+          {dateRange}
+        </span>
+      )}
+      {duration && <span className="ms-backtest-context-item">{duration}</span>}
+      {datasetVersion && <span className="ms-backtest-context-item">{datasetVersion}</span>}
+      {strategyVersion && <span className="ms-backtest-context-item">{strategyVersion}</span>}
+    </div>
+  );
 };
 
 const MyStrategies = () => {
@@ -305,21 +370,22 @@ const MyStrategies = () => {
                       <div className="ms-card-top">
                         <div className="ms-card-title">
                           <h2 title={strategy.name}>{strategy.name}</h2>
+                          <div className="ms-card-categories" aria-label="策略分类">
+                            {Array.isArray(strategy.categories) && strategy.categories.length > 0
+                              ? strategy.categories.map((category) => (
+                                <span className="ms-card-cat" key={category.id}>{category.name}</span>
+                              ))
+                              : <span className="ms-card-cat empty">未分类</span>}
+                          </div>
                         </div>
                         <span className={`ms-status ${strategy.status || ''}`}>
                           {statusLabels[strategy.status] || '未知状态'}
                         </span>
                       </div>
 
-                      <div className="ms-card-categories">
-                        {Array.isArray(strategy.categories) && strategy.categories.length > 0
-                          ? strategy.categories.map((category) => (
-                            <span className="ms-card-cat" key={category.id}>{category.name}</span>
-                          ))
-                          : <span className="ms-card-cat empty">未分类</span>}
-                      </div>
-
                       <p className="ms-card-desc">{strategy.description || '暂无策略描述'}</p>
+
+                      <StrategyBacktestContext strategy={strategy} />
 
                       <div aria-label="回测指标" className="ms-metrics">
                         {[

@@ -41,13 +41,17 @@ public class AdminDatasetService {
             // 组合包：多个叶数据集版本的不可变引用集合，不含行情表
             DatasetBundleContract.BUNDLE_STORAGE_MODE);
     /** v2 允许的辅助数据组件；这些组件可登记和授权，但不能直接执行日线回测。 */
-    private static final Set<String> CATALOG_COMPONENTS = Set.of("dimensions", "industry", "timeseries", "financial");
-    /** versioned_view/versioned_base 可暴露给 QWeSDK 的辅助执行角色。 */
+    private static final Set<String> CATALOG_COMPONENTS =
+            Set.of("dimensions", "industry", "timeseries", "financial", "congestion");
+    /** versioned_view/versioned_base 可登记、授权并做结构校验的辅助执行角色。 */
     private static final Set<String> AUXILIARY_EXECUTION_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
             "marketIndexDaily", "indexConstituents",
             // 财务指标：按报告可见日 as-of 合并，不进行情面板。
-            "financialMetrics");
+            "financialMetrics",
+            // 行业拥挤度只登记为展示/目录辅助数据集；因子研究与回测 Provider
+            // 需先按版本化因子研究契约扩展，不能由本集合隐式授权执行。
+            "industryCongestion");
     /** ClickHouse 结构目录允许的对象类型。 */
     private static final Set<String> CATALOG_OBJECT_TYPES = Set.of("table", "view", "materialized_view", "dictionary");
     /** 允许的生命周期状态筛选值。 */

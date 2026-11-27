@@ -1,6 +1,7 @@
 package com.helix.quant.strategy;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -28,6 +29,12 @@ public record StrategySummary(
         String lastSuccessfulRunId,
         @JsonFormat(shape = JsonFormat.Shape.STRING)
         OffsetDateTime lastBacktestAt,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        LocalDate lastBacktestStartDate,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        LocalDate lastBacktestEndDate,
+        String lastBacktestDatasetVersion,
+        Integer lastBacktestStrategyVersionNo,
         List<StrategyCategoryRef> categories) {
 
     public StrategySummary {

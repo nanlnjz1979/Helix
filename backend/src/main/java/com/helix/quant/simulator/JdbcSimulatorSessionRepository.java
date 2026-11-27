@@ -23,6 +23,15 @@ import java.util.Optional;
  */
 @Repository
 public class JdbcSimulatorSessionRepository implements SimulatorSessionRepository {
+    private static final String SESSION_COLUMNS = """
+            id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
+            dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
+            strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
+            portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
+            source_strategy_name, source_date_range_start, source_date_range_end,
+            parameters_json, data_extraction_json, benchmark, execution_adjustment_mode
+            """;
+
     private final JdbcOperations jdbc;
     private final ObjectMapper objectMapper;
 
@@ -33,67 +42,36 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
 
     @Override
     public Optional<SimulatorSessionRecord> findById(String sessionId) {
-        return jdbc.query("""
-                SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
-                       dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
-                       strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
-                       source_strategy_name, source_date_range_start, source_date_range_end
-                FROM simulator_sessions WHERE id = ?
-                """, this::mapOne, sessionId).stream().findFirst();
+        return jdbc.query("SELECT " + SESSION_COLUMNS + " FROM simulator_sessions WHERE id = ?",
+                this::mapOne, sessionId).stream().findFirst();
     }
 
     // FOR UPDATE 行锁，需在事务内使用，用于串行化同一会话的推进
     @Override
     public Optional<SimulatorSessionRecord> findByIdForUpdate(String sessionId) {
-        return jdbc.query("""
-                SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
-                       dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
-                       strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
-                       source_strategy_name, source_date_range_start, source_date_range_end
-                FROM simulator_sessions WHERE id = ? FOR UPDATE
-                """, this::mapOne, sessionId).stream().findFirst();
+        return jdbc.query("SELECT " + SESSION_COLUMNS + " FROM simulator_sessions WHERE id = ? FOR UPDATE",
+                this::mapOne, sessionId).stream().findFirst();
     }
 
     @Override
     public Optional<SimulatorSessionRecord> findByIdForOwner(String sessionId, String ownerId) {
-        return jdbc.query("""
-                SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
-                       dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
-                       strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
-                       source_strategy_name, source_date_range_start, source_date_range_end
-                FROM simulator_sessions WHERE id = ? AND owner_id = ?
-                """, this::mapOne, sessionId, ownerId).stream().findFirst();
+        return jdbc.query("SELECT " + SESSION_COLUMNS
+                + " FROM simulator_sessions WHERE id = ? AND owner_id = ?",
+                this::mapOne, sessionId, ownerId).stream().findFirst();
     }
 
     @Override
     public List<SimulatorSessionRecord> listByOwner(String ownerId, int limit) {
-        return jdbc.query("""
-                SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
-                       dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
-                       strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
-                       source_strategy_name, source_date_range_start, source_date_range_end
-                FROM simulator_sessions WHERE owner_id = ?
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """, this::mapOne, ownerId, limit);
+        return jdbc.query("SELECT " + SESSION_COLUMNS
+                + " FROM simulator_sessions WHERE owner_id = ? ORDER BY updated_at DESC LIMIT ?",
+                this::mapOne, ownerId, limit);
     }
 
     @Override
     public List<SimulatorSessionRecord> listByStatus(String status, int limit) {
-        return jdbc.query("""
-                SELECT id, owner_id, strategy_version_id, source_backtest_run_id, status, entry_point,
-                       dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
-                       strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
-                       portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
-                       source_strategy_name, source_date_range_start, source_date_range_end
-                FROM simulator_sessions WHERE status = ?
-                ORDER BY updated_at ASC
-                LIMIT ?
-                """, this::mapOne, status, limit);
+        return jdbc.query("SELECT " + SESSION_COLUMNS
+                + " FROM simulator_sessions WHERE status = ? ORDER BY updated_at ASC LIMIT ?",
+                this::mapOne, status, limit);
     }
 
     @Override
@@ -111,9 +89,10 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                  dataset_json, symbols_json, cost_model_json, risk_rule_set_json, strategy_code,
                  strategy_code_hash, initial_capital, start_date, asof_date, portfolio_state_json,
                  portfolio_state_version, qwesdk_version, agreement_version, created_at, updated_at,
-                 source_strategy_name, source_date_range_start, source_date_range_end)
+                 source_strategy_name, source_date_range_start, source_date_range_end,
+                 parameters_json, data_extraction_json, benchmark, execution_adjustment_mode)
                 VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb,
-                        ?, ?, ?, ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)
                 """,
                 session.id(), session.ownerId(), session.strategyVersionId(), session.sourceBacktestRunId(),
                 session.status(), session.entryPoint(), json(session.dataset()), json(session.symbols()),
@@ -121,7 +100,9 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 session.strategyCodeHash(), session.initialCapital(), session.startDate(), session.asofDate(),
                 json(session.portfolioState()), session.portfolioStateVersion(), session.qwesdkVersion(),
                 session.agreementVersion(), session.createdAt(), session.updatedAt(), session.sourceStrategyName(),
-                session.sourceDateRangeStart(), session.sourceDateRangeEnd());
+                session.sourceDateRangeStart(), session.sourceDateRangeEnd(),
+                json(session.parameters()), json(session.dataExtraction()), session.benchmark(),
+                session.executionAdjustmentMode());
         return session;
     }
 
@@ -218,7 +199,11 @@ public class JdbcSimulatorSessionRepository implements SimulatorSessionRepositor
                 rs.getObject("updated_at", OffsetDateTime.class),
                 rs.getString("source_strategy_name"),
                 rs.getObject("source_date_range_start", LocalDate.class),
-                rs.getObject("source_date_range_end", LocalDate.class));
+                rs.getObject("source_date_range_end", LocalDate.class),
+                readMap(rs.getString("parameters_json")),
+                readMap(rs.getString("data_extraction_json")),
+                rs.getString("benchmark"),
+                rs.getString("execution_adjustment_mode"));
     }
 
     private String json(Object value) {

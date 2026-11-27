@@ -2,7 +2,7 @@
 
 ## 1. 项目与当前架构
 
-Helix 是面向个人及小型投研团队的中国股票量化研究与回测平台。当前唯一业务后端是 Java 21 / Spring Boot / PostgreSQL / Flyway；旧 Node.js/MongoDB 代码只作为 `docs/legacy/` 中的迁移资料，不得恢复为运行入口。
+Helix 是面向个人及小型投研团队的中国股票量化研究与回测平台。当前唯一业务后端是 Java 21 / Spring Boot / PostgreSQL / Flyway；旧 Node.js/MongoDB 代码只作为 `docs/Helix-设计文档.html`「历史遗留」分组中的迁移资料，不得恢复为运行入口。
 
 ```text
 Web -> Helix Java API -> Execution Gateway -> Redis/Celery -> QWeSDK Worker
@@ -18,19 +18,20 @@ Java API 禁止执行用户 Python、访问 Docker Socket、直接发布 Celery 
 
 ## 2. 开始前先读什么
 
-只阅读与任务有关的权威文档，不要机械通读全部历史资料：
+只阅读与任务有关的权威文档，不要机械通读全部历史资料。仓库的设计/计划/规格/验收/评审文档已整合为**唯一一份** `docs/Helix-设计文档.html`（自包含、可搜索，原文逐字节保存在每篇卡片的可展开区域）；按目录或搜索定位对应主题：
 
-| 任务 | 必读文档 |
+| 任务 | 必读位置 |
 |---|---|
-| 产品范围、结果语义 | `docs/current/Helix量化管理需求文档.md` |
-| Java、Gateway、Worker、状态机 | `docs/current/Helix-Java重构技术设计.md`、`docs/current/QWe执行协议.md` |
-| 数据集、版本、质量和 stockdata | `docs/current/stockdata数据契约.md` |
-| API 或 typed client | `docs/current/api/openapi.yaml`、`docs/current/Helix前端API与状态映射.md` |
-| Web 页面和交互 | `docs/current/Helix-Figma原型任务包.md`、`docs/current/Helix原型设计资料.md` |
-| 部署、密钥、运行端口 | `docs/current/部署与环境配置.md` |
-| 当前交接和已验收范围 | `docs/current/Helix-当前状态交接.md`、`docs/current/Helix文档地图与交付清单.md` |
+| 产品范围、结果语义 | 整合文档「现行设计文档」→ Helix量化管理需求文档 |
+| Java、Gateway、Worker、状态机 | 整合文档「现行设计文档」→ Helix-Java重构技术设计、QWe执行协议；「架构决策 ADR」 |
+| 数据集、版本、质量和 stockdata | 整合文档「现行设计文档」→ stockdata数据契约（§2.1.1 组合数据集 bundle） |
+| API 或 typed client | `docs/current/api/openapi.yaml`（机器契约，保留）；整合文档 → Helix前端API与状态映射 |
+| Web 页面和交互 | 整合文档 → Helix-Figma原型任务包、Helix原型设计资料、Helix原型实现矩阵 |
+| 部署、密钥、运行端口 | 整合文档 → 部署与环境配置 |
+| 当前交接和已验收范围 | 整合文档 → Helix-当前状态交接、Helix文档地图与交付清单、Helix当前状态审计（均为时点快照） |
+| 实施过程与验收证据 | 整合文档「实施计划 plans」「设计规格 specs」「验收记录」「SDD 评审过程记录」 |
 
-若设计文档与旧代码冲突，以当前需求、技术设计和 OpenAPI 为准。不要把旧实现的行为当成新系统契约。
+若设计文档与旧代码冲突，以当前需求、技术设计和 OpenAPI 为准。不要把旧实现的行为当成新系统契约；注意整合文档中的「效力分级」，验收快照与历史任务单不是现行设计依据。
 
 ## 3. 领域不变量
 
@@ -122,7 +123,7 @@ npm --prefix frontend run start -- --port 3002
 
 - 工作区可能已有用户的未提交改动。阅读并与其共存，不回滚、覆盖、删除或格式化无关文件。
 - 提交前检查变更范围和 `git diff --check`；提交信息用清晰动词，例如 `feat:`、`fix:`、`test:`、`docs:`。
-- 架构、接口、状态机、数据结构、配置或产品范围改变时，同步更新相应 `docs/current/` 文档和验收记录。
+- 架构、接口、状态机、数据结构、配置或产品范围改变时，同步更新唯一设计文档 `docs/Helix-设计文档.html` 中相应主题与验收记录；机器可读契约仍维护在 `docs/current/api/`。
 - 代理可以完成低风险页面、DTO/client、测试、文档和重复代码；认证、会话、积分账本、状态机、Worker 安全、回调幂等、Flyway、数据版本、对象存储授权和生产切流必须通过人工设计确认、代码审查和自动化验证后才能合并。
 
 ## 10. 因子研究契约

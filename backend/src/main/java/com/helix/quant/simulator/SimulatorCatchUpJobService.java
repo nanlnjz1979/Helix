@@ -136,6 +136,14 @@ public class SimulatorCatchUpJobService {
             }
             try {
                 advance = advances.prepareAndAttachAdvanceForJob(session, date, job.id(), claimToken);
+            } catch (SimulatorNonTradingDayException exception) {
+                // 旧计划命中休市日（如部署前已建活跃任务）：以 STALE_CATCH_UP_PLAN 结束，
+                // 不创建新的推进记录，提示用户重新发起「推进到最新」。
+                jobs.finish(job.id(), claimToken, "FAILED", "STALE_CATCH_UP_PLAN");
+                return;
+            } catch (SimulatorTradingCalendarException exception) {
+                jobs.finish(job.id(), claimToken, "FAILED", exception.status());
+                return;
             } catch (SimulatorValidationException exception) {
                 SimulatorSessionRecord latest = sessions.findById(session.id()).orElse(session);
                 if (!"RUNNING".equals(latest.status())) {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Empty, Segmented, Select, Space, Statistic, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Radio, Segmented, Select, Space, Statistic, Tooltip, Typography } from 'antd';
 import { DownOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { typedCongestionClient } from '../services/typedHelixApi';
 import useThemePreference from '../theme/useThemePreference';
@@ -1076,12 +1076,15 @@ export default function SwCongestion() {
               : '按成交活跃度刻画行业交易拥挤程度'}
           </Text>
         </div>
-        <Space>
-          <Select
+        <Space wrap>
+          <Radio.Group
             aria-label="行业层级"
+            role="radiogroup"
             value={level}
-            onChange={setLevel}
-            style={{ width: 120 }}
+            className="sw-congestion-level-radio"
+            onChange={(event) => setLevel(event.target.value)}
+            optionType="button"
+            buttonStyle="solid"
             options={[
               { value: '1', label: '申万1级' },
               { value: '2', label: '申万2级' }
@@ -1091,6 +1094,7 @@ export default function SwCongestion() {
             aria-label="指标"
             value={metricKey}
             onChange={setMetricKey}
+            className="sw-congestion-metric-select"
             style={{ width: 165 }}
             options={METRICS.map((item) => ({ value: item.key, label: item.label }))}
           />

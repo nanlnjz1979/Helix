@@ -56,6 +56,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
     private static final Set<String> AUXILIARY_ROLES = Set.of(
             "industryClassification", "industryConstituents", "industryIndex",
             "marketIndexDaily", "indexConstituents",
+            "industryCongestion",
             // 财务指标：按报告可见日 as-of 合并，不进行情面板。
             "financialMetrics");
     private static final Pattern SAFE_CLICKHOUSE_IDENTIFIER =
@@ -114,7 +115,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Execution Gateway returned HTTP " + response.statusCode());
+                throw gatewayRejection(response, "Execution Gateway");
             }
             return parseSubmission(response.body());
         } catch (IOException exception) {
@@ -155,7 +156,7 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
                 return;
             }
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Execution Gateway cancellation returned HTTP " + response.statusCode());
+                throw gatewayRejection(response, "Execution Gateway cancellation");
             }
         } catch (IOException exception) {
             throw new IllegalStateException("Execution Gateway cancellation request failed", exception);
@@ -172,6 +173,35 @@ public class HttpExecutionGatewayClient implements ExecutionGatewayClient {
         } catch (JsonProcessingException exception) {
             return false;
         }
+    }
+
+    /**
+     * 把网关的 4xx/5xx 响应变成可定位的异常。
+     *
+     * <p>Gateway 的 400 响应体带 {@code code/message}（例如
+     * {@code DATASET_AUXILIARY_COVERAGE_INSUFFICIENT}），只报 HTTP 400 会让
+     * Outbox 重试日志和运行详情完全看不出拒绝原因。这里保留错误码与消息，
+     * 非 JSON 响应则回退到原始文本。</p>
+     */
+    private IllegalStateException gatewayRejection(HttpResponse<String> response, String action) {
+        String code = "GATEWAY_HTTP_" + response.statusCode();
+        String message = response.body();
+        try {
+            var error = objectMapper.readTree(response.body());
+            if (error != null && error.path("code").isTextual()
+                    && !error.path("code").asText().isBlank()) {
+                code = error.path("code").asText();
+            }
+            if (error != null && error.path("message").isTextual()
+                    && !error.path("message").asText().isBlank()) {
+                message = error.path("message").asText();
+            }
+        } catch (JsonProcessingException ignored) {
+            // 非 JSON 响应保留原始文本，至少能看到网关返回了什么。
+        }
+        message = message == null ? "" : message.substring(0, Math.min(message.length(), 400));
+        return new IllegalStateException(action + " returned HTTP "
+                + response.statusCode() + " [" + code + "]: " + message);
     }
 
     private ExecutionGatewaySubmission parseSubmission(String responseBody) {

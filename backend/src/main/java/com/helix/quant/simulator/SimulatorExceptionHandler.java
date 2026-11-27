@@ -13,8 +13,11 @@ import java.util.UUID;
  *
  * <p>把各领域异常转换为带错误码的响应；{@code DataIntegrityViolationException} 特判为
  * “该交易日已有推进记录”，作为并发重复提交同一交易日的兜底。</p>
+ *
+ * <p>作用域限定在 {@code com.helix.quant.simulator}，避免 {@code DataIntegrityViolationException}
+ * 兜底处理器误吞其它模块（如 admin 数据集登记）的约束冲突并伪装成 “该交易日已有推进记录”。</p>
  */
-@RestControllerAdvice
+@RestControllerAdvice(basePackages = "com.helix.quant.simulator")
 public class SimulatorExceptionHandler {
     /** 参数/业务校验失败 → 400。 */
     @ExceptionHandler(SimulatorValidationException.class)
@@ -44,6 +47,18 @@ public class SimulatorExceptionHandler {
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     ResponseEntity<ErrorResponse> duplicateAdvance(org.springframework.dao.DataIntegrityViolationException exception) {
         return error(HttpStatus.CONFLICT, "ADVANCE_ALREADY_EXISTS", "该交易日已有推进记录，请刷新后重试");
+    }
+
+    /** 显式 startDate/tradeDate 落在非交易日（休市）→ 400。 */
+    @ExceptionHandler(SimulatorNonTradingDayException.class)
+    ResponseEntity<ErrorResponse> nonTradingDay(SimulatorNonTradingDayException exception) {
+        return error(HttpStatus.BAD_REQUEST, "NON_TRADING_DAY", exception.getMessage());
+    }
+
+    /** 交易日历不可用/超覆盖/投影区/无开市日 → 503，code 取状态枚举。 */
+    @ExceptionHandler(SimulatorTradingCalendarException.class)
+    ResponseEntity<ErrorResponse> tradingCalendar(SimulatorTradingCalendarException exception) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, exception.status(), exception.getMessage());
     }
 
     private ResponseEntity<ErrorResponse> error(HttpStatus status, String code, String message) {

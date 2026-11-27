@@ -1,0 +1,277 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1000" viewBox="0 0 1800 1000">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7C8B99"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#0A804F"/>
+    </marker>
+    <style>
+      .bg { fill: #FFFFFF; }
+      .title { font: 600 28px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #1A2332; }
+      .subtitle { font: 400 14px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #5C6B7A; }
+      .band-title { font: 600 14px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #1A2332; }
+      .band-sub { font: 400 11.5px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #8A97A6; }
+      .node-title { font: 600 13.5px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #1A2332; }
+      .node-sub { font: 400 11.5px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #5C6B7A; }
+      .node-tag { font: 500 10.5px "SF Mono",Menlo,monospace; fill: #8A97A6; }
+      .lane-label { font: 600 10.5px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #8A97A6; letter-spacing: .08em; }
+      .flow-label { font: 500 11px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #5C6B7A; }
+      .panel-title { font: 600 14px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #1A2332; }
+      .gate-title { font: 600 12px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #1A2332; }
+      .gate-sub { font: 400 10.5px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #5C6B7A; }
+      .legend { font: 400 11.5px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; fill: #5C6B7A; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1800" height="1000"/>
+
+  <text class="title" x="60" y="64">Helix 模型回测 · 执行链路</text>
+  <text class="subtitle" x="60" y="92">一份不可变快照穿过契约边界，执行侧只读数据；结果按幂等回调写入 PostgreSQL，再经 SSE 呈现给用户。</text>
+
+  <g transform="translate(1300,44)">
+    <rect x="0" y="0" width="14" height="4" rx="2" fill="#1677FF"/>
+    <text class="legend" x="22" y="5">提交与冻结</text>
+    <rect x="130" y="0" width="14" height="4" rx="2" fill="#0A804F"/>
+    <text class="legend" x="152" y="5">执行与样本外</text>
+    <rect x="280" y="0" width="14" height="4" rx="2" fill="#D48806"/>
+    <text class="legend" x="302" y="5">回传与展示</text>
+  </g>
+
+  <!-- 契约边界 -->
+  <g>
+    <rect x="40" y="118" width="1700" height="24" rx="2" fill="#F3F7FA" stroke="#D5DCE6" stroke-dasharray="4 3"/>
+    <text class="node-tag" x="56" y="135">CONTRACT  factor-research/1.4.0  ·  analysisType = model_backtest</text>
+    <text class="node-tag" x="1430" y="135" fill="#0A804F">请求快照不可变</text>
+  </g>
+
+  <!-- ============ Band 1 提交 ============ -->
+  <rect x="40" y="158" width="1410" height="238" rx="4" fill="#F7FAFF" stroke="#D9E6F7"/>
+  <rect x="40" y="158" width="4" height="238" fill="#1677FF"/>
+  <text class="band-title" x="62" y="184">① 提交与冻结</text>
+  <text class="band-sub" x="62" y="202">浏览器只提交参数；服务端完成鉴权、硬校验和版本冻结后才允许进入队列。</text>
+
+  <g>
+    <rect x="72" y="222" width="248" height="92" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="72" y="222" width="3" height="92" fill="#1677FF"/>
+    <text class="lane-label" x="88" y="241">USER</text>
+    <text class="node-title" x="88" y="266">四步向导配置实验</text>
+    <text class="node-sub" x="88" y="287">数据 / 特征 / 模型 / 组合</text>
+    <text class="node-tag" x="88" y="304">POST /api/v1/ml-backtests</text>
+  </g>
+  <g>
+    <rect x="340" y="222" width="248" height="92" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="340" y="222" width="3" height="92" fill="#1677FF"/>
+    <text class="lane-label" x="356" y="241">HELIX</text>
+    <text class="node-title" x="356" y="266">鉴权与硬校验</text>
+    <text class="node-sub" x="356" y="287">权限 / 配额 / 覆盖率 / purge</text>
+    <text class="node-tag" x="356" y="304">失败即拒绝，不落 Run</text>
+  </g>
+  <g>
+    <rect x="608" y="222" width="248" height="92" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="608" y="222" width="3" height="92" fill="#1677FF"/>
+    <text class="lane-label" x="624" y="241">HELIX</text>
+    <text class="node-title" x="624" y="266">冻结请求快照</text>
+    <text class="node-sub" x="624" y="287">特征版本 + hash / 种子 / 窗口</text>
+    <text class="node-tag" x="624" y="304">idempotency_key 唯一</text>
+  </g>
+  <g>
+    <rect x="876" y="222" width="248" height="92" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="876" y="222" width="3" height="92" fill="#1677FF"/>
+    <text class="lane-label" x="892" y="241">GATEWAY</text>
+    <text class="node-title" x="892" y="266">HMAC 签名投递</text>
+    <text class="node-sub" x="892" y="287">时间戳 / payload hash / 幂等</text>
+    <text class="node-tag" x="892" y="304">v1/ml-backtests/{runId}</text>
+  </g>
+  <g>
+    <rect x="1144" y="222" width="248" height="92" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1144" y="222" width="3" height="92" fill="#1677FF"/>
+    <text class="lane-label" x="1160" y="241">CELERY</text>
+    <text class="node-title" x="1160" y="266">进入 ml_backtest 队列</text>
+    <text class="node-sub" x="1160" y="287">独立 worker 池，不挤占因子任务</text>
+    <text class="node-tag" x="1160" y="304">2 vCPU / 4 GB / 3600s</text>
+  </g>
+
+  <line x1="320" y1="268" x2="332" y2="268" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="588" y1="268" x2="600" y2="268" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="856" y1="268" x2="868" y2="268" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="1124" y1="268" x2="1136" y2="268" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 提交 -> 执行 -->
+  <path d="M1268 314 L1268 382 L120 382 L120 462" fill="none" stroke="#8A97A6" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text class="flow-label" x="1150" y="376">异步执行 · 快照随任务投递</text>
+
+  <!-- ============ Band 2 执行 ============ -->
+  <rect x="40" y="418" width="1410" height="262" rx="4" fill="#F6FBF8" stroke="#CDE3D6"/>
+  <rect x="40" y="418" width="4" height="262" fill="#0A804F"/>
+  <text class="band-title" x="62" y="444">② 执行与样本外验证</text>
+  <text class="band-sub" x="62" y="462">每个窗口独立训练、独立预测；预处理的拟合参数只来自训练窗。</text>
+
+  <g>
+    <rect x="72" y="482" width="204" height="104" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="72" y="482" width="3" height="104" fill="#0A804F"/>
+    <text class="lane-label" x="88" y="501">WORKER</text>
+    <text class="node-title" x="88" y="526">加载特征面板</text>
+    <text class="node-sub" x="88" y="547">只读 Manifest / 字段白名单</text>
+    <text class="node-tag" x="88" y="568">按日期、股票、字段切片</text>
+  </g>
+  <g>
+    <rect x="294" y="482" width="204" height="104" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="294" y="482" width="3" height="104" fill="#0A804F"/>
+    <text class="lane-label" x="310" y="501">WORKER</text>
+    <text class="node-title" x="310" y="526">构建标签</text>
+    <text class="node-sub" x="310" y="547">t+1 开盘 → t+1+N 开盘</text>
+    <text class="node-tag" x="310" y="568">超出覆盖即裁剪并告警</text>
+  </g>
+  <g>
+    <rect x="516" y="482" width="204" height="104" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="516" y="482" width="3" height="104" fill="#0A804F"/>
+    <text class="lane-label" x="532" y="501">TRAIN</text>
+    <text class="node-title" x="532" y="526">逐窗训练</text>
+    <text class="node-sub" x="532" y="547">缩尾 / 标准化仅训练窗拟合</text>
+    <text class="node-tag" x="532" y="568">Ridge 先行为默认</text>
+  </g>
+  <g>
+    <rect x="738" y="482" width="204" height="104" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="738" y="482" width="3" height="104" fill="#0A804F"/>
+    <text class="lane-label" x="754" y="501">OOS</text>
+    <text class="node-title" x="754" y="526">样本外预测</text>
+    <text class="node-sub" x="754" y="547">验证窗只 transform，不参与调参</text>
+    <text class="node-tag" x="754" y="568">逐日输出横截面分数</text>
+  </g>
+  <g>
+    <rect x="960" y="482" width="204" height="104" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="960" y="482" width="3" height="104" fill="#0A804F"/>
+    <text class="lane-label" x="976" y="501">PORTFOLIO</text>
+    <text class="node-title" x="976" y="526">组合执行与成本</text>
+    <text class="node-sub" x="976" y="547">复用因子组合引擎</text>
+    <text class="node-tag" x="976" y="568">top-N / 等权 / A 股成本</text>
+  </g>
+  <g>
+    <rect x="1182" y="482" width="204" height="104" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1182" y="482" width="3" height="104" fill="#0A804F"/>
+    <text class="lane-label" x="1198" y="501">RESULT</text>
+    <text class="node-title" x="1198" y="526">汇总样本外结果</text>
+    <text class="node-sub" x="1198" y="547">逐窗指标 / IC / 重要性 / 告警</text>
+    <text class="node-tag" x="1198" y="568">只拼接验证窗净值</text>
+  </g>
+
+  <line x1="276" y1="534" x2="286" y2="534" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="498" y1="534" x2="508" y2="534" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="720" y1="534" x2="730" y2="534" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="942" y1="534" x2="952" y2="534" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="1164" y1="534" x2="1174" y2="534" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 下一窗口回环 -->
+  <path d="M840 482 C840 462, 618 462, 618 482" fill="none" stroke="#0A804F" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrowGreen)"/>
+  <text class="flow-label" x="700" y="455" fill="#0B7A47">下一窗口：训练窗前移 stepMonths</text>
+
+  <!-- 执行 -> 回传 -->
+  <path d="M1284 586 L1284 700 L120 700 L120 772" fill="none" stroke="#8A97A6" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text class="flow-label" x="1150" y="694">HMAC 回调 · 单调 sequence · 幂等写入</text>
+
+  <!-- ============ Band 3 回传 ============ -->
+  <rect x="40" y="728" width="1410" height="216" rx="4" fill="#FFFBF2" stroke="#EFDCB8"/>
+  <rect x="40" y="728" width="4" height="216" fill="#D48806"/>
+  <text class="band-title" x="62" y="754">③ 回传与展示</text>
+  <text class="band-sub" x="62" y="772">重复、乱序或过期回调只记录，不回退状态；结果与告警一起持久化。</text>
+
+  <g>
+    <rect x="72" y="790" width="248" height="96" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="72" y="790" width="3" height="96" fill="#D48806"/>
+    <text class="lane-label" x="88" y="809">CALLBACK</text>
+    <text class="node-title" x="88" y="834">事件与结果回调</text>
+    <text class="node-sub" x="88" y="855">阶段进度 / 汇总 / 告警</text>
+    <text class="node-tag" x="88" y="872">internal/v1/ml-backtests</text>
+  </g>
+  <g>
+    <rect x="340" y="790" width="248" height="96" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="340" y="790" width="3" height="96" fill="#D48806"/>
+    <text class="lane-label" x="356" y="809">HELIX</text>
+    <text class="node-title" x="356" y="834">幂等与状态机</text>
+    <text class="node-sub" x="356" y="855">sequence 去重 / 终态不可回退</text>
+    <text class="node-tag" x="356" y="872">cancelling 需 Worker 回执</text>
+  </g>
+  <g>
+    <rect x="608" y="790" width="248" height="96" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="608" y="790" width="3" height="96" fill="#D48806"/>
+    <text class="lane-label" x="624" y="809">POSTGRESQL</text>
+    <text class="node-title" x="624" y="834">持久化结果</text>
+    <text class="node-sub" x="624" y="855">summary / series / warnings</text>
+    <text class="node-tag" x="624" y="872">大结果后续进入对象存储</text>
+  </g>
+  <g>
+    <rect x="876" y="790" width="248" height="96" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="876" y="790" width="3" height="96" fill="#D48806"/>
+    <text class="lane-label" x="892" y="809">HELIX</text>
+    <text class="node-title" x="892" y="834">SSE 与结果查询</text>
+    <text class="node-sub" x="892" y="855">断线只表示重连，按 runId 恢复</text>
+    <text class="node-tag" x="892" y="872">GET /{runId}/events | /result</text>
+  </g>
+  <g>
+    <rect x="1144" y="790" width="248" height="96" rx="3" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1144" y="790" width="3" height="96" fill="#D48806"/>
+    <text class="lane-label" x="1160" y="809">USER</text>
+    <text class="node-title" x="1160" y="834">结果页 / 运行记录</text>
+    <text class="node-sub" x="1160" y="855">先告警，再指标、净值、逐窗表</text>
+    <text class="node-tag" x="1160" y="872">可复现快照可见</text>
+  </g>
+
+  <line x1="320" y1="838" x2="332" y2="838" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="588" y1="838" x2="600" y2="838" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="856" y1="838" x2="868" y2="838" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="1124" y1="838" x2="1136" y2="838" stroke="#7C8B99" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ============ 右栏硬门槛 ============ -->
+  <g>
+    <rect x="1490" y="158" width="270" height="786" rx="4" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <text class="panel-title" x="1512" y="190">四个硬门槛</text>
+    <text class="band-sub" x="1512" y="208">服务端与 Worker 双重校验</text>
+
+    <g transform="translate(1512,228)">
+      <rect x="0" y="0" width="226" height="126" rx="3" fill="#F7FAFF" stroke="#D9E6F7"/>
+      <circle cx="18" cy="22" r="10" fill="#1677FF"/>
+      <text x="18" y="26" text-anchor="middle" font-family="Menlo,monospace" font-size="11" fill="#FFFFFF">1</text>
+      <text class="gate-title" x="38" y="26">Purge</text>
+      <text class="gate-sub" x="14" y="52">训练标签结束日 + N 个交易日</text>
+      <text class="gate-sub" x="14" y="70">必须早于验证窗开始日；</text>
+      <text class="gate-sub" x="14" y="88">重叠窗口直接拒绝运行。</text>
+      <text class="gate-sub" x="14" y="110" fill="#0B7A47">硬错误：ML_PURGE_OVERLAP</text>
+    </g>
+
+    <g transform="translate(1512,368)">
+      <rect x="0" y="0" width="226" height="126" rx="3" fill="#F6FBF8" stroke="#CDE3D6"/>
+      <circle cx="18" cy="22" r="10" fill="#0A804F"/>
+      <text x="18" y="26" text-anchor="middle" font-family="Menlo,monospace" font-size="11" fill="#FFFFFF">2</text>
+      <text class="gate-title" x="38" y="26">Train-only Fit</text>
+      <text class="gate-sub" x="14" y="52">缩尾阈值、均值方差和缺失填充</text>
+      <text class="gate-sub" x="14" y="70">只在训练窗拟合；验证窗</text>
+      <text class="gate-sub" x="14" y="88">只允许 transform。</text>
+      <text class="gate-sub" x="14" y="110" fill="#0B7A47">测试：全样本均值必须不通过</text>
+    </g>
+
+    <g transform="translate(1512,508)">
+      <rect x="0" y="0" width="226" height="126" rx="3" fill="#FFFBF2" stroke="#EFDCB8"/>
+      <circle cx="18" cy="22" r="10" fill="#D48806"/>
+      <text x="18" y="26" text-anchor="middle" font-family="Menlo,monospace" font-size="11" fill="#FFFFFF">3</text>
+      <text class="gate-title" x="38" y="26">Universe</text>
+      <text class="gate-sub" x="14" y="52">优先使用冻结成分快照；</text>
+      <text class="gate-sub" x="14" y="70">只有当前成分时，必须输出</text>
+      <text class="gate-sub" x="14" y="88">回看与幸存者偏差告警。</text>
+      <text class="gate-sub" x="14" y="110" fill="#9A6100">告警：CURRENT_INDEX_MEMBERSHIP</text>
+    </g>
+
+    <g transform="translate(1512,648)">
+      <rect x="0" y="0" width="226" height="126" rx="3" fill="#FFF7F7" stroke="#EFC9C9"/>
+      <circle cx="18" cy="22" r="10" fill="#C7362F"/>
+      <text x="18" y="26" text-anchor="middle" font-family="Menlo,monospace" font-size="11" fill="#FFFFFF">4</text>
+      <text class="gate-title" x="38" y="26">Determinism</text>
+      <text class="gate-sub" x="14" y="52">固定种子、特征顺序和缺失规则；</text>
+      <text class="gate-sub" x="14" y="70">LightGBM 单线程 deterministic。</text>
+      <text class="gate-sub" x="14" y="88">同快照重复运行结果一致。</text>
+      <text class="gate-sub" x="14" y="110" fill="#A02020">记录库版本与引擎版本</text>
+    </g>
+  </g>
+
+  <text class="band-sub" x="60" y="976">实现边界：Helix 不执行用户 Python、不读 ClickHouse；Worker 不接收用户 JWT、不直连业务主库；模型文件与任意训练代码不在首版范围内。</text>
+</svg>

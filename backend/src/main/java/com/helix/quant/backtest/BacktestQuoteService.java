@@ -19,18 +19,23 @@ import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 回测报价服务。
  *
  * <p>按授权（entitlement）中的计价参数计算预估积分：基础费 + 按日费用 × 天数 +
  * 按百万本金费用 × 本金（百万）后取下限，保留 4 位小数。同时校验策略版本存在、未删除、
- * 源码哈希一致且包含 initialize/handle_data 入口。</p>
+ * 源码哈希一致，且源码形态与请求的 strategyEntryPoint 一致。</p>
  */
 @Service
 public class BacktestQuoteService {
     // 计价按「每百万本金」为单位，故需除以该常量
     private static final BigDecimal MILLION = new BigDecimal("1000000");
+    private static final String CALLBACK_ENTRY_POINT = "qwesdk_callback_v1";
+    private static final String SCRIPT_ENTRY_POINT = "qwesdk_script";
+    private static final Set<String> SCRIPT_ENTRY_POINT_ALIASES = Set.of("qwesdk_script_v1", "qwesdk_script_v2");
+    private static final Set<String> SUPPORTED_ENTRY_POINTS = Set.of(CALLBACK_ENTRY_POINT, SCRIPT_ENTRY_POINT);
     private final EntitlementQueryService entitlements;
     private final BacktestCatalogRepository catalog;
     private final DatasetExecutionAdmission datasetAdmission;
@@ -71,7 +76,8 @@ public class BacktestQuoteService {
      */
     public BacktestQuote quote(String userId, CreateBacktestRequest request) {
         validateQuoteInput(userId, request);
-        StrategyVersionRecord strategyVersion = validateStrategySource(request.strategyVersionId());
+        StrategyVersionRecord strategyVersion = validateStrategySource(
+                request.strategyVersionId(), request.strategyEntryPoint());
         validateStrategyVersionAccess(userId, strategyVersion);
         if (datasetAdmission != null) {
             datasetAdmission.requireExecutable(userId, request, strategyVersion);
@@ -153,8 +159,8 @@ public class BacktestQuoteService {
         }
     }
 
-    /** 校验策略版本存在、未删除、源码哈希一致且包含 initialize/handle_data；未装配目录时跳过。 */
-    private StrategyVersionRecord validateStrategySource(String strategyVersionId) {
+    /** 校验策略版本存在、未删除、源码哈希一致，且入口与源码形态匹配；未装配目录时跳过。 */
+    private StrategyVersionRecord validateStrategySource(String strategyVersionId, String requestedEntryPoint) {
         if (catalog == null) return null;
         StrategyVersionRecord strategyVersion = catalog.findStrategyVersion(strategyVersionId)
                 .orElseThrow(() -> new BacktestValidationException("strategyVersionId 不存在或不可用"));
@@ -168,10 +174,26 @@ public class BacktestQuoteService {
         if (strategyVersion.codeHash() == null || !strategyVersion.codeHash().equals(sha256(code))) {
             throw new BacktestValidationException("策略源码 codeHash 与目录不一致");
         }
-        if (!code.contains("initialize(") || !code.contains("handle_data(")) {
+        // 报价与实际运行必须使用同一入口语义：历史脚本别名归一后按 main(runtime) 校验，
+        // 回调入口仍按 initialize/handle_data 校验，否则纯脚本策略会在报价阶段被误拒。
+        String entryPoint = normalizeEntryPoint(requestedEntryPoint);
+        if (SCRIPT_ENTRY_POINT.equals(entryPoint)) {
+            if (!code.contains("main(") || !code.contains("runtime")) {
+                throw new BacktestValidationException("脚本策略源码必须提供 main(runtime)");
+            }
+        } else if (!code.contains("initialize(") || !code.contains("handle_data(")) {
             throw new BacktestValidationException("策略源码必须提供 initialize 和 handle_data");
         }
         return strategyVersion;
+    }
+
+    private String normalizeEntryPoint(String value) {
+        String normalized = value == null || value.isBlank() ? CALLBACK_ENTRY_POINT : value.trim();
+        if (SCRIPT_ENTRY_POINT_ALIASES.contains(normalized)) return SCRIPT_ENTRY_POINT;
+        if (!SUPPORTED_ENTRY_POINTS.contains(normalized)) {
+            throw new BacktestValidationException("strategyEntryPoint 不受支持");
+        }
+        return normalized;
     }
 
     /**

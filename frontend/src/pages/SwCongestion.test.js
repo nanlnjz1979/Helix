@@ -225,15 +225,22 @@ describe('申万行业热度扫描页面', () => {
     ]);
   });
 
+  it('显示申万层级单选按钮并默认选中一级', async () => {
+    const { container } = render(<SwCongestion />);
+
+    await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
+
+    const levelGroup = screen.getByRole('radiogroup', { name: '行业层级' });
+    expect(within(levelGroup).getByRole('radio', { name: '申万1级' })).toBeChecked();
+    expect(within(levelGroup).getByRole('radio', { name: '申万2级' })).not.toBeChecked();
+    expect(container.querySelector('.sw-congestion-metric-select')).toBeInTheDocument();
+  });
+
   it('切换到申万2级后按二级行业渲染', async () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    // antd Select 用 mousedown 展开下拉，click 不会打开。
-    const levelSelect = container.querySelectorAll('.ant-select')[0];
-    fireEvent.mouseDown(levelSelect.querySelector('.ant-select-selector'));
-    const option = await screen.findByTitle('申万2级');
-    fireEvent.click(option);
+    fireEvent.click(screen.getByRole('radio', { name: '申万2级' }));
 
     await waitFor(() => {
       const title = container.querySelector('.sw-congestion-heat-card');
@@ -243,6 +250,7 @@ describe('申万行业热度扫描页面', () => {
     const heatNames = Array.from(container.querySelectorAll('.sw-congestion-name-cell'))
       .map((node) => node.textContent.trim());
     expect(heatNames.some((name) => name.startsWith('影视院线'))).toBe(true);
+    expect(typedCongestionClient.getSwCycle).toHaveBeenLastCalledWith({ level: '2', days: 30 });
   });
 
   it('按契约读取 series 下的点位数组并显示数字', async () => {
@@ -503,7 +511,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     const option = await screen.findByTitle('板块周期状态');
     expect(option).toBeInTheDocument();
@@ -513,7 +521,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
 
@@ -538,7 +546,7 @@ describe('申万行业热度扫描页面', () => {
     // 分位视图：概览卡在首屏，作为四个视图共用的周期分布概览。
     expect(container.querySelector('.sw-congestion-cycle-card')).not.toBeNull();
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
 
@@ -554,7 +562,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
 
@@ -641,7 +649,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
     await waitFor(() => {
@@ -679,7 +687,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
 
@@ -696,7 +704,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('趋势 × 拥挤背离'));
 
@@ -726,7 +734,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('趋势 × 拥挤背离'));
 
@@ -748,7 +756,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('趋势 × 拥挤背离'));
 
@@ -822,7 +830,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
     await waitFor(() => {
@@ -855,7 +863,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块周期状态'));
     await waitFor(() => {
@@ -887,7 +895,7 @@ describe('申万行业热度扫描页面', () => {
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
     await waitFor(() => expect(container.querySelector('.sw-congestion-filter-bar')).not.toBeNull());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     const expectedLabels = {
       等权换手率分位: '分位档位筛选',
       成交额占比分位: '分位档位筛选',
@@ -920,7 +928,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     const views = ['等权换手率分位', '成交额占比分位', '板块周期状态', '趋势 × 拥挤背离'];
 
     // 第一个视图里点概览卡上的「退潮」胶囊。
@@ -949,7 +957,7 @@ describe('申万行业热度扫描页面', () => {
     const { container } = render(<SwCongestion />);
     await waitFor(() => expect(screen.getByText('申万行业热度扫描')).toBeInTheDocument());
 
-    const metricSelect = container.querySelectorAll('.ant-select')[1];
+    const metricSelect = container.querySelector('.sw-congestion-metric-select');
     fireEvent.mouseDown(metricSelect.querySelector('.ant-select-selector'));
     fireEvent.click(await screen.findByTitle('板块机会筛选'));
 

@@ -35,6 +35,7 @@ public final class DatasetBundleContract {
             "cn-etf-daily", new MemberSpec("primaryEtfDaily", "CN_A_ETF"),
             "cn-stock-dimensions", new MemberSpec("dimensions", null),
             "cn-sw-industry", new MemberSpec("industry", null),
+            "cn-sw-congestion", new MemberSpec("congestion", null),
             "cn-index-daily", new MemberSpec("indexDaily", null),
             "cn-stock-financials", new MemberSpec("financials", null));
 

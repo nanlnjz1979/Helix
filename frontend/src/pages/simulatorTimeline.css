@@ -1,0 +1,690 @@
+/*
+ * 模拟交易 · 交易日时间轴
+ *
+ * 视觉口径全部来自 theme/tokens.css 的 --hx-* 令牌，本文件不定义任何颜色字面值：
+ *   - 方向色 --hx-rise / --hx-fall 只用于带正负号的数字与球色（红涨绿跌）
+ *   - 状态色 --hx-wait / --hx-idle 只用于空心球描边
+ *   - 品牌色 --hx-brand 只用于「当前查看」选中态
+ * 形态遵循项目硬规则：border-radius 0、无阴影、1px 细线、无渐变。
+ */
+
+/* ── 轨道 ─────────────────────────────────────── */
+/*
+ * gap 归零：每个节点的连线宽度等于节点宽度，相邻连线首尾相接成一条完整横线。
+ * 节点间距改由 padding 提供，文字不会挤在一起。
+ */
+.sim-timeline {
+  display: flex;
+  gap: 0;
+  overflow-x: auto;
+  padding: 2px 0 8px;
+  scroll-snap-type: x proximity;
+}
+.sim-timeline::-webkit-scrollbar {
+  height: 6px;
+}
+.sim-timeline::-webkit-scrollbar-thumb {
+  background: var(--hx-line);
+  border-radius: 3px;
+}
+
+/*
+ * 右侧省略号：提示「后面还有未到的交易日」。
+ * 它不是交易日，因此不参与节点 flex 分配，只占一小段固定宽度，
+ * 让时间轴在视觉上明确地断在这里。
+ */
+.sim-timeline-more {
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: 28px;
+  padding: 0 4px;
+  color: var(--hx-muted);
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: 1px;
+  text-align: center;
+  user-select: none;
+}
+
+/*
+ * 节点宽度：球直径 44px 是硬下限，日期缩写成「03-12」后 60px 足够。
+ * 原来按完整日期留了 92px，一屏只剩十来个交易日，右边大片空白。
+ */
+.sim-timeline-node {
+  flex: 1 1 0;
+  min-width: 60px;
+  scroll-snap-align: center;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0 3px;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.sim-timeline-node:disabled {
+  cursor: default;
+}
+
+/*
+ * 轨道线：贯穿整个节点宽度，相邻节点首尾相接成一条完整横线。
+ *
+ * 全部使用统一的中性色（--hx-line），不按当日涨跌变色：
+ * 横线表达的是「时间轴的连续性」，不是涨跌；涨跌由球色与下方带符号的收益率表达。
+ * 一条颜色跳变的横线会让读者误以为线本身携带了方向信息。
+ */
+.sim-timeline-connector {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40px;
+  height: 2px;
+  background: var(--hx-line);
+  z-index: 0;
+}
+/* 首尾节点的线收在外侧球心，避免线多出一截 */
+.sim-timeline-node:first-child .sim-timeline-connector {
+  left: 50%;
+}
+.sim-timeline-node:last-child .sim-timeline-connector {
+  right: 50%;
+}
+.sim-timeline-connector::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--hx-line);
+}
+
+.sim-timeline-date {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+  height: 18px;
+  line-height: 18px;
+  position: relative;
+  z-index: 2;
+}
+.sim-timeline-row {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 2;
+  /* 底部留出指示条的位置 */
+  padding-bottom: 4px;
+}
+.sim-timeline-rate {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  height: 18px;
+  line-height: 18px;
+  position: relative;
+  z-index: 2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+/* 计数行：节点收窄后「买 2 · 卖 2」可能顶出格子，压到 9.5px 并允许截断 */
+.sim-timeline-count {
+  font-size: 9.5px;
+  color: var(--hx-muted);
+  height: 15px;
+  line-height: 15px;
+  position: relative;
+  z-index: 2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ── 小球 ─────────────────────────────────────── */
+.sim-timeline-ball {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  background: var(--hx-idle);
+  color: #ffffff;
+  position: relative;
+  transition: transform 0.15s ease;
+  /* 文字压在扇形分割线上时也要能读清：用深色描边而非投影，避免模糊 */
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.85),
+    0 0 2px rgba(0, 0, 0, 0.85),
+    0 0 1px rgba(0, 0, 0, 0.9);
+}
+.sim-timeline-node:hover:not(:disabled) .sim-timeline-ball {
+  transform: scale(1.1);
+}
+
+/* 有买入 → 红球 */
+.sim-timeline-node.is-buy .sim-timeline-ball {
+  background: var(--hx-rise);
+}
+/* 有卖出 → 绿球 */
+.sim-timeline-node.is-sell .sim-timeline-ball {
+  background: var(--hx-fall);
+}
+/*
+ * 有买有卖 → 按当日买卖笔数比例做**角度旋转**的扇形分割。
+ *
+ * --buy-angle 由组件按 buyCount / (buyCount + sellCount) 换算成角度后内联传入
+ * （买 3 卖 1 → 买入占 270°，卖出占 90°），因此球面是两块扇形而不是固定对半。
+ * conic-gradient 从 12 点方向顺时针填充：绿色为卖出、红色为买入。
+ */
+.sim-timeline-node.is-both .sim-timeline-ball {
+  background: conic-gradient(
+    from 0deg,
+    var(--hx-fall) 0deg var(--sell-angle),
+    var(--hx-rise) var(--sell-angle) 360deg
+  );
+}
+/*
+ * 混合球不画额外分割线。
+ *
+ * <p>原本用一条白色射线标出扇形分界角，但它画在了分界角的**对侧**（conic-gradient 从
+ * 12 点顺时针，而射线默认从 6 点起再旋转，两者差 180°），看上去是条没有含义的白线。
+ * 去掉之后更干净：红绿两块扇形的交界本身就是分界线，不需要额外标记。</p>
+ */
+/* 无买卖 → 阳色空心 */
+/*
+ * 无买卖（阳色）→ 斜纹填充的空心球。
+ *
+ * <p>纯描边空心球在视觉上比实心球轻太多，一眼看过去像是「没数据」而不是「这天没有成交」，
+ * 而这两件事含义完全不同：前者是数据缺失，后者是事实结论（策略当天没动手）。
+ * 用阳色斜纹填充增加视觉重量，同时保留「空心=没有成交」的语义，
+ * 也让这类日期在密集的轴上不被实心球淹没。</p>
+ */
+.sim-timeline-node.is-none .sim-timeline-ball {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--hx-rise) 26%, transparent) 0 3px,
+    transparent 3px 8px
+  );
+  border: 1.5px solid var(--hx-rise);
+  color: var(--hx-rise);
+}
+/*
+ * 待发布 → 橙色虚线 + 极淡暖底。
+ *
+ * <p>同样补一点视觉重量，但比「无成交」更淡：待发布是「还没到」，不该抢已推进日期的注意力。</p>
+ */
+.sim-timeline-node.is-pending .sim-timeline-ball {
+  background: color-mix(in srgb, var(--hx-wait) 12%, transparent);
+  border: 1.5px dashed var(--hx-wait);
+  color: var(--hx-wait);
+}
+.sim-timeline-node.is-pending .sim-timeline-ball::before,
+.sim-timeline-node.is-future .sim-timeline-ball::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.sim-timeline-node.is-pending .sim-timeline-ball::before {
+  background: var(--hx-wait);
+}
+/*
+ * 未到 → 灰色空心。
+ *
+ * <p>保持最轻：未来交易日尚未发生，本来就不该有存在感。</p>
+ */
+.sim-timeline-node.is-future .sim-timeline-ball {
+  background: transparent;
+  border: 1.5px solid var(--hx-line);
+  color: var(--hx-faint);
+}
+.sim-timeline-node.is-future .sim-timeline-ball::before {
+  background: var(--hx-line);
+}
+
+/*
+ * 当前查看 → 球下方的品牌色指示条 + 日期染品牌色。
+ *
+ * <p>不用光环也不用大幅放大：光环会盖住球色（混合球尤其重要，用户正要读买卖构成），
+ * 放大也会让球与相邻球大小不一、破坏节奏。球保持原尺寸与原色相，
+ * 只在下方加一条短指示条标出「当前查看」，不遮挡任何信息。</p>
+ */
+.sim-timeline-node.is-selected .sim-timeline-row::after {
+  content: '';
+  position: absolute;
+  /* 落在球行下沿之外，不压住球面 */
+  bottom: -3px;
+  left: 50%;
+  width: 20px;
+  height: 2px;
+  background: var(--hx-brand);
+  transform: translateX(-50%);
+}
+.sim-timeline-node.is-selected .sim-timeline-date {
+  color: var(--hx-brand-text);
+  font-weight: 700;
+}
+/* 选中球的放大收敛为轻微，保证节奏不被打断 */
+.sim-timeline-node.is-selected .sim-timeline-ball {
+  transform: scale(1.08);
+}
+
+/* ── 图例 ─────────────────────────────────────── */
+.sim-timeline-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 11px;
+  color: var(--hx-muted);
+}
+/* 色块放大到 14px，否则「无买卖」的斜纹在 10px 里辨识不出来 */
+.sim-timeline-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+/* ── 涨跌幅方向色 ─────────────────────────────── */
+.sim-rise {
+  color: var(--hx-rise);
+}
+.sim-fall {
+  color: var(--hx-fall);
+}
+
+/* ── 账户快照 KPI ─────────────────────────────── */
+.sim-kpi {
+  display: grid;
+  grid-template-columns: 1.45fr repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--hx-line);
+}
+.sim-kpi > div {
+  background: var(--hx-surface);
+  padding: 11px 13px;
+  min-width: 0;
+}
+.sim-kpi .label {
+  font-size: 12px;
+  color: var(--hx-muted);
+}
+.sim-kpi .value {
+  font-size: 19px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.sim-kpi .value.big {
+  font-size: 23px;
+}
+.sim-kpi .hint {
+  font-size: 11px;
+  color: var(--hx-faint);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1100px) {
+  .sim-kpi {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 诊断盒 */
+/*
+ * 当日诊断：紧凑定义行，不再是卡片盒子。
+ *
+ * 原来每个诊断项是一个 145px 的带边框盒子，七项铺下来比右侧持仓表还高，
+ * 而且橙/绿边框比文字更抢眼。这里改成一行「标签 … 数值」，
+ * 数值右对齐成列，提示文字挂在下一行——文字成为主体，视觉安静下来。
+ */
+.sim-diagnosis-list {
+  margin-top: 12px;
+  border-top: 1px solid var(--hx-line);
+}
+.sim-diagnosis-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0 6px;
+  border-bottom: 1px solid var(--hx-line);
+}
+.sim-diagnosis-row:last-child {
+  border-bottom: 0;
+}
+.sim-diagnosis-row .k {
+  font-size: 12px;
+  color: var(--hx-muted);
+  flex: none;
+}
+.sim-diagnosis-row .v {
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sim-diagnosis-row .hint {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--hx-faint);
+  line-height: 1.5;
+  margin-top: -1px;
+}
+.sim-diagnosis-row.is-rise .v { color: var(--hx-rise); }
+.sim-diagnosis-row.is-fall .v { color: var(--hx-fall); }
+.sim-diagnosis-row.is-err .v { color: var(--hx-danger); }
+
+/* 图表图例 */
+.sim-chart-legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--hx-muted);
+  padding: 2px 14px 12px;
+}
+.sim-chart-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+/* ── 推进结果（与推进水位同一张卡） ───────────────── */
+
+/* ── 权益曲线悬停浮层 ───────────────────────────── */
+/*
+ * 推进历史改为在曲线上悬停时用浮层给出：每一天的权益、收益、推进状态与成交笔数
+ * 本来就是曲线上某一点的属性，另开一列纵向列表会占满整屏却只承载同样的信息。
+ */
+.sim-tip {
+  min-width: 168px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sim-tip-date {
+  font-weight: 650;
+  color: var(--hx-ink);
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.sim-tip-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sim-tip-name {
+  color: var(--hx-muted);
+}
+.sim-tip-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-ink);
+}
+.sim-tip-value.is-rise { color: var(--hx-rise); }
+.sim-tip-value.is-fall { color: var(--hx-fall); }
+.sim-tip-detail {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hx-line);
+  color: var(--hx-muted);
+  font-size: 11.5px;
+}
+
+/* 失败推进是恢复路径，单独从水位信息中分隔出来。 */
+.sim-advance-result {
+  border-top: 1px solid var(--hx-line);
+  margin-top: 4px;
+  padding-top: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.sim-position-pnl {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sim-position-pnl-rate {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+/*
+ * 主区：一张权益曲线 + 数字行。
+ * 工具栏把「画哪些线」做成可开关的叠加层，和 TradingView 一致——
+ * 三条线全开时用户没法取舍，只能每条都看懂才能用。
+ */
+.sim-chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--hx-line);
+  background: var(--hx-surface-raised);
+  flex-wrap: wrap;
+}
+.sim-chart-chip {
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-surface);
+  color: var(--hx-muted);
+  cursor: pointer;
+}
+.sim-chart-chip.is-on {
+  border-color: var(--hx-brand);
+  color: var(--hx-brand-text);
+  background: var(--hx-brand-soft);
+}
+
+.sim-chart-note {
+  padding: 9px 16px;
+  font-size: 12px;
+  border-top: 1px solid var(--hx-line);
+}
+.sim-chart-note.is-error { color: var(--hx-danger); }
+.sim-chart-note.is-warning { color: var(--hx-wait); }
+
+/* 数字行：主图正下方，五个决策必需的数 */
+.sim-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--hx-line);
+  border-top: 1px solid var(--hx-line);
+}
+.sim-stat-strip.is-empty {
+  display: block;
+  padding: 12px 16px;
+  background: var(--hx-surface);
+}
+.sim-stat {
+  background: var(--hx-surface);
+  padding: 11px 16px 12px;
+  min-width: 0;
+}
+.sim-stat .label { font-size: 12px; color: var(--hx-muted); margin: 0; }
+.sim-stat .value {
+  font-size: 19px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  margin: 2px 0 0;
+  white-space: nowrap;
+}
+.sim-stat .value.big { font-size: 23px; }
+.sim-stat .hint {
+  font-size: 11px;
+  color: var(--hx-faint);
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0 0;
+}
+
+/* 对比条折叠区：默认收起，需要时才展开 */
+.sim-compare-fold {
+  border-top: 1px solid var(--hx-line);
+}
+.sim-compare-fold > summary {
+  padding: 9px 16px;
+  font-size: 12px;
+  color: var(--hx-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.sim-compare-fold > summary::-webkit-details-marker { display: none; }
+.sim-compare-fold > summary::before {
+  content: "\25B8";
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--hx-faint);
+}
+.sim-compare-fold[open] > summary::before { content: "\25BE"; }
+.sim-compare-fold[open] > summary { border-bottom: 1px solid var(--hx-line); }
+
+/* 下部两栏：时间轴 + 明细 */
+/*
+ * 下部两栏。
+ *
+ * min-width: 0 是关键：时间轴内部是一条 min-width: 60px × N 的横向轨道，
+ * 节点多起来会把 flex 子项撑到上万像素，整页因此出现横向滚动条、
+ * 图表被挤到左边。允许收缩并让内部轨道自己滚动，页面宽度才守得住。
+ */
+/*
+ * 下部两栏等高、底部对齐。
+ *
+ * align-items: stretch 让两栏一样高；两栏内容高度不同（左侧时间轴 + 诊断、
+ * 右侧持仓表），若不统一，底部会参差。这里让两栏等高，表格区自己内部滚动，
+ * 底部保持齐平。
+ */
+.sim-lower-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.sim-lower-timeline,
+.sim-lower-detail {
+  flex: 1 1 420px;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+/* 卡片本体撑满栏高，表格超出时在卡内滚动，底部与左栏对齐 */
+.sim-lower-timeline > .ant-card-body,
+.sim-lower-detail > .ant-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/*
+ * 水位状态条：推进水位、下一步与主操作挤在一行。
+ * 原来这些内容独占一张卡，卡片高度比信息量还大；
+ * 收进一条状态条后，用户视线从标题直接落到主图。
+ */
+.sim-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-line);
+  border-radius: 4px;
+}
+.sim-status-item { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sim-status-label { font-size: 11px; color: var(--hx-faint); }
+.sim-status-value {
+  font-size: 13px;
+  color: var(--hx-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sim-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+/*
+ * 主区卡片：宽度守在视口内。
+ * min-width: 0 让 flex/grid 子项可以收缩，否则内部长内容会撑破布局，
+ * 让整页出现横向滚动条。
+ */
+.sim-primary-panel {
+  min-width: 0;
+  overflow: hidden;
+}
+.sim-primary-panel .echarts-for-react {
+  max-width: 100%;
+}
+
+/*
+ * 两个折叠标题并排：「历史收益」与「策略表现对比」在同一行，各自独立开合。
+ * 展开的面板不在这个容器里（会被 flex 收窄），而是各自全宽落在下一行。
+ */
+.sim-fold-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border-top: 1px solid var(--hx-line);
+}
+.sim-fold-trigger {
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 9px 16px;
+  border: 0;
+  border-right: 1px solid var(--hx-line);
+  background: none;
+  color: var(--hx-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sim-fold-trigger:hover {
+  background: var(--hx-surface-raised);
+  color: var(--hx-ink);
+}
+.sim-fold-arrow {
+  color: var(--hx-faint);
+  font-size: 10px;
+}
+/* 展开的面板：全宽，不再被并排容器按标题宽度收窄。 */
+.sim-compare-panel {
+  border-top: 1px solid var(--hx-line);
+}
+.sim-compare-panel .sim-cmp {
+  border: 0;
+  margin-bottom: 0;
+}

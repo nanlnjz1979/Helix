@@ -25,6 +25,8 @@ import static org.mockito.Mockito.when;
 class DatasetExecutionAdmissionTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String STOCK_CODE = "def initialize(context):\n    pass\n\ndef handle_data(context, data):\n    pass\n";
+    private static final String FINANCIAL_CODE =
+            "AUXILIARY_ROLES = [\"financialMetrics\"]\n" + STOCK_CODE;
 
     @Test
     void rejectsExecutableVersionedBaseDatasetWithoutAdjustmentSources() {
@@ -385,6 +387,28 @@ class DatasetExecutionAdmissionTest {
                 .isInstanceOf(BacktestValidationException.class)
                 .hasMessageContaining("cn-sw-industry")
                 .hasMessageContaining("覆盖范围");
+    }
+
+    @Test
+    void admitsPointInTimeFinancialAuxiliaryBeyondReportCoverage() {
+        BacktestCatalogRepository catalog = mock(BacktestCatalogRepository.class);
+        DatasetFixture primary = fixture("cn-stock-daily", "2026-10-30", "daily", Map.of(
+                "none", "stock_daily_v", "qfq", "stock_daily_qfq_v", "hfq", "stock_daily_hfq_v"));
+        DatasetFixture financial = financialFixture(LocalDate.parse("2024-06-30"));
+        when(catalog.findDatasetVersion(primary.record().id(), primary.record().version()))
+                .thenReturn(Optional.of(primary.record()));
+        when(catalog.findLatestReadyDataset("cn-stock-financials"))
+                .thenReturn(Optional.of(financial.record()));
+
+        DatasetAdmissionResult result = admission(catalog, null).requireExecutable(
+                "user-1", request(primary, null, null, null), strategy(FINANCIAL_CODE));
+
+        assertThat(result.auxiliaryComponents()).singleElement().satisfies(component -> {
+            assertThat(component.role()).isEqualTo("financialMetrics");
+            // 2026-10-29 登记的实际版本就标记为 false；准入不能依赖这个标记。
+            assertThat(component.pointInTime()).isFalse();
+            assertThat(component.coverage()).containsEntry("end", "2024-06-30");
+        });
     }
 
     @Test
@@ -814,6 +838,45 @@ class DatasetExecutionAdmissionTest {
             assertThat(component.executionMappings())
                     .containsExactly(Map.entry("marketIndexDaily", "index_daily"));
         });
+    }
+
+    /** 财务辅助数据集：current_view，终点是最近报告期；pointInTime 刻意置 false。 */
+    private static DatasetFixture financialFixture(LocalDate coverageEnd) {
+        String id = "cn-stock-financials";
+        String version = "2026-11-05";
+        List<Map<String, Object>> objects = List.of("stock_fin", "stock_fin_v").stream()
+                .map(DatasetExecutionAdmissionTest::catalogObject).toList();
+        Map<String, Object> catalog = new LinkedHashMap<>();
+        catalog.put("database", "default");
+        catalog.put("objects", objects);
+        catalog.put("catalogHash", "sha256:" + "2".repeat(64));
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("datasetId", id);
+        manifest.put("releaseVersion", version);
+        manifest.put("sourceType", "clickhouse");
+        manifest.put("schemaVersion", "v2");
+        manifest.put("storageMode", "current_view");
+        manifest.put("market", "CN_A_SHARE");
+        manifest.put("adjustmentModes", List.of());
+        manifest.put("coverage", Map.of(
+                "start", "2024-01-01", "end", coverageEnd.toString()));
+        manifest.put("capabilities", Map.of(
+                "backtestDailyExecution", false,
+                "catalogOnly", true));
+        manifest.put("components", Map.of("financial", Map.of(
+                "database", "default",
+                "tables", List.of("stock_fin", "stock_fin_v"))));
+        manifest.put("executionMappings", Map.of(
+                "daily", Map.of(),
+                "auxiliary", Map.of("financialMetrics", "stock_fin")));
+        manifest.put("pointInTime", Map.of("financials", false, "indexConstituents", false));
+        manifest.put("structureCatalog", catalog);
+        String hash = ManifestHashing.sha256(manifest, MAPPER);
+        DatasetVersionRecord record = new DatasetVersionRecord(
+                id, version, hash, "none", LocalDate.parse("2024-01-01"), coverageEnd,
+                "ready", "ready", "v2", manifest, null, coverageEnd, coverageEnd,
+                Map.of("financials", false, "indexConstituents", false), "current_view", id);
+        return new DatasetFixture(record);
     }
 
     private static DatasetFixture auxiliaryCurrentViewFixture() {

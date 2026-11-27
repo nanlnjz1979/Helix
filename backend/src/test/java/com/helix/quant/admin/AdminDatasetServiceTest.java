@@ -567,6 +567,8 @@ class AdminDatasetServiceTest {
                 "2010-01-01", "2026-11-04"));
         members.add(bundleMember("cn-sw-industry", "industry", null, "current_view",
                 "2010-01-01", "2026-11-04"));
+        members.add(bundleMember("cn-sw-congestion", "congestion", null, "current_view",
+                "2010-01-01", "2026-11-04"));
         members.add(bundleMember("cn-index-daily", "indexDaily", null, "current_view",
                 "2010-01-01", "2026-11-04"));
         members.add(bundleMember("cn-stock-financials", "financials", null, "current_view",
@@ -608,6 +610,7 @@ class AdminDatasetServiceTest {
         coverage.put("cn-etf-daily", Map.of("start", "2016-10-31", "end", "2026-11-04"));
         coverage.put("cn-stock-dimensions", Map.of("start", "2010-01-01", "end", "2026-11-04"));
         coverage.put("cn-sw-industry", Map.of("start", "2010-01-01", "end", "2026-11-04"));
+        coverage.put("cn-sw-congestion", Map.of("start", "2010-01-01", "end", "2026-11-04"));
         coverage.put("cn-index-daily", Map.of("start", "2010-01-01", "end", "2026-11-04"));
         coverage.put("cn-stock-financials", Map.of("start", "2010-01-01", "end", "2026-09-30"));
         return coverage;

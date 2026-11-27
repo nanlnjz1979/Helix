@@ -141,6 +141,9 @@ public class JdbcSimulatorCatchUpJobRepository implements SimulatorCatchUpJobRep
      */
     @Override
     public int skipAdvance(String advanceId) {
+        // 历史语义：曾用于「该日无行情（法定节假日）跳过该日继续」。自交易日历接入后，
+        // 休市日不再进入推进计划，DATASET_NOT_READY 也不再被当作节假日兜底，因此生产调用链
+        // 不再使用本方法；保留接口供历史兼容，不得在新逻辑中调用。
         return jdbc.update("""
                 UPDATE simulator_catch_up_jobs
                 SET completed_days = completed_days + 1,

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "1.0",
+  "advanceId": "simadv_20240102",
+  "sessionId": "sims_contract_example",
+  "tradeDate": "2024-01-02",
+  "strategyCode": "def initialize(context):\n    pass\n\ndef handle_data(context, data):\n    pass\n",
+  "strategyCodeHash": "sha256:example",
+  "strategyEntryPoint": "qwesdk_callback_v1",
+  "initialCapital": 100000,
+  "dataset": {
+    "id": "cn-stock-daily",
+    "version": "2024-01-02",
+    "frozenSourceVersion": "2024-01-02",
+    "frozenManifestHash": "sha256:example",
+    "manifestHash": "sha256:example",
+    "adjustmentMode": "hfq",
+    "executionAdjustmentMode": "none",
+    "auxiliaryComponents": [
+      {
+        "role": "marketIndexDaily",
+        "id": "cn-index-daily",
+        "version": "2024-01-02",
+        "manifestHash": "sha256:index",
+        "coverage": {"start": "2023-01-01", "end": "2024-01-02"}
+      }
+    ]
+  },
+  "symbols": ["AAA"],
+  "frozenSymbols": ["AAA"],
+  "priceWarmupStartDate": "2023-12-01",
+  "auxiliaryWarmupDays": 500,
+  "benchmark": "000300.SH",
+  "executionAdjustmentMode": "none",
+  "parameters": {"beforeStartDays": 32, "entryWindow": 20},
+  "dataExtraction": {"exprMutates": []},
+  "portfolioState": {
+    "schemaVersion": "1.0",
+    "cash": "100000",
+    "positions": {},
+    "nextOrderId": 1,
+    "strategyContext": {
+      "contextStateVersion": "2.0",
+      "declaredStateKeys": [
+        {"key": "turtle_state", "role": "positionLedger", "positionsPath": "positions"}
+      ],
+      "requiredIndicatorDays": 200,
+      "auxiliaryWarmupDays": 500,
+      "frozenParameters": {"beforeStartDays": 32, "entryWindow": 20},
+      "frozenSymbols": ["AAA"],
+      "priceWarmupStartDate": "2023-12-01",
+      "benchmark": "000300.SH",
+      "executionAdjustmentMode": "none",
+      "datasetFingerprint": "cn-stock-daily@2024-01-02@sha256:example",
+      "auxiliaryFingerprint": "marketIndexDaily@cn-index-daily@2024-01-02@sha256:index",
+      "turtle_state": {"positions": {}, "tradeCount": 0, "signalDays": 0}
+    },
+    "meta": {"asofDate": null, "capitalBase": "100000"}
+  },
+  "expectedPortfolioStateVersion": 0,
+  "warmupDays": 32,
+  "idempotencyKey": "sims_contract_example:2024-01-02"
+}
