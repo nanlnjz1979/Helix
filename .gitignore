@@ -176,3 +176,8 @@ test-results/
 
 # 本地开发密钥（scripts/helix-dev.sh 生成）
 .helix-dev.env
+
+# 本地 Agent 缓存与工作记录
+/.dirac-cache/
+/.workbuddy/
+/backend/.attach_pid*
